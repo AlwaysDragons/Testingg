@@ -19,6 +19,7 @@ struct LifeSettingsView: View {
                 Section {
                     Button("Training, Hevy and Apple Health") { showLegacySettings = true }
                     NavigationLink("Cloud sync") { CloudSettingsView() }
+                    NavigationLink("Connect Claude") { ConnectorSettingsView() }
                 } footer: {
                     Text(cloud.isSignedIn ? "Signed in. Changes sync in real time." : "Not signed in.")
                 }

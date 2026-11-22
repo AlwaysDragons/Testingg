@@ -46,6 +46,7 @@ Stop after each phase and wait for my OK. Branch per phase, commit when done.
 - [x] 15. Life admin (people, lists, documents, travel)
 - [x] 16. Apple Watch companion, StandBy, Focus modes, Face ID area locks
 - [x] 17. Polish and bug fixes (branch `phase-17-polish`, on top of 16) + `TESTING.md` Mac/iPhone guide
+- [x] 18. Claude connector: use Forge from Claude (branch `phase-18-claude-connector`, on top of 17)
 
 ## Decisions log
 - Phase 0: `CLAUDE.md` and `PROGRESS.md` live in `ios/` so they don't affect the unrelated Python project at the repo root.
@@ -221,6 +222,16 @@ A full review pass for bugs; no new features. Highlights:
 
 Manual: run `supabase/migrations/20261027000012_polish.sql` (or `supabase db push`) and redeploy `ai-agent`. Then follow `TESTING.md`.
 
+## Phase 18: Claude connector (`phase-18-claude-connector`)
+Use Forge from Claude (claude.ai, desktop, Claude iPhone app) as a custom connector, no OAuth.
+- `supabase/functions/forge-mcp`: a small MCP server (HTTP, stateless). It serves the in-app assistant's tools (from `ai-agent/tools.ts`, same schemas and validation) plus `get_context` (your local time and timezone, so "tomorrow 3pm" is right).
+- Auth: a connector key you create in the app (Settings → Connect Claude). The URL is `…/functions/v1/forge-mcp/k/<key>`. Only a SHA-256 hash is stored; keys can be revoked; max 10 active; light rate limit (120 calls/min).
+- Each call runs in a database transaction as you (role `authenticated` + your user id), so RLS and every `ai_*` function behave exactly like the in-app assistant. No service_role key. `mcp_call` only dispatches to `ai_*` functions (none are security definer) and rejects unknown arguments.
+- Reminders changed from Claude are marked pending_push, so the app writes them to Apple Reminders on next open (EventKit stays on-device).
+- Tests: 25 SQL checks (keys, revocation, isolation between users, dispatcher guards), 8 Deno unit tests, and an end-to-end run of the server against Postgres (create area → reminder → move it → saved as the user, pending push).
+
+Manual: `supabase db push` (migration 13), `supabase functions deploy forge-mcp` (JWT check is off for this function in `config.toml`; it checks the connector key itself), then `TESTING.md` section 5.
+
 ## Summary of the overnight run (phases 3.5-16)
 - Each phase is its own branch, stacked in order: `phase-3-5-design-system` → `phase-4-home` → `phase-5-chat` → `phase-5-5-reminders` → `phase-6-briefing` → `phase-7-widgets-intents` → `phase-8-capture` → `phase-9-checkins-review-journal` → `phase-10-calendar` → `phase-11-habits-focus-goals` → `phase-12-health` → `phase-13-money` → `phase-14-smart-ai` → `phase-15-life-admin` → `phase-16-watch-focus-faceid`. The last branch contains everything; roll back by checking out an earlier one.
 - Every phase's iOS code was compiled by the macOS CI (Swift package + generated Xcode project with widgets). Non-UI logic has unit tests run on Linux, the SQL was tested on Postgres 16 with RLS, and the Edge Function was type-checked and unit-tested with Deno.
@@ -228,9 +239,9 @@ Manual: run `supabase/migrations/20261027000012_polish.sql` (or `supabase db pus
 
 ## Manual steps I still need to do
 **Start here (about 20 minutes):**
-1. Supabase → SQL Editor: run every file in `supabase/migrations/` you haven't run yet, in filename order (`…03` through `…12`; 01 and 02 are from Phase 1). Or use the Supabase CLI: see `TESTING.md`.
+1. Supabase → SQL Editor: run every file in `supabase/migrations/` you haven't run yet, in filename order (`…03` through `…13`; 01 and 02 are from Phase 1). Or use the Supabase CLI: see `TESTING.md`.
 2. Supabase → Edge Functions: add the `ANTHROPIC_API_KEY` secret (set a spend limit in the Anthropic Console), then deploy `ai-agent` with all its `.ts` files except `agent_test.ts` (`index`, `agent`, `tools`, `tasks`).
-3. Check out `phase-17-polish` (it contains every phase) and follow `TESTING.md` (Xcode) or run `xtool dev`.
+3. Check out `phase-18-claude-connector` (it contains every phase) and follow `TESTING.md` (Xcode) or run `xtool dev`.
 4. In the app: Settings → Cloud sync (sign in), then Settings → Features (turn on what you want) and Settings → Reminders and notifications.
 5. Optional: Xcode route for widgets, Live Activities and the Watch app (see Phase 7 / 16 below).
 

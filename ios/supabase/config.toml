@@ -4,3 +4,7 @@ project_id = "forge"
 
 [functions.ai-agent]
 verify_jwt = true
+
+# Claude connector: authenticates with a connector key (see forge-mcp/index.ts), not a Supabase JWT.
+[functions.forge-mcp]
+verify_jwt = false

@@ -1,0 +1,90 @@
+// Minimal MCP server (Streamable HTTP, stateless, JSON responses): initialize, ping, tools/list, tools/call.
+// Runtime-agnostic so tests can drive it with a fake tool runner.
+import { TOOL_DEFINITIONS, type ToolOutcome } from "../ai-agent/tools.ts";
+
+export const SERVER_INFO = { name: "forge", version: "1.0.0" };
+const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
+
+export const INSTRUCTIONS = `Forge is the user's life dashboard: areas (gym, tasks, goals, habits, finance, custom) holding items, logs, metrics, reminders, people, documents and more.
+- Call get_context first when dates or times matter: it gives the user's local time, timezone and UTC offset. Send timestamps in ISO 8601 with that offset.
+- Look things up (query_area, list_reminders, search_all) before changing them, and reuse ids so items are updated, not duplicated.
+- Never invent numbers. If the user says "remind me" without a time, ask for one.
+- Reminders created or changed here reach Apple Reminders and notifications the next time the user opens the app.`;
+
+// Extra tool that only the connector needs (the in-app assistant gets this in its prompt instead).
+export const CONTEXT_TOOL = {
+  name: "get_context",
+  description: "The user's current local date and time, timezone, UTC offset and default notification mode. Call before working with dates.",
+  input_schema: { type: "object" as const, properties: {}, additionalProperties: false },
+};
+
+export const MCP_TOOLS = [CONTEXT_TOOL, ...TOOL_DEFINITIONS].map((t) => ({
+  name: t.name,
+  description: t.description,
+  inputSchema: t.input_schema,
+}));
+
+type Json = Record<string, unknown>;
+export type CallTool = (name: string, args: unknown) => Promise<ToolOutcome>;
+
+const ok = (id: unknown, result: unknown) => ({ jsonrpc: "2.0", id, result });
+const fail = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", id: id ?? null, error: { code, message } });
+
+/** Handles one JSON-RPC message. Returns null for notifications (HTTP 202, no body). */
+export async function handleMessage(msg: unknown, callTool: CallTool): Promise<Json | null> {
+  if (!msg || typeof msg !== "object" || Array.isArray(msg)) return fail(null, -32600, "Invalid request");
+  const { id, method, params } = msg as { id?: unknown; method?: unknown; params?: Json };
+  if (typeof method !== "string") return fail(id, -32600, "Invalid request");
+  const isNotification = id === undefined;
+
+  switch (method) {
+    case "initialize": {
+      const asked = typeof params?.protocolVersion === "string" ? params.protocolVersion : "";
+      return ok(id, {
+        protocolVersion: PROTOCOL_VERSIONS.includes(asked) ? asked : PROTOCOL_VERSIONS[0],
+        capabilities: { tools: { listChanged: false } },
+        serverInfo: SERVER_INFO,
+        instructions: INSTRUCTIONS,
+      });
+    }
+    case "ping":
+      return isNotification ? null : ok(id, {});
+    case "tools/list":
+      return ok(id, { tools: MCP_TOOLS });
+    case "tools/call": {
+      const name = params?.name;
+      if (typeof name !== "string") return fail(id, -32602, "Missing tool name");
+      if (!MCP_TOOLS.some((t) => t.name === name)) return fail(id, -32602, `Unknown tool: ${name}`);
+      let outcome: ToolOutcome;
+      try {
+        outcome = await callTool(name, params?.arguments ?? {});
+      } catch (err) {
+        console.error("forge-mcp tool failed", name, err);
+        outcome = { ok: false, error: "internal_error" };
+      }
+      // Tool failures are results (isError), so Claude sees them and can correct its call.
+      return ok(id, outcome.ok
+        ? { content: [{ type: "text", text: JSON.stringify(outcome.result ?? null) }] }
+        : { content: [{ type: "text", text: outcome.error }], isError: true });
+    }
+    default:
+      if (isNotification || method.startsWith("notifications/")) return null;
+      return fail(id, -32601, `Method not found: ${method}`);
+  }
+}
+
+/** The connector key from `Authorization: Bearer fk_…`, `/k/<key>` in the path, or `?key=`. */
+export function keyFrom(req: Request): string | null {
+  const auth = req.headers.get("Authorization");
+  if (auth?.startsWith("Bearer fk_")) return auth.slice(7).trim();
+  const url = new URL(req.url);
+  const m = url.pathname.match(/\/k\/(fk_[0-9a-f]{64})\/?$/);
+  if (m) return m[1];
+  const q = url.searchParams.get("key");
+  return q?.startsWith("fk_") ? q : null;
+}
+
+export async function sha256Hex(s: string) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
