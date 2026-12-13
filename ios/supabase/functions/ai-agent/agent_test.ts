@@ -181,6 +181,7 @@ Deno.test("friend tracker tools map to the friends RPCs", async () => {
   assert(!(await runTool("log_interaction", { person: "Jake", kind: "party" }, rpc)).ok);
   assert(!(await runTool("log_interaction", { person: "  " }, rpc)).ok);
   assertEquals(calls.length, 3);
+});
 
 Deno.test("pause_turn resumes by sending the paused content back unchanged", async () => {
   const requests: any[] = [];
