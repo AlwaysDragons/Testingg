@@ -16,3 +16,4 @@ data/
 *.log
 .DS_Store
 alembic/versions/__pycache__/
+.claude/worktrees/
