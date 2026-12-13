@@ -24,6 +24,8 @@ final class ChatStore {
     var draft = ""
 
     private var client: SupabaseClient?
+    /// Overlapping reloads (realtime + after a reply) can finish out of order; only the newest applies.
+    @ObservationIgnored private var reloadGeneration = 0
     /// Called with the reply's device actions (EventKit writes happen on-device, Phase 5.5).
     var onDeviceActions: [@MainActor ([AgentClient.DeviceAction]) async -> Void] = []
 
@@ -34,12 +36,16 @@ final class ChatStore {
 
     func reload() async {
         guard let client else { return }
+        reloadGeneration += 1
+        let generation = reloadGeneration
         do {
             let repo = LifeRepository(client: client)
             let rows: [ChatMessage] = try await repo.get("ai_messages", [
                 "select": "id,role,content,created_at", "role": "in.(user,assistant)",
                 "order": "created_at.desc", "limit": "60",
             ])
+            // A newer reload started, or you signed out, while this one was loading.
+            guard generation == reloadGeneration, self.client === client else { return }
             // Keep local-only lines (errors, pending) that the server doesn't have.
             let local = messages.filter { m in m.isError }
             let actionsById = Dictionary(messages.map { ($0.id, $0.actions) }, uniquingKeysWith: { a, _ in a })

@@ -38,7 +38,7 @@ final class SmartStore {
 
     func reload() async {
         guard let client else { insights = []; return }
-        insights = (try? await LifeRepository(client: client).rpc("ai_get_insights")) ?? []
+        if let list: [Insight] = try? await LifeRepository(client: client).rpc("ai_get_insights") { insights = list }   // keep on failure
     }
 
     /// Recomputes insights at most once a day.
@@ -46,8 +46,11 @@ final class SmartStore {
         guard let client else { return }
         let key = "smart.insightsDay", today = LifeCoding.dayString(Date())
         guard force || UserDefaults.standard.string(forKey: key) != today else { return }
-        let _: JSONValue? = try? await LifeRepository(client: client).rpc("ai_compute_insights")
-        UserDefaults.standard.set(today, forKey: key)
+        // Only mark today done if it worked, so an offline launch retries later today.
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_compute_insights")
+            UserDefaults.standard.set(today, forKey: key)
+        } catch {}
         await reload()
     }
 
