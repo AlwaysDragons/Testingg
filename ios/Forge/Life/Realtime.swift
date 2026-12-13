@@ -44,6 +44,8 @@ actor RealtimeClient {
         guard running else { return }
         do {
             let token = try await client.accessToken()
+            // stop() may have run while we waited for the token: don't open a socket nobody will close.
+            guard running else { return }
             let base = client.baseURL.absoluteString.replacingOccurrences(of: "https://", with: "wss://")
             guard let url = URL(string: "\(base)/realtime/v1/websocket?apikey=\(client.anonKey)&vsn=1.0.0") else { return }
             let task = URLSession.shared.webSocketTask(with: url)

@@ -98,7 +98,8 @@ final class MeasurementStore {
 
     func reload() async {
         guard let client else { measurements = []; return }
-        measurements = (try? await LifeRepository(client: client).get("body_measurements", ["select": "id,type,value,unit,recorded_at,photo_path", "order": "recorded_at.desc", "limit": "500"])) ?? []
+        // Offline: keep what's shown.
+        if let list: [Measurement] = try? await LifeRepository(client: client).get("body_measurements", ["select": "id,type,value,unit,recorded_at,photo_path", "order": "recorded_at.desc", "limit": "500"]) { measurements = list }
     }
 
     var types: [String] { Array(Set(measurements.map(\.type))).sorted() }
@@ -144,12 +145,19 @@ final class MeasurementStore {
 
     func delete(_ m: Measurement) async {
         guard let client else { return }
+        // Delete the row first: if that fails, the measurement must keep its photo (and the user is told).
+        do {
+            try await LifeRepository(client: client).delete("body_measurements", id: m.id)
+            lastError = nil
+        } catch {
+            lastError = "Couldn't delete it. Check your connection."
+            return
+        }
         if let p = m.photoPath { try? await client.removeObject(bucket: "photos", path: p) }
         if let name = localPhotos.removeValue(forKey: m.id.uuidString) {
             try? FileManager.default.removeItem(at: Self.localURL(name))
             UserDefaults.standard.set(localPhotos, forKey: "measurements.localPhotos")
         }
-        try? await LifeRepository(client: client).delete("body_measurements", id: m.id)
         await reload()
     }
 

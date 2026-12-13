@@ -80,7 +80,11 @@ final class ReminderSync {
     }
 
     func sync() async {
-        guard authorized, let store, let repo = store.repo else { return }
+        // Re-read access first: if it was revoked in Settings, fetches come back empty and every
+        // linked row would look deleted in Apple Reminders.
+        refreshLists()
+        // Until the rows have loaded, every Apple reminder would look new and be re-imported over its row.
+        guard authorized, let store, store.hasLoaded, let repo = store.repo else { return }
         // A change that arrives mid-sync runs once more afterwards instead of being dropped.
         guard !isSyncing else { rerun = true; return }
         isSyncing = true
@@ -111,8 +115,14 @@ final class ReminderSync {
             r.calendar = targetList(for: row)
             apply(row, to: r)
             try eventStore.save(r, commit: true)
-            try await repo.patch("reminders", id: row.id, ["apple_reminder_id": .string(r.calendarItemIdentifier), "sync_status": .string("synced"),
-                                                           "source_modified_at": .of(r.lastModifiedDate ?? Date())])
+            do {
+                try await repo.patch("reminders", id: row.id, ["apple_reminder_id": .string(r.calendarItemIdentifier), "sync_status": .string("synced"),
+                                                               "source_modified_at": .of(r.lastModifiedDate ?? Date())])
+            } catch {
+                // The row didn't get the link: undo, or the next sync would create (and import) a duplicate.
+                try? eventStore.remove(r, commit: true)
+                throw error
+            }
         case .updateApple(let row, let appleId):
             guard let r = eventStore.calendarItem(withIdentifier: appleId) as? EKReminder else { return }
             apply(row, to: r)

@@ -30,14 +30,18 @@ final class LifeStore {
     func connect(_ client: SupabaseClient?) async {
         guard let client else { disconnect(); return }
         if repo?.client === client { return }
-        await realtime?.stop()
+        // Swap state before the first await so a second connect (or a disconnect) meanwhile sees it.
+        let old = realtime
         repo = LifeRepository(client: client)
         let rt = RealtimeClient(client: client) { [weak self] table in
             Task { @MainActor in self?.scheduleReload(table) }
         }
         realtime = rt
+        await old?.stop()
         await reloadAll()
         await syncTimezone()
+        // Signed out or switched account while loading: don't start a socket nobody will stop.
+        guard repo?.client === client else { return }
         await rt.start()
     }
 
@@ -46,6 +50,8 @@ final class LifeStore {
         Task { await rt?.stop() }
         realtime = nil
         repo = nil
+        reloadTask?.cancel()
+        pendingReload = []
         areas = []; items = []; logs = []; metrics = []; reminders = []; settings = nil
         hasLoaded = false
     }
@@ -65,7 +71,9 @@ final class LifeStore {
             async let m = repo.metrics()
             async let r = repo.reminders()
             async let s = repo.settings()
-            (areas, items, logs, metrics, reminders, settings) = try await (a, i, l, m, r, s)
+            let loaded = try await (a, i, l, m, r, s)
+            guard isCurrent(repo) else { return }   // signed out / switched account while loading
+            (areas, items, logs, metrics, reminders, settings) = loaded
             hasLoaded = true
             lastError = nil
             onReloaded.forEach { $0() }
@@ -94,17 +102,21 @@ final class LifeStore {
     func reload(_ tables: Set<String>) async {
         guard let repo else { return }
         do {
-            if tables.contains("areas") { areas = try await repo.areas() }
-            if tables.contains("items") { items = try await repo.items() }
-            if tables.contains("logs") { logs = try await repo.logs() }
-            if tables.contains("metrics") { metrics = try await repo.metrics() }
-            if tables.contains("reminders") { reminders = try await repo.reminders() }
-            if tables.contains("user_settings") { settings = try await repo.settings() }
+            // Results that arrive after a sign-out / account switch are dropped.
+            if tables.contains("areas") { let v = try await repo.areas(); if isCurrent(repo) { areas = v } }
+            if tables.contains("items") { let v = try await repo.items(); if isCurrent(repo) { items = v } }
+            if tables.contains("logs") { let v = try await repo.logs(); if isCurrent(repo) { logs = v } }
+            if tables.contains("metrics") { let v = try await repo.metrics(); if isCurrent(repo) { metrics = v } }
+            if tables.contains("reminders") { let v = try await repo.reminders(); if isCurrent(repo) { reminders = v } }
+            if tables.contains("user_settings") { let v = try await repo.settings(); if isCurrent(repo) { settings = v } }
+            guard isCurrent(repo) else { return }
             onTableChange.forEach { $0(tables) }
         } catch {
             lastError = error.localizedDescription
         }
     }
+
+    private func isCurrent(_ r: LifeRepository) -> Bool { repo?.client === r.client }
 
     /// Other features (check-ins, captures, ...) reload their own tables on realtime events.
     var onTableChange: [@MainActor (Set<String>) -> Void] = []
@@ -161,6 +173,7 @@ final class LifeStore {
     func delete(_ item: Item) async {
         items.removeAll { $0.id == item.id }
         await perform { try await $0.deleteItem(item.id) }
+        await reload(["items"])   // brings the item back if the delete failed
     }
 
     func addItem(to area: Area, title: String, due: Date? = nil, priority: Int = 0, recurrence: String? = nil, parent: Item? = nil) async {
@@ -214,6 +227,7 @@ final class LifeStore {
         for (i, a) in changed { if let idx = areas.firstIndex(where: { $0.id == a.id }) { areas[idx].sortOrder = i } }
         areas.sort { $0.sortOrder < $1.sortOrder }
         await perform { repo in for (i, a) in changed { try await repo.updateArea(a.id, ["sort_order": .int(i)]) } }
+        await reload(["areas"])   // a failed save must not leave a local-only order
     }
 
     func setFeature(_ feature: Feature, _ on: Bool) async {

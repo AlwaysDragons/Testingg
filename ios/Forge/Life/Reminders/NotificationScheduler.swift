@@ -50,8 +50,22 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         return s.authorizationStatus == .authorized || s.authorizationStatus == .provisional
     }
 
+    /// The reschedule in progress; the next one waits for it (they'd otherwise interleave their
+    /// remove/add steps and an older list could re-add a notification a newer one removed).
+    private var rescheduleTask: Task<Void, Never>?
+
     /// Replaces all pending reminder notifications with the current set.
     func reschedule(_ reminders: [Reminder], settings: UserSettings?, now: Date = Date()) async {
+        let previous = rescheduleTask
+        let task = Task { @MainActor in
+            _ = await previous?.value
+            await self.replacePending(reminders, settings: settings, now: now)
+        }
+        rescheduleTask = task
+        await task.value
+    }
+
+    private func replacePending(_ reminders: [Reminder], settings: UserSettings?, now: Date) async {
         let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
         guard settings?.notificationsEnabled ?? false, await isAuthorized() else { return }
@@ -104,12 +118,12 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         let id = response.notification.request.content.userInfo["reminder_id"] as? String
         let requestId = response.notification.request.identifier
         let action = response.actionIdentifier
-        await MainActor.run {
-            if let id, let uuid = UUID(uuidString: id) {
-                Task { await self.handle(action: action, reminder: uuid) }
-            } else {
-                self.handleTap(requestId)
-            }
+        // Await the action itself: once this returns, iOS may suspend a background-launched app
+        // before a fire-and-forget Task has saved "Done" / "Snooze".
+        if let id, let uuid = UUID(uuidString: id) {
+            await self.handle(action: action, reminder: uuid)
+        } else {
+            await MainActor.run { self.handleTap(requestId) }
         }
     }
 

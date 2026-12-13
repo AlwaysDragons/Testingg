@@ -39,7 +39,8 @@ final class CaptureStore {
     func reload() async {
         guard let client else { inbox = []; recent = []; return }
         let repo = LifeRepository(client: client)
-        let rows: [Capture] = (try? await repo.get("captures", ["select": "*", "order": "created_at.desc", "limit": "60"])) ?? []
+        // Offline: keep the inbox you had rather than showing it empty.
+        guard let rows: [Capture] = try? await repo.get("captures", ["select": "*", "order": "created_at.desc", "limit": "60"]) else { return }
         inbox = rows.filter { $0.status == "inbox" }
         recent = rows.filter { $0.status == "sorted" }
     }

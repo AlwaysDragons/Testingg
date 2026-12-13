@@ -61,6 +61,7 @@ final class CloudSync {
         Keychain.set(u, for: Key.url)
         Keychain.set(anonKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Key.anon)
         projectURL = u
+        Self.saveSession(nil)   // a session from the previous project must not be restored on next launch
         rebuildClient(session: nil)
     }
 

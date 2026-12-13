@@ -26,7 +26,8 @@ final class HabitsStore {
 
     func reload() async {
         guard let client else { streaks = [:]; return }
-        let list: [HabitStreak] = (try? await LifeRepository(client: client).rpc("ai_streaks")) ?? []
+        // Offline: keep the streaks you had rather than showing every habit at zero.
+        guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks") else { return }
         streaks = Dictionary(list.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -73,8 +74,9 @@ final class FocusStore {
     func restore(store: LifeStore) async {
         guard let client else { active = nil; return }
         let repo = LifeRepository(client: client)
-        let open: [LogEntry] = (try? await repo.get("logs", ["select": "id,area_id,item_id,note,data,logged_at", "data->>focus": "eq.true",
-                                                              "data->ended_at": "is.null", "order": "logged_at.desc", "limit": "1"])) ?? []
+        // Offline: keep the running session (and its Live Activity) rather than treating it as ended.
+        guard let open: [LogEntry] = try? await repo.get("logs", ["select": "id,area_id,item_id,note,data,logged_at", "data->>focus": "eq.true",
+                                                                   "data->ended_at": "is.null", "order": "logged_at.desc", "limit": "1"]) else { return }
         if let log = open.first, let started = log.data["started_at"]?.string.flatMap(LifeCoding.parse) {
             let minutes = log.data["planned_minutes"]?.int ?? 25
             active = Session(logId: log.id, areaId: log.areaId, areaName: store.area(log.areaId)?.name ?? "Focus", started: started, minutes: minutes)

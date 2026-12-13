@@ -52,8 +52,9 @@ final class MoneyStore {
     func reload() async {
         guard let client else { return }
         let repo = LifeRepository(client: client)
-        status = try? await repo.rpc("ai_budget_status")
-        subscriptions = (try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"])) ?? []
+        // A failed fetch keeps what's shown instead of blanking the budget and subscriptions.
+        if let s: BudgetStatus = try? await repo.rpc("ai_budget_status") { status = s }
+        if let subs: [Subscription] = try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"]) { subscriptions = subs }
     }
 
     @discardableResult
@@ -88,7 +89,10 @@ final class MoneyStore {
 
     func delete(_ s: Subscription) async {
         guard let client else { return }
-        let _: JSONValue? = try? await LifeRepository(client: client).rpc("ai_delete_subscription", ["p_id": .of(s.id)])
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_delete_subscription", ["p_id": .of(s.id)])
+            lastError = nil
+        } catch { lastError = error.localizedDescription }   // tell the user instead of silently keeping it
         await reload()
     }
 
