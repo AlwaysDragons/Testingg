@@ -47,6 +47,7 @@ struct CheckinSheet: View {
                     Menu {
                         Picker("Type", selection: $type) { Text("Morning").tag("morning"); Text("Evening").tag("evening") }
                     } label: { Image(systemName: "ellipsis") }
+                    .accessibilityLabel("Check-in type")
                 }
             }
             .onAppear { everyday.lastError = nil; load() }
@@ -177,6 +178,7 @@ struct JournalView: View {
                 let today = everyday.entry(for: Date())
                 if let today {
                     Text(today.content).font(DS.Typo.body).onTapGesture { editing = Date() }
+                        .accessibilityAddTraits(.isButton).accessibilityHint("Edit")
                 } else {
                     Button(everyday.isGenerating ? "Writing…" : "Write today's entry") { Task { await everyday.generateJournal(for: Date()) } }
                         .disabled(everyday.isGenerating)
@@ -194,6 +196,9 @@ struct JournalView: View {
                         }
                         .contentShape(Rectangle())
                         .onTapGesture { editing = LifeCoding.parse(e.date) }
+                        .accessibilityElement(children: .combine)
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHint("Edit")
                     }
                 } header: { SectionHeader(title: "Earlier") }
                 .listRowBackground(DS.Palette.surface)

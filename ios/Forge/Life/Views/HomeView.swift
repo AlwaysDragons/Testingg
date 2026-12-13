@@ -125,6 +125,8 @@ struct HomeView: View {
                 .foregroundStyle(DS.Palette.secondary)
                 .lineLimit(briefingExpanded ? nil : 2)
                 .onTapGesture { withAnimation(DS.Motion.spring) { briefingExpanded.toggle() } }
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(briefingExpanded ? "Show less" : "Show more")
             if briefingExpanded, let detail = briefing.today?.detail, !detail.isEmpty {
                 Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).transition(.opacity)
             }

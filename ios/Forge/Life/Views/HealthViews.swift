@@ -96,9 +96,10 @@ struct NutritionSection: View {
             }
             .padding(.vertical, DS.Space.s)
             Button("Quick log") { showLog = true }
+                // On one row: a sheet on the Section is attached to every row of it.
+                .sheet(isPresented: $showLog) { NutritionLogSheet(area: area) }
         } header: { SectionHeader(title: "Today") }
         .listRowBackground(DS.Palette.surface)
-        .sheet(isPresented: $showLog) { NutritionLogSheet(area: area) }
     }
 }
 
@@ -271,6 +272,7 @@ private struct AddMeasurementSheet: View {
     @State private var unit = "cm"
     @State private var item: PhotosPickerItem?
     @State private var photo: Data?
+    @State private var saving = false
     private let types: [String] = ["waist", "chest", "arm", "thigh", "hips", "neck", "body_fat", "weight"]
     private let units: [String] = ["cm", "in", "%", "kg", "lb"]
 
@@ -321,15 +323,17 @@ private struct AddMeasurementSheet: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Save") { save() }.disabled(parsed == nil)
+            Button("Save") { save() }.disabled(parsed == nil || saving)
         }
     }
 
     private func save() {
         guard let v = parsed else { return }
         let t = type, u = unit, p = photo
+        saving = true   // one tap, one measurement
         Task {
             if await measurements.add(type: t, value: v, unit: u, photo: p) { dismiss() }
+            saving = false
         }
     }
 

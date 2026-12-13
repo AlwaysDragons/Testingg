@@ -18,10 +18,6 @@ struct MoneySection: View {
         budgetsSection
         subscriptionsSection
         savingsSection
-            .sheet(isPresented: $showExpense) { ExpenseSheet(categories: categories) }
-            .sheet(isPresented: $showSubscription) { SubscriptionSheet() }
-            .sheet(isPresented: $showGoal) { SavingsGoalSheet(area: area) }
-            .sheet(item: $addingTo) { AddSavingsSheet(goal: $0, currency: currency) }
     }
 
     private var categories: [String] {
@@ -37,6 +33,8 @@ struct MoneySection: View {
             StatView(value: Summaries.money(s?.spent ?? 0, currency), label: "Spent this month",
                      secondary: s?.monthlyBudget.map { "of \(Summaries.money($0, currency)) · \(s?.daysLeft ?? 0) days left" })
             Button("Add expense") { showExpense = true }
+                // Each sheet hangs off the row that opens it: on a Section it would attach to every row.
+                .sheet(isPresented: $showExpense) { ExpenseSheet(categories: categories) }
         }
         .listRowBackground(DS.Palette.surface)
     }
@@ -79,6 +77,7 @@ struct MoneySection: View {
                 }
             }
             Button("Add subscription") { showSubscription = true }
+                .sheet(isPresented: $showSubscription) { SubscriptionSheet() }
         } header: {
             SectionHeader(title: money.subscriptions.isEmpty ? "Subscriptions" : "Subscriptions · \(Summaries.money(money.subscriptionsMonthly, currency)) a month")
         }
@@ -105,6 +104,8 @@ struct MoneySection: View {
                 .buttonStyle(.plain)
             }
             Button("New savings goal") { showGoal = true }
+                .sheet(isPresented: $showGoal) { SavingsGoalSheet(area: area) }
+                .sheet(item: $addingTo) { AddSavingsSheet(goal: $0, currency: currency) }
         } header: { SectionHeader(title: "Savings") }
         .listRowBackground(DS.Palette.surface)
     }
@@ -223,6 +224,8 @@ private struct SavingsGoalSheet: View {
     let area: Area
     @State private var title = ""
     @State private var target = ""
+    @State private var saving = false
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
@@ -232,6 +235,9 @@ private struct SavingsGoalSheet: View {
                     TextField("Target amount", text: $target).keyboardType(.decimalPad)
                 }
                 .listRowBackground(DS.Palette.surface)
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
@@ -242,16 +248,20 @@ private struct SavingsGoalSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard let t = Double(target.replacingOccurrences(of: ",", with: ".")), t > 0 else { return }
-                        let name = title
+                        let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                        saving = true   // one tap, one goal
                         Task {
                             await store.perform { repo in
                                 let _: Item = try await repo.createItem(areaId: area.id, title: name, data: .object(["target_amount": .number(t), "saved_amount": .number(0)]))
                             }
+                            let ok = store.lastError == nil
                             await store.reload(["items"])
-                            dismiss()
+                            saving = false
+                            failed = !ok
+                            if ok { dismiss() }   // stays open on failure, so nothing typed is lost
                         }
                     }
-                    .disabled(title.isEmpty || Double(target.replacingOccurrences(of: ",", with: ".")) == nil)
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || Double(target.replacingOccurrences(of: ",", with: ".")) == nil || saving)
                 }
             }
         }
@@ -265,6 +275,8 @@ private struct AddSavingsSheet: View {
     let goal: Item
     let currency: String
     @State private var amount = ""
+    @State private var saving = false
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
@@ -275,6 +287,9 @@ private struct AddSavingsSheet: View {
                     Text("\(Summaries.money(Savings.saved(goal), currency)) of \(Summaries.money(Savings.target(goal), currency)) saved.")
                 }
                 .listRowBackground(DS.Palette.surface)
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
@@ -286,10 +301,19 @@ private struct AddSavingsSheet: View {
                     Button("Save") {
                         guard let v = Double(amount.replacingOccurrences(of: ",", with: ".")) else { return }
                         let fields = Savings.adding(v, to: goal)
-                        if fields["status"] != nil { DS.Haptics.success() }
-                        Task { await store.update(goal, fields); dismiss() }
+                        saving = true   // one tap, one deposit
+                        Task {
+                            await store.perform { try await $0.updateItem(goal.id, fields) }
+                            let ok = store.lastError == nil
+                            await store.reload(["items"])
+                            saving = false
+                            failed = !ok
+                            guard ok else { return }   // stays open on failure
+                            if fields["status"] != nil { DS.Haptics.success() }
+                            dismiss()
+                        }
                     }
-                    .disabled(Double(amount.replacingOccurrences(of: ",", with: ".")) == nil)
+                    .disabled(Double(amount.replacingOccurrences(of: ",", with: ".")) == nil || saving)
                 }
             }
         }

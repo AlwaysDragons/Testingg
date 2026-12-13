@@ -29,7 +29,8 @@ struct SearchView: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
-            let grouped = Dictionary(grouping: results, by: \.type)
+            // Results from an earlier search stay in the store; don't show them under the empty state.
+            let grouped = Dictionary(grouping: query.count < 2 ? [] : results, by: \.type)
             ForEach(grouped.keys.sorted(), id: \.self) { type in
                 Section {
                     ForEach(grouped[type] ?? [], id: \.rowId) { r in row(r) }

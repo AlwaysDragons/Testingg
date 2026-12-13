@@ -84,7 +84,10 @@ struct AreaDetailView: View {
         .sheet(isPresented: $showLegacy) { LegacyForgeView() }
         .confirmationDialog("Delete \(current.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete area and its items", role: .destructive) {
-                Task { await store.deleteArea(current); dismiss() }
+                Task {
+                    await store.deleteArea(current)
+                    if store.lastError == nil { dismiss() }   // stay if the delete failed; the error shows on Home
+                }
             }
         } message: {
             Text("Items, logs and metrics in this area are deleted. Workouts and reminders are kept.")
@@ -275,7 +278,7 @@ struct AreaDetailView: View {
     @ViewBuilder
     private var logsSection: some View {
         Section {
-            TextField("Add a note", text: $newLog, axis: .vertical)
+            TextField("Add a note", text: $newLog)   // single line: a vertical field never calls onSubmit
                 .submitLabel(.done)
                 .onSubmit {
                     let note = newLog.trimmingCharacters(in: .whitespacesAndNewlines)
