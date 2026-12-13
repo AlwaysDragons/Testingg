@@ -69,19 +69,6 @@ begin
   perform pg_temp.ok((ai_budget_status()->>'spent')::numeric = 20, 'second expense in same finance area');
 end $$;
 
--- 5. log_contact dates the note in the user's timezone.
-do $$
-declare v jsonb; tz text;
-begin
-  perform ai_add_person(jsonb_build_object('name', 'Ana'));
-  foreach tz in array array['Etc/GMT-14', 'Etc/GMT+12'] loop
-    update user_settings set timezone = tz;
-    v := ai_log_contact('Ana', 'called');
-    perform pg_temp.ok(v->'person'->>'notes' like '%' || to_char(now() at time zone tz, 'YYYY-MM-DD') || ': called',
-      'contact note dated in ' || tz || ' (got ' || (v->'person'->>'notes') || ')');
-  end loop;
-end $$;
-
 -- 6. Weekly review: items due later than now are not "missed".
 update user_settings set timezone = 'Europe/Berlin';
 do $$

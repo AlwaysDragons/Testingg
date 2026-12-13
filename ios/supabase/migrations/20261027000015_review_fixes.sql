@@ -221,24 +221,7 @@ begin
 end;
 $$;
 
--- 5. Latest definition: 11_life_admin.sql. The note was dated in UTC, not the user's timezone.
-create or replace function public.ai_log_contact(p_person text, p_note text default null)
-returns jsonb
-language plpgsql
-security invoker
-set search_path = public
-as $$
-declare
-  v_row people;
-begin
-  update people set last_contacted = now(),
-    notes = case when p_note is null then notes else concat_ws(E'\n', notes, to_char(now() at time zone ai_tz(), 'YYYY-MM-DD') || ': ' || p_note) end
-  where id::text = p_person or lower(name) = lower(trim(p_person))
-  returning * into v_row;
-  if v_row.id is null then raise exception 'person_not_found: %', p_person; end if;
-  return jsonb_build_object('action', 'logged', 'person', to_jsonb(v_row));
-end;
-$$;
+-- 5. ai_log_contact: superseded by 14_friends.sql (records an interaction; no date string).
 
 -- 6. Latest definition: 06_checkins_review_journal.sql. "missed" listed open items due later this
 --    week (or in a future week) that weren't due yet.
