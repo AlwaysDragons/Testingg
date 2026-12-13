@@ -19,6 +19,59 @@ struct Person: Codable, Identifiable, Hashable, Sendable {
     }
 }
 
+/// One hangout, call or text with a person (table `interactions`).
+struct Interaction: Decodable, Identifiable, Hashable, Sendable {
+    var id: UUID
+    var kind: String
+    var note: String?
+    var happenedAt: Date
+
+    /// hangout | call | text | other
+    enum Kind: String, CaseIterable, Identifiable {
+        case hangout, call, text
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .hangout: return "Hung out"
+            case .call: return "Call"
+            case .text: return "Text"
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .hangout: return "person.2"
+            case .call: return "phone"
+            case .text: return "message"
+            }
+        }
+    }
+    var symbol: String { Kind(rawValue: kind)?.symbol ?? "bubble.left" }
+    /// "Bowling" or, without a note, "Hung out".
+    var summary: String { note.flatMap { $0.isEmpty ? nil : $0 } ?? Kind(rawValue: kind)?.label ?? "Talked" }
+}
+
+/// A row of `ai_list_friends`: everyone, longest-since-contact first.
+struct Friend: Decodable, Identifiable, Hashable, Sendable {
+    struct Last: Decodable, Hashable, Sendable { var kind: String; var note: String?; var happenedAt: Date }
+    var id: UUID
+    var name: String
+    var lastContacted: Date?
+    var daysSince: Int?
+    var contactEveryDays: Int?
+    var due: Bool
+    var last: Last?
+
+    /// "Bowling · 12 days ago", "Never logged".
+    var subtitle: String {
+        guard let d = daysSince else { return "Never logged" }
+        let when = d == 0 ? "today" : d == 1 ? "yesterday" : "\(d) days ago"
+        let what = last.map { Interaction(id: id, kind: $0.kind, note: $0.note, happenedAt: $0.happenedAt).summary }
+        return [what, when].compactMap { $0 }.joined(separator: " · ").capitalizedFirst
+    }
+}
+
+struct PersonHistory: Decodable, Sendable { var interactions: [Interaction] }
+
 struct Birthday: Decodable, Hashable, Sendable { var id: UUID; var name: String; var next: String; var turns: Int? }
 
 struct LifeDocument: Codable, Identifiable, Hashable, Sendable {
@@ -38,6 +91,8 @@ final class AdminStore {
     private(set) var people: [Person] = []
     private(set) var birthdays: [Birthday] = []
     private(set) var documents: [LifeDocument] = []
+    /// Friend tracker list, longest since contact first; `due` = past the keep-in-touch cadence (default 30 days).
+    private(set) var friends: [Friend] = []
     var lastError: String?
     private var client: SupabaseClient?
 
@@ -47,10 +102,11 @@ final class AdminStore {
     }
 
     func reload() async {
-        guard let client else { people = []; documents = []; birthdays = []; return }
+        guard let client else { people = []; documents = []; birthdays = []; friends = []; return }
         let repo = LifeRepository(client: client)
         people = (try? await repo.get("people", ["select": "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days", "order": "name.asc"])) ?? []
         birthdays = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
+        friends = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
         documents = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
     }
 
@@ -66,6 +122,35 @@ final class AdminStore {
     }
 
     func logContact(_ p: Person) async { await call("ai_log_contact", ["p_person": .string(p.id.uuidString.lowercased())]) }
+
+    /// Days before someone without their own cadence shows under "Reach out".
+    static let defaultCadence = 30
+
+    /// Log a hangout/call/text by name; a new name adds the person. Returns false (with lastError) on failure.
+    @discardableResult
+    func logInteraction(name: String, kind: Interaction.Kind, note: String, at date: Date) async -> Bool {
+        var p: Row = ["person": .string(name), "kind": .string(kind.rawValue),
+                      "happened_at": .of(min(date, Date()))]
+        let trimmed = note.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty { p["note"] = .string(trimmed) }
+        return await call("ai_log_interaction", ["p": .object(p)])
+    }
+
+    /// A person's interactions, newest first (empty on error).
+    func history(_ personId: UUID) async -> [Interaction] {
+        guard let client else { return [] }
+        let h: PersonHistory? = try? await LifeRepository(client: client)
+            .rpc("ai_person_history", ["p_person": .string(personId.uuidString.lowercased()), "p_limit": .int(100)])
+        return h?.interactions ?? []
+    }
+
+    /// Removing one recomputes the person's last contact (database trigger).
+    func delete(_ i: Interaction) async {
+        guard let client else { return }
+        do { try await LifeRepository(client: client).delete("interactions", id: i.id); lastError = nil }
+        catch { lastError = error.localizedDescription }
+        await reload()
+    }
 
     func delete(_ p: Person) async { await call("ai_delete_person", ["p_id": .of(p.id)]) }
 

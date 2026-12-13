@@ -165,3 +165,20 @@ Deno.test("nowLine gives local time and survives a bad timezone", () => {
   const bad = nowLine("Not/AZone", "none", now);
   if (!bad.includes("(UTC)") || !bad.includes("notify mode none")) throw new Error(bad);
 });
+
+Deno.test("friend tracker tools map to the friends RPCs", async () => {
+  const calls: [string, Record<string, unknown>][] = [];
+  const rpc = (fn: string, args: Record<string, unknown>) => {
+    calls.push([fn, args]);
+    return Promise.resolve({ data: { action: "logged" }, error: null });
+  };
+  assert((await runTool("log_interaction", { person: "Jake", kind: "hangout", note: "bowling" }, rpc)).ok);
+  assertEquals(calls[0], ["ai_log_interaction", { p: { person: "Jake", kind: "hangout", note: "bowling" } }]);
+  assert((await runTool("list_friends", {}, rpc)).ok);
+  assertEquals(calls[1], ["ai_list_friends", { p_default_days: 30, p_limit: 50 }]);
+  assert((await runTool("person_history", { person: "Mia" }, rpc)).ok);
+  assertEquals(calls[2], ["ai_person_history", { p_person: "Mia", p_limit: 20 }]);
+  assert(!(await runTool("log_interaction", { person: "Jake", kind: "party" }, rpc)).ok);
+  assert(!(await runTool("log_interaction", { person: "  " }, rpc)).ok);
+  assertEquals(calls.length, 3);
+});

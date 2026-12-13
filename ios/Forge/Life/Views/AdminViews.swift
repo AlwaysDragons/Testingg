@@ -8,33 +8,57 @@ struct PeopleView: View {
     @Environment(AdminStore.self) private var admin
     @State private var editing: Person?
     @State private var showNew = false
+    /// Friend tracker quick-add: type a name, press return, say what you did.
+    @State private var query = ""
+    @State private var logging: LogTarget?
+
+    private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
+    private var matches: [Friend] {
+        guard !trimmed.isEmpty else { return [] }
+        return admin.friends.filter { $0.name.localizedCaseInsensitiveContains(trimmed) }.prefix(5).map { $0 }
+    }
 
     var body: some View {
         List {
-            if !admin.birthdays.isEmpty {
-                Section {
-                    ForEach(admin.birthdays, id: \.self) { b in
-                        ListRow(title: b.name, subtitle: b.turns.map { "Turns \($0)" }, symbol: "gift") {
-                            RowValue(text: LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next)
-                        }
-                    }
-                } header: { SectionHeader(title: "Upcoming birthdays") }
-                .listRowBackground(DS.Palette.surface)
-            }
-            let due = admin.people.filter { $0.needsContact() }
-            if !due.isEmpty {
-                Section {
-                    ForEach(due) { p in personRow(p) }
-                } header: { SectionHeader(title: "Reach out") }
-                .listRowBackground(DS.Palette.surface)
-            }
             Section {
-                if admin.people.isEmpty {
-                    EmptyState(symbol: "person.2", title: "No people yet", message: "Birthdays get a reminder the day before.", actionTitle: "Add someone") { showNew = true }
+                TextField("Who did you see or talk to?", text: $query)
+                    .textInputAutocapitalization(.words)
+                    .autocorrectionDisabled()
+                    .submitLabel(.next)
+                    .onSubmit(logTyped)
+                ForEach(matches) { f in
+                    Button { log(f) } label: { FriendRow(friend: f) }.buttonStyle(.plain)
                 }
-                ForEach(admin.people) { p in personRow(p) }
-            } header: { if !admin.people.isEmpty { SectionHeader(title: "Everyone") } }
+            } footer: { if query.isEmpty && admin.friends.isEmpty { Text("Type a name and press return to log a hangout, call or text.") } }
             .listRowBackground(DS.Palette.surface)
+
+            if trimmed.isEmpty {
+                if !admin.birthdays.isEmpty {
+                    Section {
+                        ForEach(admin.birthdays, id: \.self) { b in
+                            ListRow(title: b.name, subtitle: b.turns.map { "Turns \($0)" }, symbol: "gift") {
+                                RowValue(text: LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next)
+                            }
+                        }
+                    } header: { SectionHeader(title: "Upcoming birthdays") }
+                    .listRowBackground(DS.Palette.surface)
+                }
+                let due = admin.friends.filter(\.due)
+                if !due.isEmpty {
+                    Section {
+                        ForEach(due) { f in friendRow(f) }
+                    } header: { SectionHeader(title: "Reach out") }
+                    .listRowBackground(DS.Palette.surface)
+                }
+                let rest = admin.friends.filter { !$0.due }
+                Section {
+                    if admin.people.isEmpty {
+                        EmptyState(symbol: "person.2", title: "No people yet", message: "Birthdays get a reminder the day before.", actionTitle: "Add someone") { showNew = true }
+                    }
+                    ForEach(rest) { f in friendRow(f) }
+                } header: { if !rest.isEmpty { SectionHeader(title: "In touch") } }
+                .listRowBackground(DS.Palette.surface)
+            }
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
@@ -42,25 +66,42 @@ struct PeopleView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add person") } }
         .sheet(item: $editing) { PersonEditor(person: $0) }
         .sheet(isPresented: $showNew) { PersonEditor(person: nil) }
+        .sheet(item: $logging) { QuickLogSheet(target: $0) { query = "" } }
         .refreshable { await admin.reload() }
     }
 
-    private func personRow(_ p: Person) -> some View {
-        Button { editing = p } label: {
-            ListRow(title: p.name, subtitle: p.lastContacted.map { "Last contact " + $0.formatted(.relative(presentation: .named)) }, symbol: "person")
-        }
-        .buttonStyle(.plain)
-        .swipeActions(edge: .leading) {
-            Button("Talked today", systemImage: "checkmark") { DS.Haptics.success(); Task { await admin.logContact(p) } }
-                .tint(DS.Palette.positive)
-        }
-        .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive) { Task { await admin.delete(p) } }
-        }
+    /// Return in the search field: an exact (case-insensitive) match logs for them, otherwise a new name.
+    private func logTyped() {
+        guard !trimmed.isEmpty else { return }
+        if let f = admin.friends.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) { log(f) }
+        else { logging = LogTarget(person: trimmed, title: trimmed) }
+    }
+
+    private func log(_ f: Friend) { logging = LogTarget(person: f.id.uuidString.lowercased(), title: f.name) }
+
+    private func friendRow(_ f: Friend) -> some View {
+        NavigationLink { PersonDetailView(personId: f.id) } label: { FriendRow(friend: f) }
+            .swipeActions(edge: .leading) {
+                Button("Log", systemImage: "plus.bubble") { log(f) }.tint(DS.Palette.positive)
+            }
+            .swipeActions(edge: .trailing) {
+                if let p = admin.people.first(where: { $0.id == f.id }) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { Task { await admin.delete(p) } }
+                }
+            }
+            .contextMenu {
+                Button("Talked today", systemImage: "checkmark") {
+                    DS.Haptics.success()
+                    if let p = admin.people.first(where: { $0.id == f.id }) { Task { await admin.logContact(p) } }
+                }
+                if let p = admin.people.first(where: { $0.id == f.id }) {
+                    Button("Edit", systemImage: "pencil") { editing = p }
+                }
+            }
     }
 }
 
-private struct PersonEditor: View {
+struct PersonEditor: View {
     @Environment(AdminStore.self) private var admin
     @Environment(\.dismiss) private var dismiss
     let person: Person?

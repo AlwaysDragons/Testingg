@@ -348,6 +348,30 @@ export const TOOLS = {
     toRpc: (i) => ({ fn: "ai_log_contact", args: { p_person: i.person, p_note: i.note ?? null } }),
   }),
 
+  log_interaction: tool({
+    description: "Log time with a friend: a hangout, call or text, with what you did. Matches the person by name (case-insensitive) and adds them if new unless create=false. Use for 'saw Jake, we went bowling'.",
+    schema: z.strictObject({
+      person: z.string().trim().min(1).max(80),
+      kind: z.enum(["hangout", "call", "text", "other"]).optional(),
+      note: z.string().max(2000).optional(),
+      happened_at: dateTime.optional(),
+      create: z.boolean().optional(),
+    }),
+    toRpc: (i) => ({ fn: "ai_log_interaction", args: { p: i } }),
+  }),
+
+  list_friends: tool({
+    description: "Friends sorted by who the user hasn't talked to longest: days since last contact, the last thing done together, and whether they're due (past their keep-in-touch cadence, default every N days).",
+    schema: z.strictObject({ default_days: z.number().int().min(1).max(365).optional(), limit: z.number().int().min(1).max(200).optional() }),
+    toRpc: (i) => ({ fn: "ai_list_friends", args: { p_default_days: i.default_days ?? 30, p_limit: i.limit ?? 50 } }),
+  }),
+
+  person_history: tool({
+    description: "One person's recent interactions (newest first): what you did and when, plus their notes, birthday and keep-in-touch cadence.",
+    schema: z.strictObject({ person: z.string().trim().min(1).max(80), limit: z.number().int().min(1).max(100).optional() }),
+    toRpc: (i) => ({ fn: "ai_person_history", args: { p_person: i.person, p_limit: i.limit ?? 20 } }),
+  }),
+
   list_upcoming_birthdays: tool({
     description: "Birthdays in the next N days (default 30), with the age they turn and gift ideas.",
     schema: z.strictObject({ days: z.number().int().min(1).max(366).optional() }),

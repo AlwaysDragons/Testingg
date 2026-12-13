@@ -1,0 +1,167 @@
+import SwiftUI
+
+// Friend tracker: type a name, press return, say what you did. People sorted by how long it's been.
+
+/// Who a quick-log sheet is for (a typed name, or an existing person's id as text).
+struct LogTarget: Identifiable, Hashable {
+    let id = UUID()
+    /// Sent to the database: a name (new or existing, case-insensitive) or a person id.
+    let person: String
+    /// Shown as the sheet title.
+    let title: String
+}
+
+/// Quick log: kind, what you did, when. Return saves.
+struct QuickLogSheet: View {
+    @Environment(AdminStore.self) private var admin
+    @Environment(\.dismiss) private var dismiss
+    let target: LogTarget
+    var onSaved: () -> Void = {}
+    @State private var kind: Interaction.Kind = .hangout
+    @State private var note = ""
+    @State private var date = Date()
+    @State private var saving = false
+    @FocusState private var noteFocused: Bool
+
+    private var isNew: Bool {
+        let key = target.person.trimmingCharacters(in: .whitespaces).lowercased()
+        return !admin.people.contains { $0.name.lowercased() == key || $0.id.uuidString.lowercased() == key }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                if let e = admin.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
+                Section {
+                    Picker("Kind", selection: $kind) {
+                        ForEach(Interaction.Kind.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    TextField("What did you do?", text: $note)
+                        .focused($noteFocused)
+                        .submitLabel(.done)
+                        .onSubmit(save)
+                    DatePicker("When", selection: $date, in: ...Date(), displayedComponents: .date)
+                } footer: {
+                    if isNew { Text("New name. Saving adds \(target.title) to your people.") }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle(target.title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(saving) }
+            }
+            .onAppear { admin.lastError = nil; noteFocused = true }
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func save() {
+        guard !saving else { return }
+        saving = true
+        // A past day keeps the current time of day so ordering within a day stays natural.
+        let when = Calendar.current.isDateInToday(date) ? Date() : date
+        Task {
+            if await admin.logInteraction(name: target.person, kind: kind, note: note, at: when) {
+                DS.Haptics.success()
+                onSaved()
+                dismiss()
+            }
+            saving = false
+        }
+    }
+}
+
+/// One person: days since you talked, log button, history (swipe to delete), notes.
+struct PersonDetailView: View {
+    @Environment(AdminStore.self) private var admin
+    let personId: UUID
+    @State private var history: [Interaction] = []
+    @State private var loaded = false
+    @State private var logging: LogTarget?
+    @State private var editing: Person?
+
+    private var friend: Friend? { admin.friends.first { $0.id == personId } }
+    private var person: Person? { admin.people.first { $0.id == personId } }
+
+    var body: some View {
+        List {
+            Section {
+                VStack(alignment: .leading, spacing: DS.Space.m) {
+                    stat
+                    Button("Log time together") { logging = target }
+                        .buttonStyle(PrimaryButtonStyle(accent: friend?.due == true ? DS.Palette.warning : DS.Palette.accent))
+                }
+                .padding(.vertical, DS.Space.s)
+            }
+            .listRowBackground(DS.Palette.surface)
+
+            Section {
+                if loaded && history.isEmpty {
+                    EmptyState(symbol: "clock", title: "Nothing logged yet", message: "Log a hangout, call or text to start the timeline.")
+                }
+                ForEach(history) { i in
+                    ListRow(title: i.summary, subtitle: i.note?.isEmpty == false ? Interaction.Kind(rawValue: i.kind)?.label : nil, symbol: i.symbol) {
+                        RowValue(text: i.happenedAt.formatted(.dateTime.month(.abbreviated).day()))
+                    }
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash", role: .destructive) {
+                            history.removeAll { $0.id == i.id }
+                            Task { await admin.delete(i) }
+                        }
+                    }
+                }
+            } header: { if !history.isEmpty { SectionHeader(title: "History") } }
+            .listRowBackground(DS.Palette.surface)
+
+            if let notes = person?.notes, !notes.isEmpty {
+                Section { Text(notes).font(DS.Typo.body) } header: { SectionHeader(title: "Notes") }
+                    .listRowBackground(DS.Palette.surface)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .dsScreen()
+        .navigationTitle(friend?.name ?? person?.name ?? "")
+        .toolbar {
+            if let person { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editing = person } } }
+        }
+        .sheet(item: $logging) { QuickLogSheet(target: $0) }
+        .sheet(item: $editing) { PersonEditor(person: $0) }
+        // Reload the timeline whenever the last contact moves (a new log or a deleted newest entry).
+        .task(id: friend?.lastContacted) {
+            history = await admin.history(personId)
+            loaded = true
+        }
+    }
+
+    private var target: LogTarget {
+        LogTarget(person: personId.uuidString.lowercased(), title: friend?.name ?? person?.name ?? "")
+    }
+
+    @ViewBuilder private var stat: some View {
+        let cadence = (friend?.contactEveryDays).map { "Keep in touch every \($0) days" }
+        switch friend?.daysSince {
+        case nil: StatView(value: "New", label: "Nothing logged yet", secondary: cadence)
+        case 0?: StatView(value: "Today", label: "Last talked", secondary: cadence)
+        case let d?: StatView(value: "\(d)", label: d == 1 ? "Day since you talked" : "Days since you talked", secondary: cadence,
+                              valueColor: friend?.due == true ? DS.Palette.warning : DS.Palette.primary)
+        }
+    }
+}
+
+/// A friend row: name, last thing you did and when. Due friends get a warning-colored day count.
+struct FriendRow: View {
+    let friend: Friend
+    var body: some View {
+        ListRow(title: friend.name, subtitle: friend.subtitle, symbol: "person") {
+            if friend.due, let d = friend.daysSince { RowValue(text: "\(d)d", color: DS.Palette.warning) }
+        }
+    }
+}
