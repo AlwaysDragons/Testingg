@@ -44,7 +44,7 @@ struct AreaEditor: View {
                                 .background(currentIcon == s ? DS.Palette.raised : .clear, in: Circle())
                                 .onTapGesture { icon = s }
                                 .accessibilityLabel(s)
-                                .accessibilityAddTraits(currentIcon == s ? .isSelected : [])
+                                .accessibilityAddTraits(currentIcon == s ? [.isButton, .isSelected] : .isButton)
                         }
                     }
                     .padding(.vertical, DS.Space.s)
@@ -60,6 +60,7 @@ struct AreaEditor: View {
                                 .onTapGesture { color = hex }
                                 .frame(maxWidth: .infinity)
                                 .accessibilityLabel(hex)
+                                .accessibilityAddTraits(hex == color ? [.isButton, .isSelected] : .isButton)
                         }
                     }
                     .padding(.vertical, DS.Space.xs)

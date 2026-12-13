@@ -5,17 +5,21 @@ struct HabitsSection: View {
     @Environment(LifeStore.self) private var store
     @Environment(HabitsStore.self) private var habits
     let area: Area
+    /// Habits logged this session, so a quick double tap can't log twice before the store catches up.
+    @State private var logging: Set<UUID> = []
 
     var body: some View {
         let list = store.items(in: area).filter { $0.isHabit && !$0.isDone }
         if !list.isEmpty {
             Section {
                 ForEach(list) { item in
-                    let done = habits.streaks[item.id]?.doneToday ?? Summaries.isLoggedToday(item, store.logs, now: Date(), calendar: .current)
+                    let done = (habits.streaks[item.id]?.doneToday ?? Summaries.isLoggedToday(item, store.logs, now: Date(), calendar: .current))
+                        || logging.contains(item.id)
                     Button {
                         guard !done else { return }
                         DS.Haptics.success()
-                        Task { await habits.log(item, store: store) }
+                        logging.insert(item.id)
+                        Task { await habits.log(item, store: store); logging.remove(item.id) }
                     } label: {
                         ListRow(title: item.title, symbol: done ? "checkmark.circle.fill" : "circle",
                                 accent: done ? DS.Palette.area(hex: area.color, kind: area.kind) : DS.Palette.secondary) {
@@ -40,6 +44,8 @@ struct FocusSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var areaId: UUID?
     @State private var minutes = 25
+    @State private var starting = false
+    @State private var startFailed = false
     private let lengths = [15, 25, 45, 60]
 
     var body: some View {
@@ -49,7 +55,8 @@ struct FocusSheet: View {
                     Spacer()
                     Text(s.areaName).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     Text(timerInterval: Date()...max(Date(), s.endsAt), countsDown: true)
-                        .font(.system(size: 64, weight: .semibold, design: .rounded)).monospacedDigit()
+                        .font(DS.Typo.hero)
+                        .multilineTextAlignment(.center)
                     Spacer()
                     Button("End session") { Task { await focus.end(store: store); DS.Haptics.success() } }
                         .buttonStyle(PrimaryButtonStyle())
@@ -73,12 +80,20 @@ struct FocusSheet: View {
                         .dsCard()
                     }
                     Spacer()
+                    if startFailed, let e = store.lastError {
+                        Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                    }
                     Button("Start") {
                         guard let area = store.area(areaId) else { return }
-                        Task { await focus.start(area: area, minutes: minutes, store: store) }
+                        starting = true   // one tap, one session
+                        Task {
+                            await focus.start(area: area, minutes: minutes, store: store)
+                            startFailed = focus.active == nil
+                            starting = false
+                        }
                     }
                     .buttonStyle(PrimaryButtonStyle())
-                    .disabled(store.area(areaId) == nil)
+                    .disabled(store.area(areaId) == nil || starting)
                 }
             }
             .padding(DS.Space.m)
@@ -91,7 +106,7 @@ struct FocusSheet: View {
         .presentationDetents([.medium, .large])
     }
 
-    private func hours(_ m: Int) -> String { m >= 60 ? "\(m / 60) h \(m % 60) min" : "\(m) min" }
+    private func hours(_ m: Int) -> String { m >= 60 ? (m % 60 == 0 ? "\(m / 60) h" : "\(m / 60) h \(m % 60) min") : "\(m) min" }
 }
 
 /// One next action plus two alternates, from your calendar gaps, energy and what's due.

@@ -24,10 +24,12 @@ struct ForgeWatchApp: App {
                     if let habits = model.snapshot?.habits, !habits.isEmpty {
                         Section("Habits") {
                             ForEach(habits) { h in
+                                let done = model.isDone(h)
                                 Button { model.logHabit(h.id) } label: {
-                                    Label(h.title, systemImage: h.doneToday || model.done.contains(h.id) ? "checkmark.circle.fill" : "circle")
+                                    Label(h.title, systemImage: done ? "checkmark.circle.fill" : "circle")
                                 }
-                                .disabled(h.doneToday || model.done.contains(h.id))
+                                .disabled(done)
+                                .accessibilityValue(done ? "Done today" : "Not done")
                             }
                         }
                     }
@@ -57,12 +59,21 @@ final class WatchModel: NSObject, WCSessionDelegate {
         apply(WCSession.default.receivedApplicationContext)
     }
 
+    /// Done today, ignoring a "done" flag from a snapshot written on an earlier day.
+    func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
+        if done.contains(h.id) { return true }
+        guard let s = snapshot, Calendar.current.isDateInToday(s.updated) else { return false }
+        return h.doneToday
+    }
+
     func logHabit(_ id: String) {
         done.insert(id)   // optimistic; undone if the phone can't log it
         send(["action": "logHabit", "id": id]) { [weak self] ok in if !ok { self?.done.remove(id) } }
     }
 
-    func capture(_ text: String) { send(["action": "capture", "text": text]) }
+    func capture(_ text: String, completion: @escaping (Bool) -> Void = { _ in }) {
+        send(["action": "capture", "text": text], completion: completion)
+    }
 
     func checkin(mood: Int, energy: Int) { send(["action": "checkin", "mood": mood, "energy": energy]) }
 
@@ -104,16 +115,26 @@ final class WatchModel: NSObject, WCSessionDelegate {
 struct CaptureView: View {
     let model: WatchModel
     @State private var text = ""
+    @State private var saving = false
+    @State private var failed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack {
             TextField("Say or type it", text: $text)
             Button("Save") {
-                model.capture(text)
-                dismiss()
+                saving = true
+                // Close only once the phone has it; on failure the text stays so nothing is lost.
+                model.capture(text) { ok in
+                    saving = false
+                    failed = !ok
+                    if ok { dismiss() }
+                }
             }
-            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty || saving)
+            if failed, let status = model.status {
+                Text(status).font(.caption2).foregroundStyle(.secondary)
+            }
         }
         .navigationTitle("Capture")
     }

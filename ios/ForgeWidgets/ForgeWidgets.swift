@@ -30,9 +30,13 @@ struct SnapshotProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
-        let entry = SnapshotEntry(date: Date(), snapshot: WidgetSnapshot.load() ?? .placeholder)
+        let now = Date()
+        let snapshot = WidgetSnapshot.load() ?? .placeholder
+        // A second entry at midnight so yesterday's checked-off habits reset even if the app isn't opened.
+        let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) ?? now
+        let entries = [SnapshotEntry(date: now, snapshot: snapshot), SnapshotEntry(date: midnight, snapshot: snapshot)]
         // The app reloads timelines whenever data changes; this is only a fallback refresh.
-        completion(Timeline(entries: [entry], policy: .after(Date().addingTimeInterval(30 * 60))))
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
     }
 }
 
@@ -125,7 +129,7 @@ struct TodayWidgetView: View {
 struct HabitsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ForgeHabits", provider: SnapshotProvider()) { entry in
-            HabitsWidgetView(snapshot: entry.snapshot)
+            HabitsWidgetView(snapshot: entry.snapshot, day: entry.date)
                 .containerBackground(.fill.tertiary, for: .widget)
         }
         .configurationDisplayName("Habits")
@@ -136,6 +140,12 @@ struct HabitsWidget: Widget {
 
 struct HabitsWidgetView: View {
     let snapshot: WidgetSnapshot
+    var day = Date()
+
+    /// "Done today" from a snapshot written on an earlier day is stale: show the habit as open again.
+    private func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
+        h.doneToday && Calendar.current.isDate(snapshot.updated, inSameDayAs: day)
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -144,17 +154,19 @@ struct HabitsWidgetView: View {
                 Text("No habits yet").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(snapshot.habits.prefix(4)) { h in
+                let done = isDone(h)
                 Button(intent: LogHabitIntent(habitId: h.id)) {
                     HStack(spacing: 6) {
-                        Image(systemName: h.doneToday ? "checkmark.circle.fill" : "circle")
-                        Text(h.title).lineLimit(1).strikethrough(h.doneToday)
+                        Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                        Text(h.title).lineLimit(1).strikethrough(done)
                         Spacer(minLength: 0)
                     }
                     .font(.subheadline)
-                    .foregroundStyle(h.doneToday ? .secondary : .primary)
+                    .foregroundStyle(done ? .secondary : .primary)
                 }
                 .buttonStyle(.plain)
-                .disabled(h.doneToday)
+                .disabled(done)
+                .accessibilityValue(done ? "Done today" : "Not done")
             }
             Spacer(minLength: 0)
         }

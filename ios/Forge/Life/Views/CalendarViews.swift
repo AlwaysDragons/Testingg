@@ -5,13 +5,15 @@ import SwiftUI
 struct TimelineRow: View {
     @Environment(LifeStore.self) private var store
     let entry: TimelineEntry
+    /// Time column grows with Dynamic Type so "12:30 PM" isn't truncated.
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
             Text(entry.time.map { $0.formatted(date: .omitted, time: .shortened) } ?? "All day")
                 .font(DS.Typo.caption).monospacedDigit()
                 .foregroundStyle(DS.Palette.secondary)
-                .frame(width: 64, alignment: .leading)
+                .frame(width: timeWidth, alignment: .leading)
             switch entry.kind {
             case .event(let e):
                 ListRow(title: e.title, subtitle: duration(e) ?? e.calendarTitle, symbol: "calendar")
@@ -22,6 +24,7 @@ struct TimelineRow: View {
                 ListRow(title: r.title, subtitle: store.area(r.areaId)?.name, symbol: "bell")
             }
         }
+        .accessibilityElement(children: .combine)   // time + content read as one row
     }
 
     private func duration(_ e: CalEvent) -> String? {

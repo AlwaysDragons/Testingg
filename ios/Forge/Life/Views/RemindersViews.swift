@@ -151,6 +151,9 @@ struct ReminderEditor: View {
     @State private var mode = "app"
     @State private var areaId: UUID?
     @State private var notes = ""
+    @State private var loaded = false
+    @State private var saving = false
+    @State private var failed = false
 
     private let repeats: [(String, String)] = [("", "Never"), ("FREQ=DAILY", "Every day"), ("FREQ=WEEKLY", "Every week"),
                                                ("FREQ=MONTHLY", "Every month"), ("FREQ=YEARLY", "Every year")]
@@ -180,6 +183,9 @@ struct ReminderEditor: View {
                     TextField("Notes", text: $notes, axis: .vertical)
                 }
                 .listRowBackground(DS.Palette.surface)
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
@@ -187,9 +193,11 @@ struct ReminderEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || saving) }
             }
             .onAppear {
+                guard !loaded else { return }   // never reset edits if the view reappears
+                loaded = true
                 title = reminder.title
                 at = reminder.remindAt ?? ReminderDefaults.nextSlot()
                 repeatRule = reminder.repeatRule ?? ""
@@ -201,13 +209,16 @@ struct ReminderEditor: View {
     }
 
     private func save() async {
+        saving = true   // one tap, one save
+        defer { saving = false }
         if mode == "app" { await NotificationScheduler.shared.requestPermission() }
         await store.updateReminder(reminder, [
             "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines)), "remind_at": .of(at),
             "repeat_rule": repeatRule.isEmpty ? .null : .string(repeatRule), "notify_mode": .string(mode),
             "area_id": .of(areaId), "notes": notes.isEmpty ? .null : .string(notes),
         ])
-        dismiss()
+        failed = store.lastError != nil
+        if !failed { dismiss() }   // stays open with the error, so edits aren't lost
     }
 }
 
