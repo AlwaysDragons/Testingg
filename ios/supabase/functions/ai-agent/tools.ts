@@ -274,7 +274,7 @@ export const TOOLS = {
   }),
 
   upsert_subscription: tool({
-    description: "Add or update a subscription (matched by name). Keeps a renewal reminder 2 days before it renews.",
+    description: "Add or update a subscription (matched by name). amount is required when adding a new one; ask if the user didn't say. Keeps a renewal reminder 2 days before it renews.",
     schema: z.strictObject({
       name: z.string().trim().min(1).max(80),
       amount: z.number().nonnegative().finite().optional(),

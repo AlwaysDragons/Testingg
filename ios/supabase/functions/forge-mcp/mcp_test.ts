@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { handleMessage, keyFrom, MCP_TOOLS, sha256Hex } from "./mcp.ts";
+import { dbErrorMessage, handleMessage, keyFrom, MCP_TOOLS, sha256Hex } from "./mcp.ts";
 
 const noTools = () => Promise.resolve({ ok: false as const, error: "unused" });
 
@@ -68,4 +68,48 @@ Deno.test("key from header, path or query", () => {
 Deno.test("sha256 matches Postgres encode(sha256(...), 'hex')", async () => {
   assertEquals(await sha256Hex("abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   assert(MCP_TOOLS.length > 30);
+});
+
+Deno.test("notifications and client responses never get a response body", async () => {
+  // A request method sent without an id is a notification: no response, and it is not executed.
+  let called = false;
+  const spy = () => { called = true; return Promise.resolve({ ok: true as const, result: {}, deviceAction: null }); };
+  assertEquals(await handleMessage({ jsonrpc: "2.0", method: "tools/list" }, spy), null);
+  assertEquals(await handleMessage({ jsonrpc: "2.0", method: "initialize", params: {} }, spy), null);
+  assertEquals(await handleMessage({ jsonrpc: "2.0", method: "tools/call", params: { name: "get_context" } }, spy), null);
+  assertEquals(await handleMessage({ jsonrpc: "2.0", method: "notifications/cancelled", params: { requestId: 1 } }, spy), null);
+  assert(!called);
+  // JSON-RPC responses from the client are accepted (202), not answered with an error.
+  assertEquals(await handleMessage({ jsonrpc: "2.0", id: 7, result: {} }, spy), null);
+  assertEquals(await handleMessage({ jsonrpc: "2.0", id: 7, error: { code: -1, message: "x" } }, spy), null);
+});
+
+Deno.test("request ids must be strings or numbers", async () => {
+  // deno-lint-ignore no-explicit-any
+  const r = (await handleMessage({ jsonrpc: "2.0", id: null, method: "ping" }, noTools)) as any;
+  assertEquals(r.error.code, -32600);
+  assertEquals(r.id, null);
+  // deno-lint-ignore no-explicit-any
+  assertEquals(((await handleMessage({ jsonrpc: "2.0", id: "a", method: "ping" }, noTools)) as any).result, {});
+});
+
+Deno.test("bearer scheme is case-insensitive", () => {
+  const k = "fk_" + "b".repeat(64);
+  assertEquals(keyFrom(new Request("https://x/f", { headers: { Authorization: `bearer ${k}` } })), k);
+  assertEquals(keyFrom(new Request("https://x/f", { headers: { Authorization: `BEARER  ${k}` } })), k);
+});
+
+Deno.test("database errors: function errors pass, internals don't", () => {
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    assertEquals(dbErrorMessage({ code: "P0001", message: "area_not_found: Gym" }), "area_not_found: Gym");
+    assertEquals(dbErrorMessage({ code: "22P02", message: "invalid input syntax for type uuid: \"x\"" }), "invalid input syntax for type uuid: \"x\"");
+    assertEquals(dbErrorMessage({ code: "23502", message: "null value in column \"amount\"" }), "null value in column \"amount\"");
+    assertEquals(dbErrorMessage({ code: "ECONNREFUSED", message: "connect ECONNREFUSED 10.0.0.5:5432" }), "database_error");
+    assertEquals(dbErrorMessage({ code: "42501", message: "permission denied for table connector_keys" }), "database_error");
+    assertEquals(dbErrorMessage(new Error("password authentication failed for user \"postgres\"")), "database_error");
+  } finally {
+    console.error = orig;
+  }
 });
