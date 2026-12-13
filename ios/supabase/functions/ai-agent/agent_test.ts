@@ -165,3 +165,32 @@ Deno.test("nowLine gives local time and survives a bad timezone", () => {
   const bad = nowLine("Not/AZone", "none", now);
   if (!bad.includes("(UTC)") || !bad.includes("notify mode none")) throw new Error(bad);
 });
+
+Deno.test("pause_turn resumes by sending the paused content back unchanged", async () => {
+  const requests: any[] = [];
+  const paused = [{ type: "thinking", thinking: "", signature: "s" }, { type: "text", text: "Looking" }];
+  const replies = [
+    { stop_reason: "pause_turn", content: paused },
+    { stop_reason: "end_turn", content: [{ type: "text", text: "All clear today." }] },
+  ];
+  const result = await runAgent([], { role: "user", content: "today?" }, {
+    createMessage: (p) => { requests.push(structuredClone(p)); return Promise.resolve(replies.shift() as any); },
+    runTool: () => Promise.reject(new Error("not called")),
+  });
+  assertEquals(result.reply, "All clear today.");
+  assertEquals(result.stopReason, "end_turn");
+  // No extra user message: the paused assistant turn is the last one.
+  assertEquals(requests[1].messages.length, 2);
+  assertEquals(requests[1].messages[1], { role: "assistant", content: paused });
+});
+
+Deno.test("task lookup ignores inherited object keys", async () => {
+  const { taskFor, TASKS } = await import("./tasks.ts");
+  assertEquals(taskFor("briefing"), TASKS.briefing);
+  for (const m of ["constructor", "__proto__", "toString", "hasOwnProperty"]) assertEquals(taskFor(m), undefined, m);
+});
+
+Deno.test("upsert_subscription says amount is needed for a new subscription (the column is not null)", () => {
+  const t = TOOL_DEFINITIONS.find((d) => d.name === "upsert_subscription")!;
+  assert(/amount is required when adding/.test(t.description));
+});

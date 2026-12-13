@@ -34,8 +34,13 @@ const fail = (id: unknown, code: number, message: string) => ({ jsonrpc: "2.0", 
 export async function handleMessage(msg: unknown, callTool: CallTool): Promise<Json | null> {
   if (!msg || typeof msg !== "object" || Array.isArray(msg)) return fail(null, -32600, "Invalid request");
   const { id, method, params } = msg as { id?: unknown; method?: unknown; params?: Json };
+  // A JSON-RPC response from the client (this server sends no requests): accept it like a notification.
+  if (method === undefined && id !== undefined && ("result" in msg || "error" in msg)) return null;
   if (typeof method !== "string") return fail(id, -32600, "Invalid request");
-  const isNotification = id === undefined;
+  // Notifications never get a response, whatever the method.
+  if (id === undefined) return null;
+  // MCP: request ids are strings or numbers, never null.
+  if (typeof id !== "string" && typeof id !== "number") return fail(null, -32600, "Invalid request");
 
   switch (method) {
     case "initialize": {
@@ -48,7 +53,7 @@ export async function handleMessage(msg: unknown, callTool: CallTool): Promise<J
       });
     }
     case "ping":
-      return isNotification ? null : ok(id, {});
+      return ok(id, {});
     case "tools/list":
       return ok(id, { tools: MCP_TOOLS });
     case "tools/call": {
@@ -68,7 +73,6 @@ export async function handleMessage(msg: unknown, callTool: CallTool): Promise<J
         : { content: [{ type: "text", text: outcome.error }], isError: true });
     }
     default:
-      if (isNotification || method.startsWith("notifications/")) return null;
       return fail(id, -32601, `Method not found: ${method}`);
   }
 }
@@ -76,7 +80,9 @@ export async function handleMessage(msg: unknown, callTool: CallTool): Promise<J
 /** The connector key from `Authorization: Bearer fk_…`, `/k/<key>` in the path, or `?key=`. */
 export function keyFrom(req: Request): string | null {
   const auth = req.headers.get("Authorization");
-  if (auth?.startsWith("Bearer fk_")) return auth.slice(7).trim();
+  // The auth scheme is case-insensitive (RFC 9110).
+  const bearer = auth?.match(/^bearer\s+(fk_\S+)\s*$/i);
+  if (bearer) return bearer[1];
   const url = new URL(req.url);
   const m = url.pathname.match(/\/k\/(fk_[0-9a-f]{64})\/?$/);
   if (m) return m[1];
@@ -87,4 +93,17 @@ export function keyFrom(req: Request): string | null {
 export async function sha256Hex(s: string) {
   const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s));
   return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/**
+ * What a database error may tell Claude: messages the ai_* functions raise ("area_not_found: Gym") and
+ * data/constraint errors (bad input) pass through; anything else (connection, permission, internal) is
+ * logged and replaced, so hosts, roles and schema details stay server-side.
+ */
+export function dbErrorMessage(err: unknown): string {
+  const e = err as { code?: unknown; message?: unknown } | null;
+  const code = typeof e?.code === "string" ? e.code : "";
+  if (/^(P0001|22[0-9A-Z]{3}|23[0-9A-Z]{3})$/.test(code) && typeof e?.message === "string") return e.message;
+  console.error("forge-mcp database error", err);
+  return "database_error";
 }

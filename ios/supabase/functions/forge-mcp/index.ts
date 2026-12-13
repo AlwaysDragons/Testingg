@@ -9,7 +9,7 @@
 // Env: SUPABASE_DB_URL (injected by Supabase).
 import postgres from "npm:postgres@3.4.7";
 import { runTool, type ToolOutcome } from "../ai-agent/tools.ts";
-import { handleMessage, keyFrom, sha256Hex } from "./mcp.ts";
+import { dbErrorMessage, handleMessage, keyFrom, sha256Hex } from "./mcp.ts";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false, idle_timeout: 20 });
 
@@ -39,8 +39,8 @@ async function rpcAs(uid: string, fn: string, args: Record<string, unknown>) {
     });
     return { data: (rows as unknown as { r: unknown }[])[0]?.r ?? null, error: null };
   } catch (err) {
-    // Postgres errors from the ai_* functions are short codes ("area_not_found: Gym"); pass them on.
-    return { data: null, error: { message: err instanceof Error ? err.message : "database_error" } };
+    // Errors raised by the ai_* functions are short codes ("area_not_found: Gym"); those pass on, others don't.
+    return { data: null, error: { message: dbErrorMessage(err) } };
   }
 }
 

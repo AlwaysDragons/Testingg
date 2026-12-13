@@ -82,6 +82,12 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
       return { reply: "I can't help with that one.", toolCalls, deviceActions, stopReason: "refusal" };
     }
 
+    // A paused turn resumes when its content is sent back unchanged (no extra user message).
+    if (response.stop_reason === "pause_turn") {
+      messages.push({ role: "assistant", content: response.content });
+      continue;
+    }
+
     const toolUses = response.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use");
     if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
       return { reply: textOf(response.content), toolCalls, deviceActions, stopReason: response.stop_reason, toolResults };

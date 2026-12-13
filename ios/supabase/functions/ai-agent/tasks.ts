@@ -190,6 +190,11 @@ TASKS.next_action = {
   effort: "low",
 };
 
+/** The task for a request's mode; only TASKS' own entries (not "constructor", "__proto__", ...). */
+export function taskFor(mode: string): Task | undefined {
+  return Object.hasOwn(TASKS, mode) ? TASKS[mode] : undefined;
+}
+
 export function toolsFor(task: Task) {
   return TOOL_DEFINITIONS.filter((t) => (task.tools as string[]).includes(t.name));
 }

@@ -10,7 +10,7 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { type AgentDeps, DEFAULT_MODEL, historyFrom, nowLine, runAgent, SYSTEM_PROMPT } from "./agent.ts";
-import { TASKS, toolsFor } from "./tasks.ts";
+import { taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
@@ -116,7 +116,7 @@ async function contextLine(db: Db) {
 
 /** One-shot task modes (briefing, ...): scoped tools, a structured result, no chat history. */
 async function runTask(mode: string, params: Record<string, unknown>, db: Db) {
-  const task = TASKS[mode];
+  const task = taskFor(mode);
   if (!task) return json({ error: "unknown_mode" }, 400);
   try {
     const result = await runAgent([], {
