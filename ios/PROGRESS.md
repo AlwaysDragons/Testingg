@@ -232,6 +232,26 @@ Use Forge from Claude (claude.ai, desktop, Claude iPhone app) as a custom connec
 
 Manual: `supabase db push` (migration 13), `supabase functions deploy forge-mcp` (JWT check is off for this function in `config.toml`; it checks the connector key itself), then `TESTING.md` section 5.
 
+## Phase 19: Friend tracker + review sweep (`phase-19-friends`)
+Friend tracker (People screen):
+- Type a name in "Who did you see or talk to?", press return: a small sheet asks Hung out / Call / Text, "What did you do?" and the day. Return saves. A new name adds the person.
+- The list is sorted by longest since you talked. "Reach out" shows anyone past their keep-in-touch cadence (default 30 days). Each row shows the last thing you did and when.
+- Tap a person: days since you talked, a "Log time together" button, and the history (swipe to delete; last contact recalculates).
+- Swipe right on a row to log. Long-press for "Talked today" or Edit.
+- New table `interactions` (RLS, cascade on person delete). `people.last_contacted` is kept in sync by a trigger.
+- AI and Claude connector tools: `log_interaction` ("saw Jake, we went bowling"), `list_friends` ("who haven't I talked to?"), `person_history`.
+- The old `log_contact` now records an interaction instead of appending to notes.
+
+Review sweep (4 parallel reviewers, all merged):
+- SQL (migration 15): DST-correct repeating reminders; month-end renewals no longer drift; dismissed insights stay dismissed; finance area name clash; "missed" only counts overdue items; deleted reminders can't be revived; `utc_offset` is now signed (e.g. `+05:30`).
+- Edge functions: MCP notifications and odd ids handled per spec; database internals no longer leak to Claude; `pause_turn` continues; unknown task modes return 400.
+- Swift stores: no stale data after an account switch; reminder sync waits for the first load and re-checks access; no duplicate Apple reminders on partial failure; notification Done/Snooze actions finish before suspend; failed loads keep what's shown.
+- Swift views: sheets stay open on errors; double-tap guards; VoiceOver labels; habits after midnight on widget and Watch; Watch capture only closes once the phone confirms.
+
+Tests: 24 friend-tracker SQL checks, 22 review-fix checks, 27 Deno tests.
+
+Manual: `supabase db push` (migrations 14 and 15), redeploy `ai-agent` and `forge-mcp`.
+
 ## Summary of the overnight run (phases 3.5-16)
 - Each phase is its own branch, stacked in order: `phase-3-5-design-system` → `phase-4-home` → `phase-5-chat` → `phase-5-5-reminders` → `phase-6-briefing` → `phase-7-widgets-intents` → `phase-8-capture` → `phase-9-checkins-review-journal` → `phase-10-calendar` → `phase-11-habits-focus-goals` → `phase-12-health` → `phase-13-money` → `phase-14-smart-ai` → `phase-15-life-admin` → `phase-16-watch-focus-faceid`. The last branch contains everything; roll back by checking out an earlier one.
 - Every phase's iOS code was compiled by the macOS CI (Swift package + generated Xcode project with widgets). Non-UI logic has unit tests run on Linux, the SQL was tested on Postgres 16 with RLS, and the Edge Function was type-checked and unit-tested with Deno.
@@ -239,9 +259,9 @@ Manual: `supabase db push` (migration 13), `supabase functions deploy forge-mcp`
 
 ## Manual steps I still need to do
 **Start here (about 20 minutes):**
-1. Supabase → SQL Editor: run every file in `supabase/migrations/` you haven't run yet, in filename order (`…03` through `…13`; 01 and 02 are from Phase 1). Or use the Supabase CLI: see `TESTING.md`.
+1. Supabase → SQL Editor: run every file in `supabase/migrations/` you haven't run yet, in filename order (`…03` through `…15`; 01 and 02 are from Phase 1). Or use the Supabase CLI: see `TESTING.md`.
 2. Supabase → Edge Functions: add the `ANTHROPIC_API_KEY` secret (set a spend limit in the Anthropic Console), then deploy `ai-agent` with all its `.ts` files except `agent_test.ts` (`index`, `agent`, `tools`, `tasks`).
-3. Check out `phase-18-claude-connector` (it contains every phase) and follow `TESTING.md` (Xcode) or run `xtool dev`.
+3. Check out `phase-19-friends` (it contains every phase) and follow `TESTING.md` (Xcode) or run `xtool dev`.
 4. In the app: Settings → Cloud sync (sign in), then Settings → Features (turn on what you want) and Settings → Reminders and notifications.
 5. Optional: Xcode route for widgets, Live Activities and the Watch app (see Phase 7 / 16 below).
 
