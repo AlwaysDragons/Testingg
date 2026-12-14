@@ -206,7 +206,7 @@ struct AreaDetailView: View {
                 .onSubmit {
                     let title = newItem
                     newItem = ""
-                    Task { await store.addItem(to: current, title: title) }
+                    Task { if !(await store.addItem(to: current, title: title)), newItem.isEmpty { newItem = title } }
                 }
         }
         .listRowBackground(DS.Palette.surface)
@@ -284,7 +284,7 @@ struct AreaDetailView: View {
                     let note = newLog.trimmingCharacters(in: .whitespacesAndNewlines)
                     newLog = ""
                     guard !note.isEmpty else { return }
-                    Task { await store.addLog(to: current, note: note) }
+                    Task { if !(await store.addLog(to: current, note: note)), newLog.isEmpty { newLog = note } }
                 }
         }
         .listRowBackground(DS.Palette.surface)

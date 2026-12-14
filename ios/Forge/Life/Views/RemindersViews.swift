@@ -69,7 +69,7 @@ struct RemindersView: View {
         let mode = notify ? (store.settings?.defaultNotifyMode == "none" ? "app" : store.settings?.defaultNotifyMode ?? "app") : "none"
         Task {
             if mode == "app" { await NotificationScheduler.shared.requestPermission() }
-            await store.createReminder(title: title, at: ReminderDefaults.nextSlot(), notifyMode: mode)
+            if !(await store.createReminder(title: title, at: ReminderDefaults.nextSlot(), notifyMode: mode)), newTitle.isEmpty { newTitle = title }
         }
     }
 }
