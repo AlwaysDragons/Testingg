@@ -163,7 +163,8 @@ struct HomeView: View {
             reminders: store.reminders.filter { isOpen($0.areaId) },
             items: store.items.filter { isOpen($0.areaId) },
             gym: model.overviewGym,
-            friend: store.isEnabled(.people) ? admin.friends.first(where: \.due) : nil)
+            friend: store.isEnabled(.people) ? admin.friends.first(where: \.due) : nil,
+            birthdays: store.isEnabled(.people) ? admin.birthdays : [])
     }
 
     private func open(_ target: Overview.Target) {

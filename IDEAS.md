@@ -1,4 +1,4 @@
 # IDEAS (idea | value | effort)
 - Siri/App Intent "Log hangout with X" | high | M
-- Birthday line in Home overview when within 3 days | med | S
+- [done] Birthday line in Home overview
 - Undo after deleting an interaction | low | S
