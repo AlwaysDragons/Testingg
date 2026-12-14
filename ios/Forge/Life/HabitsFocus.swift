@@ -10,6 +10,8 @@ struct HabitStreak: Decodable, Hashable, Sendable {
     var doneToday: Bool
     var last7: Int
     var areaId: UUID?
+    /// "week" or "month" for weekly/monthly habits; nil means days.
+    var unit: String?
 }
 
 /// Habit streaks (computed in Postgres by `ai_habit_streak`, the same rules the assistant sees).
