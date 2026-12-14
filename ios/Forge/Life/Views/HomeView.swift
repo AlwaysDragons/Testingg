@@ -58,6 +58,8 @@ struct HomeView: View {
                     }
                     if let error = store.lastError {
                         Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                            .onTapGesture { withAnimation(DS.Motion.quick) { store.lastError = nil } }
+                            .accessibilityHint("Dismiss")
                     }
                     NavigationLink { EverythingView() } label: {
                         Text("Everything in Forge").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
