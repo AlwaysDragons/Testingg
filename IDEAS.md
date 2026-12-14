@@ -4,7 +4,7 @@
 - [done] Phone numbers on people with one-tap Call / Text | H | S
 - Lawn Bros job board: jobs with client, address, price, status; weekly revenue on the area card | H | M
 - Star / unstar a memory (importance 3) from Settings → Memory with a swipe | M | S
-- Siri "Remember … in Forge" (saves a memory hands-free) | H | S
+- [done] Siri "Remember … in Forge" (saves a memory hands-free) | H | S
 - "Call back" reminder from a person screen (1 tap → reminder tomorrow 9am) | M | S
 - Undo after deleting an interaction | L | S
 - lawnbros.org admin integration (needs the site's code) | H | L

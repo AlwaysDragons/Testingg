@@ -84,6 +84,28 @@ struct LogHangoutIntent: AppIntent {
     }
 }
 
+/// "Remember … in Forge": saves one memory for the assistant, hands-free.
+struct RememberIntent: AppIntent {
+    static let title: LocalizedStringResource = "Remember something"
+    static let description = IntentDescription("Save a fact for the Forge assistant to keep, like a client's details or an idea.")
+
+    @Parameter(title: "What to remember", requestValueDialog: "What should I remember?")
+    var text: String
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let client = CloudSync().supabase else { return .result(dialog: "Sign in to cloud sync in Forge first.") }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return .result(dialog: "What should I remember?") }
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_remember", ["p_text": .string(String(t.prefix(500)))])
+            return .result(dialog: "Saved to memory.")
+        } catch {
+            return .result(dialog: "Couldn't save that. Try again.")
+        }
+    }
+}
+
 /// Opens the capture sheet (good for the Action Button).
 struct OpenCaptureIntent: AppIntent {
     static let title: LocalizedStringResource = "Open quick capture"
@@ -115,6 +137,8 @@ struct ForgeShortcuts: AppShortcutsProvider {
                     shortTitle: "Quick capture", systemImageName: "square.and.pencil")
         AppShortcut(intent: LogHangoutIntent(), phrases: ["Log a hangout in \(.applicationName)", "Log time with a friend in \(.applicationName)"],
                     shortTitle: "Log hangout", systemImageName: "person.2")
+        AppShortcut(intent: RememberIntent(), phrases: ["Remember something in \(.applicationName)", "Save to \(.applicationName) memory"],
+                    shortTitle: "Remember", systemImageName: "brain")
         AppShortcut(intent: AskAssistantIntent(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)"],
                     shortTitle: "Ask Forge", systemImageName: "sparkle")
     }
