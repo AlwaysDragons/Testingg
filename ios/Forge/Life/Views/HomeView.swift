@@ -58,6 +58,8 @@ struct HomeView: View {
                     }
                     if let error = store.lastError {
                         Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                            .onTapGesture { withAnimation(DS.Motion.quick) { store.lastError = nil } }
+                            .accessibilityHint("Dismiss")
                     }
                     NavigationLink { EverythingView() } label: {
                         Text("Everything in Forge").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
@@ -163,7 +165,9 @@ struct HomeView: View {
             reminders: store.reminders.filter { isOpen($0.areaId) },
             items: store.items.filter { isOpen($0.areaId) },
             gym: model.overviewGym,
-            friend: store.isEnabled(.people) ? admin.friends.first(where: \.due) : nil)
+            // Someone you've actually spent time with beats a contact with nothing logged yet.
+            friend: store.isEnabled(.people) ? (admin.friends.first { $0.due && $0.daysSince != nil } ?? admin.friends.first(where: \.due)) : nil,
+            birthdays: store.isEnabled(.people) ? admin.birthdays : [])
     }
 
     private func open(_ target: Overview.Target) {

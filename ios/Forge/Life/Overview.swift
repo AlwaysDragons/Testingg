@@ -26,14 +26,15 @@ enum Overview {
     }
 
     static func build(now: Date = Date(), events: [CalEvent]?, reminders: [Reminder], items: [Item],
-                      gym: Gym?, friend: Friend?, calendar: Calendar = .current) -> [Line] {
+                      gym: Gym?, friend: Friend?, birthdays: [Birthday] = [], calendar: Calendar = .current) -> [Line] {
         var out: [Line] = []
         if let events { out.append(calendarLine(events, now: now, calendar: calendar)) }
         if let r = remindersLine(reminders, now: now, calendar: calendar) { out.append(r) }
         if let t = todoLine(items, now: now, calendar: calendar) { out.append(t) }
+        if let b = birthdayLine(birthdays, now: now, calendar: calendar) { out.append(b) }
         if let gym { out.append(gymLine(gym, now: now, calendar: calendar)) }
         if let friend { out.append(friendLine(friend)) }
-        return out
+        return Array(out.prefix(5))   // glanceable: five lines max (the friend line goes first)
     }
 
     // MARK: Lines
@@ -49,7 +50,7 @@ enum Overview {
             return Line(id: "calendar", symbol: "calendar", text: next.title,
                         detail: time(next.start) + (later > 0 ? " · \(later) more today" : ""), target: .calendar)
         }
-        let allDay = events.first { $0.isAllDay }
+        let allDay = events.first { $0.isAllDay && $0.start < endOfToday && $0.end > calendar.startOfDay(for: now) }
         return Line(id: "calendar", symbol: "calendar", text: "Nothing else on your calendar",
                     detail: allDay.map { "All day: " + $0.title } ?? "Free the rest of today", target: .calendar)
     }
@@ -100,6 +101,19 @@ enum Overview {
             }
         }
         return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "No gym days set", detail: week, target: .gym)
+    }
+
+    /// The nearest birthday in the next 3 days.
+    static func birthdayLine(_ birthdays: [Birthday], now: Date, calendar: Calendar) -> Line? {
+        let start = calendar.startOfDay(for: now)
+        guard let limit = calendar.date(byAdding: .day, value: 3, to: start) else { return nil }
+        let soon = birthdays.compactMap { b in LifeCoding.parse(b.next).map { (b, $0) } }
+            .filter { $0.1 >= start && $0.1 <= limit }.sorted { $0.1 < $1.1 }
+        guard let first = soon.first else { return nil }
+        let (b, date) = first
+        let when = day(date, now: now, calendar: calendar).capitalizedFirst
+        return Line(id: "birthday", symbol: "gift", text: b.name + "'s birthday",
+                    detail: when + (b.turns.map { " · turns \($0)" } ?? ""), target: .person(b.id))
     }
 
     static func friendLine(_ f: Friend) -> Line {

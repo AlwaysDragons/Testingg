@@ -113,3 +113,15 @@ Deno.test("database errors: function errors pass, internals don't", () => {
     console.error = orig;
   }
 });
+
+Deno.test("rate limiter: per key, sliding window, idle keys pruned", async () => {
+  const { RateLimiter } = await import("./mcp.ts");
+  const rl = new RateLimiter(2, 1000);
+  assert(rl.allowed("a", 0) && rl.allowed("a", 10));
+  assert(!rl.allowed("a", 20));
+  assert(rl.allowed("b", 20));
+  assert(rl.allowed("a", 1500));          // window passed
+  for (let i = 0; i < 1100; i++) rl.allowed("k" + i, 2000);
+  rl.allowed("x", 10_000);                // all others idle → pruned
+  assert(rl.size < 10);
+});

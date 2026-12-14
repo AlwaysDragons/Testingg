@@ -3,17 +3,19 @@ import Foundation
 /// Reminder actions. Every change marks the row `pending_push` with a fresh `source_modified_at`,
 /// so the on-device sync writes it to Apple Reminders and "most recent edit wins" holds.
 extension LifeStore {
-    func createReminder(title: String, at: Date, notifyMode: String? = nil, area: Area? = nil, repeatRule: String? = nil, notes: String? = nil) async {
+    @discardableResult
+    func createReminder(title: String, at: Date, notifyMode: String? = nil, area: Area? = nil, repeatRule: String? = nil, notes: String? = nil) async -> Bool {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
+        guard !t.isEmpty else { return true }
         let mode = notifyMode ?? settings?.defaultNotifyMode ?? "app"
-        await perform { repo in
+        let ok = await perform { repo in
             let _: Reminder = try await repo.insert("reminders", [
                 "title": .string(t), "remind_at": .of(at), "notify_mode": .string(mode), "area_id": .of(area?.id),
                 "repeat_rule": .of(repeatRule), "notes": .of(notes), "sync_status": .string("pending_push"), "source_modified_at": .of(Date()),
             ])
         }
         await reload(["reminders"])
+        return ok
     }
 
     func updateReminder(_ r: Reminder, _ fields: Row) async {

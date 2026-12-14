@@ -90,11 +90,13 @@ Deno.serve(async (req) => {
 
     // A turn that only called tools can end without text; never show an empty bubble.
     if (!result.reply) result.reply = result.toolCalls.some((c) => c.ok) ? "Done." : "I couldn't do that. Try rephrasing.";
-    await db.from("ai_messages").insert({
+    const { error: replyError } = await db.from("ai_messages").insert({
       role: "assistant",
       content: result.reply,
       tool_calls: result.toolCalls.length ? result.toolCalls : null,
     });
+    // The reply still goes back to the app; it just won't be in the chat history.
+    if (replyError) console.error("ai-agent: saving the reply failed", replyError.message);
 
     return json({ reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls });
   } catch (err) {

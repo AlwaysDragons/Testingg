@@ -150,13 +150,17 @@ final class LifeStore {
 
     // MARK: Actions (optimistic where it matters for feel; realtime reconciles)
 
-    func perform(_ work: @escaping (LifeRepository) async throws -> Void) async {
-        guard let repo else { return }
+    /// Runs a write; false (with `lastError`) on failure so views can keep what was typed.
+    @discardableResult
+    func perform(_ work: @escaping (LifeRepository) async throws -> Void) async -> Bool {
+        guard let repo else { return false }
         do {
             try await work(repo)
             lastError = nil
+            return true
         } catch {
             lastError = error.localizedDescription
+            return false
         }
     }
 
@@ -176,11 +180,13 @@ final class LifeStore {
         await reload(["items"])   // brings the item back if the delete failed
     }
 
-    func addItem(to area: Area, title: String, due: Date? = nil, priority: Int = 0, recurrence: String? = nil, parent: Item? = nil) async {
+    @discardableResult
+    func addItem(to area: Area, title: String, due: Date? = nil, priority: Int = 0, recurrence: String? = nil, parent: Item? = nil) async -> Bool {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return }
-        await perform { try await $0.createItem(areaId: area.id, title: t, dueDate: due, priority: priority, recurrence: recurrence, parentId: parent?.id) }
+        guard !t.isEmpty else { return true }
+        let ok = await perform { try await $0.createItem(areaId: area.id, title: t, dueDate: due, priority: priority, recurrence: recurrence, parentId: parent?.id) }
         await reload(["items"])
+        return ok
     }
 
     func update(_ item: Item, _ fields: Row) async {
@@ -188,9 +194,11 @@ final class LifeStore {
         await reload(["items"])
     }
 
-    func addLog(to area: Area, item: Item? = nil, note: String?, data: JSONValue = .emptyObject) async {
-        await perform { try await $0.addLog(areaId: area.id, itemId: item?.id, note: note, data: data) }
+    @discardableResult
+    func addLog(to area: Area, item: Item? = nil, note: String?, data: JSONValue = .emptyObject) async -> Bool {
+        let ok = await perform { try await $0.addLog(areaId: area.id, itemId: item?.id, note: note, data: data) }
         await reload(["logs"])
+        return ok
     }
 
     func addMetric(to area: Area, name: String, value: Double, unit: String?, data: JSONValue = .emptyObject) async {

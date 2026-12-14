@@ -107,3 +107,21 @@ export function dbErrorMessage(err: unknown): string {
   console.error("forge-mcp database error", err);
   return "database_error";
 }
+
+/** Sliding-window limit per key (e.g. 120 calls/min per user). Idle keys are pruned so memory stays bounded. */
+export class RateLimiter {
+  private recent = new Map<string, number[]>();
+  constructor(private max = 120, private windowMs = 60_000) {}
+
+  allowed(key: string, now = Date.now()): boolean {
+    if (this.recent.size > 1000) {
+      for (const [k, ts] of this.recent) if (!ts.length || now - ts[ts.length - 1] >= this.windowMs) this.recent.delete(k);
+    }
+    const times = (this.recent.get(key) ?? []).filter((t) => now - t < this.windowMs);
+    times.push(now);
+    this.recent.set(key, times);
+    return times.length <= this.max;
+  }
+
+  get size() { return this.recent.size; }
+}

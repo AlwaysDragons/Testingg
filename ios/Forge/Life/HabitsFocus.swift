@@ -10,6 +10,8 @@ struct HabitStreak: Decodable, Hashable, Sendable {
     var doneToday: Bool
     var last7: Int
     var areaId: UUID?
+    /// "week" or "month" for weekly/monthly habits; nil means days.
+    var unit: String?
 }
 
 /// Habit streaks (computed in Postgres by `ai_habit_streak`, the same rules the assistant sees).
@@ -34,8 +36,16 @@ final class HabitsStore {
     /// One tap: done for today (idempotent on the server).
     func log(_ item: Item, store: LifeStore) async {
         guard let client else { return }
+        let before = streaks[item.id]
         if var s = streaks[item.id], !s.doneToday { s.doneToday = true; s.current += 1; streaks[item.id] = s }   // optimistic
-        let _: JSONValue? = try? await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
+        } catch {
+            // Undo the optimistic check and say why (shown where the store's error is shown).
+            streaks[item.id] = before
+            store.lastError = "Couldn't log \(item.title). Check your connection and try again."
+            return
+        }
         await store.reload(["logs"])
         await reload()
     }
@@ -71,8 +81,21 @@ final class FocusStore {
     }
 
     /// Picks up a session that's still running (e.g. after the app was closed).
+    static let pendingEndKey = "focus.pendingEnd"
+
+    /// Ends the open focus log with the real end time (falls back to the older `ai_end_focus`).
+    private static func endOnServer(_ client: SupabaseClient, at date: Date) async -> Bool {
+        let repo = LifeRepository(client: client)
+        if (try? await repo.rpc("ai_end_focus_at", ["p_ended_at": .of(date)]) as JSONValue) != nil { return true }
+        return (try? await repo.rpc("ai_end_focus") as JSONValue) != nil
+    }
+
     func restore(store: LifeStore) async {
         guard let client else { active = nil; return }
+        if let ended = UserDefaults.standard.object(forKey: Self.pendingEndKey) as? Date {
+            guard await Self.endOnServer(client, at: ended) else { return }   // still offline: keep it ended locally
+            UserDefaults.standard.removeObject(forKey: Self.pendingEndKey)
+        }
         let repo = LifeRepository(client: client)
         // Offline: keep the running session (and its Live Activity) rather than treating it as ended.
         guard let open: [LogEntry] = try? await repo.get("logs", ["select": "id,area_id,item_id,note,data,logged_at", "data->>focus": "eq.true",
@@ -92,7 +115,11 @@ final class FocusStore {
     }
 
     func start(area: Area, minutes: Int, store: LifeStore) async {
-        guard let client else { return }
+        guard let client else { store.lastError = "Sign in (Settings → Cloud sync) to use the focus timer."; return }
+        // Finish an offline-ended session first so its end time isn't applied to the new one.
+        if let ended = UserDefaults.standard.object(forKey: Self.pendingEndKey) as? Date, await Self.endOnServer(client, at: ended) {
+            UserDefaults.standard.removeObject(forKey: Self.pendingEndKey)
+        }
         struct Started: Decodable { struct L: Decodable { var id: UUID }; var log: L }
         do {
             let r: Started = try await LifeRepository(client: client).rpc("ai_start_focus", ["p_area": .string(area.id.uuidString.lowercased()), "p_minutes": .int(minutes)])
@@ -109,7 +136,10 @@ final class FocusStore {
 
     func end(store: LifeStore? = nil) async {
         guard let client else { return }
-        let _: JSONValue? = try? await LifeRepository(client: client).rpc("ai_end_focus")
+        if !(await Self.endOnServer(client, at: Date())) {
+            // Offline: remember when it ended; `restore` finishes it so the session doesn't come back.
+            UserDefaults.standard.set(Date(), forKey: Self.pendingEndKey)
+        }
         active = nil
         NotificationScheduler.shared.cancel(ids: [Self.notificationId])
         if let activity {

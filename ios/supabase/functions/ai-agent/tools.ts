@@ -226,7 +226,7 @@ export const TOOLS = {
   }),
 
   get_streaks: tool({
-    description: "Current and longest streak, done today, and last-7-day count for every habit (optionally one area).",
+    description: "Current and longest streak (in days, or weeks/months when `unit` says so), done today (this period), and last-7-day count for every habit (optionally one area).",
     schema: z.strictObject({ area: areaRef.optional() }),
     toRpc: (i) => ({ fn: "ai_streaks", args: { p_area: i.area ?? null } }),
   }),

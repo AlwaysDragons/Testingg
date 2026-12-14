@@ -182,7 +182,10 @@ enum Summaries {
     }
 
     static func isLoggedToday(_ item: Item, _ logs: [LogEntry], now: Date, calendar: Calendar) -> Bool {
-        logs.contains { $0.itemId == item.id && calendar.isDate($0.loggedAt, inSameDayAs: now) }
+        // Weekly/monthly habits count as done for their whole period, not just the day they were logged.
+        let r = item.recurrence?.uppercased() ?? ""
+        let period: Calendar.Component = r.contains("FREQ=MONTHLY") ? .month : r.contains("FREQ=WEEKLY") ? .weekOfYear : .day
+        return logs.contains { $0.itemId == item.id && calendar.isDate($0.loggedAt, equalTo: now, toGranularity: period) }
     }
 
     /// Workouts you'd expect by now for an even spread over a Monday-start week.
