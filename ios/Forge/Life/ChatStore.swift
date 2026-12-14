@@ -101,7 +101,8 @@ final class ChatStore {
             "start_focus_session": "Focus started", "end_focus_session": "Focus ended", "log_measurement": "Recorded",
             "log_expense": "Logged expense", "upsert_subscription": "Saved subscription", "delete_subscription": "Deleted subscription",
             "dismiss_insight": "Dismissed insight", "add_person": "Saved person", "log_contact": "Logged contact",
-            "save_document": "Saved document",
+            "save_document": "Saved document", "log_interaction": "Logged time together",
+            "remember": "Saved to memory", "forget": "Forgot",
         ]
         var counts: [(String, Int)] = []
         for call in calls where call.ok {
