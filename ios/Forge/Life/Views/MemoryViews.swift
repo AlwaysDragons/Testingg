@@ -29,7 +29,7 @@ struct MemorySettingsView: View {
     var body: some View {
         Form {
             Section {
-                TextField("Add something to remember", text: $newText, axis: .vertical)
+                TextField("Add something to remember", text: $newText)
                     .submitLabel(.done)
                     .onSubmit { Task { await add() } }
             } footer: {
