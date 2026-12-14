@@ -248,6 +248,12 @@ Review sweep (4 parallel reviewers, all merged):
 - Swift stores: no stale data after an account switch; reminder sync waits for the first load and re-checks access; no duplicate Apple reminders on partial failure; notification Done/Snooze actions finish before suspend; failed loads keep what's shown.
 - Swift views: sheets stay open on errors; double-tap guards; VoiceOver labels; habits after midnight on widget and Watch; Watch capture only closes once the phone confirms.
 
+Home overview (same branch):
+- Home now opens with one overview card instead of the four-number strip, showing up to 5 lines: the next calendar event (or "free the rest of today"), the next or overdue reminder, the next or overdue to-do, the gym (gym day plus skip-or-push, rest day plus next gym day, or "trained today"), and one friend to reach out to. Tap a line to open it.
+- Lines only appear for features you have data for. Locked areas stay hidden. If there's nothing to show, the old strip returns.
+- The AI briefing line above it now also gets the gym state from the device and can use the friends list.
+- "Everything in Forge" at the bottom of Home lists every feature with one line on how to use it, with on/off toggles.
+
 Tests: 24 friend-tracker SQL checks, 22 review-fix checks, 27 Deno tests.
 
 Manual: `supabase db push` (migrations 14 and 15), redeploy `ai-agent` and `forge-mcp`.
