@@ -57,3 +57,61 @@ begin
   end if;
 end;
 $$;
+
+-- 4. Habit nudges fired after 3 days for weekly/monthly habits too, and ignored the habit's grace days.
+create or replace function public.ai_nudges()
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_out jsonb := '[]';
+  v_days int;
+  v_n int;
+  r record;
+begin
+  -- No weight logged in 5+ days (only if you've logged weight in the last 60 days).
+  select extract(day from now() - max(recorded_at))::int into v_days from metrics
+  where name = 'bodyweight' and recorded_at > now() - interval '60 days';
+  if v_days >= 5 then
+    v_out := v_out || jsonb_build_object('kind', 'bodyweight', 'text', format('No weight logged in %s days.', v_days));
+  end if;
+  -- No workout in 5+ days, if you usually train (4+ workouts in the last 30 days before that).
+  select count(*) into v_n from workouts where started_at > now() - interval '35 days';
+  select extract(day from now() - max(started_at))::int into v_days from workouts;
+  if v_n >= 4 and v_days >= 5 then
+    v_out := v_out || jsonb_build_object('kind', 'workout', 'text', format('No workout in %s days.', v_days));
+  end if;
+  -- Habits not done for 3+ days.
+  for r in
+    select i.title, coalesce(extract(day from now() - max(l.logged_at))::int, extract(day from now() - i.created_at)::int) as days
+    from items i left join logs l on l.item_id = i.id
+    where i.recurrence is not null and i.status <> 'done'
+    group by i.id, i.title, i.created_at, i.recurrence, i.data
+    -- 3 days for daily habits, a period plus 1 day for weekly/monthly ones, plus the habit's grace days.
+    having coalesce(extract(day from now() - max(l.logged_at))::int, extract(day from now() - i.created_at)::int)
+           >= (case when i.recurrence ilike '%FREQ=MONTHLY%' then 32 when i.recurrence ilike '%FREQ=WEEKLY%' then 8 else 3 end)
+              + coalesce((i.data->>'grace')::int, 0)
+    limit 3
+  loop
+    v_out := v_out || jsonb_build_object('kind', 'habit', 'text', format('%s: not done in %s days.', r.title, r.days));
+  end loop;
+  -- Pile of overdue items.
+  select count(*) into v_n from items where status <> 'done' and due_date < now() - interval '1 day';
+  if v_n >= 3 then
+    v_out := v_out || jsonb_build_object('kind', 'overdue', 'text', format('%s items are overdue.', v_n));
+  end if;
+  -- People you want to stay in touch with (people.contact_every_days).
+  for r in
+    select name, extract(day from now() - last_contacted)::int as days from people
+    where contact_every_days is not null and (last_contacted is null or last_contacted < now() - make_interval(days => contact_every_days))
+    order by last_contacted nulls first limit 2
+  loop
+    v_out := v_out || jsonb_build_object('kind', 'person', 'text',
+      case when r.days is null then format('Reach out to %s.', r.name) else format('Reach out to %s (last contact %s days ago).', r.name, r.days) end);
+  end loop;
+  return v_out;
+end;
+$$;

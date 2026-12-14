@@ -26,3 +26,13 @@ select ai_upsert_subscription(jsonb_build_object('name', 'Spotify', 'amount', 11
   'renews_on', ((now() at time zone ai_tz())::date + 1)::text));
 select pg_temp.ok((select r.remind_at > now() from subscriptions s join reminders r on r.id = s.reminder_id where s.name = 'Spotify'),
   'renewal reminder is not in the past');
+
+-- 4. habit nudges respect weekly cadence and grace
+select ai_create_area('Habits', 'habits');
+select ai_upsert_item('{"area":"Habits","title":"Floss","recurrence":"FREQ=DAILY"}');
+select ai_upsert_item('{"area":"Habits","title":"Call grandma","recurrence":"FREQ=WEEKLY"}');
+select ai_upsert_item('{"area":"Habits","title":"Stretch","recurrence":"FREQ=DAILY","data":{"grace":3}}');
+update items set created_at = now() - interval '5 days' where title in ('Floss', 'Call grandma', 'Stretch');
+select pg_temp.ok(exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Floss:%'), 'daily habit nudged after 5 days');
+select pg_temp.ok(not exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Call grandma:%'), 'weekly habit not nudged after 5 days');
+select pg_temp.ok(not exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Stretch:%'), 'grace days respected');
