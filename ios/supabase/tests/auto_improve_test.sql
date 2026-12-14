@@ -43,3 +43,4 @@ select ai_start_focus('Work', 25);
 update logs set data = jsonb_set(data, '{started_at}', to_jsonb(now() - interval '40 minutes')) where data->>'focus' = 'true';
 select pg_temp.ok((ai_end_focus_at(now() - interval '30 minutes')->>'minutes')::int = 10, 'focus ended at the saved time (10 min)');
 select pg_temp.ok((ai_end_focus_at(now())->>'action') = 'none', 'nothing left to end');
+select pg_temp.ok((ai_log_expense(5, '  ')->'metric'->'data'->>'category') = 'other', 'blank expense category becomes other');

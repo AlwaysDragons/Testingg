@@ -146,3 +146,27 @@ begin
 end;
 $$;
 grant execute on function public.ai_end_focus_at(timestamptz) to authenticated;
+
+-- 6. Blank expense categories fall back to 'other' (was stored as '').
+create or replace function public.ai_log_expense(p_amount numeric, p_category text, p_note text default null, p_spent_at timestamptz default null, p_currency text default null)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_area uuid := ai_finance_area();
+  v_currency text;
+  v_row metrics;
+begin
+  if p_amount is null or p_amount <= 0 then
+    raise exception 'amount_must_be_positive';
+  end if;
+  select coalesce(p_currency, config->>'currency', 'USD') into v_currency from areas where id = v_area;
+  insert into metrics (area_id, name, value, unit, recorded_at, data, source)
+  values (v_area, 'expense', p_amount, upper(v_currency), coalesce(p_spent_at, now()),
+          jsonb_build_object('category', coalesce(nullif(lower(trim(p_category)), ''), 'other'), 'note', p_note), 'ai')
+  returning * into v_row;
+  return jsonb_build_object('action', 'recorded', 'metric', to_jsonb(v_row));
+end;
+$$;
