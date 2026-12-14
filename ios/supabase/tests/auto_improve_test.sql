@@ -20,3 +20,9 @@ insert into checkins(type, mood) values ('morning', 3);
 select pg_temp.ok((select date from checkins order by created_at desc limit 1) = (now() at time zone 'Pacific/Kiritimati')::date, 'check-in default date is local (UTC+14)');
 insert into journal_entries(content) values ('x');
 select pg_temp.ok((select date from journal_entries order by created_at desc limit 1) = (now() at time zone 'Pacific/Kiritimati')::date, 'journal default date is local');
+
+-- 3. renewal tomorrow: reminder is in the future, not 2 days ago
+select ai_upsert_subscription(jsonb_build_object('name', 'Spotify', 'amount', 11, 'currency', 'USD', 'billing_cycle', 'monthly',
+  'renews_on', ((now() at time zone ai_tz())::date + 1)::text));
+select pg_temp.ok((select r.remind_at > now() from subscriptions s join reminders r on r.id = s.reminder_id where s.name = 'Spotify'),
+  'renewal reminder is not in the past');
