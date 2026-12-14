@@ -36,3 +36,10 @@ update items set created_at = now() - interval '5 days' where title in ('Floss',
 select pg_temp.ok(exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Floss:%'), 'daily habit nudged after 5 days');
 select pg_temp.ok(not exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Call grandma:%'), 'weekly habit not nudged after 5 days');
 select pg_temp.ok(not exists (select 1 from jsonb_array_elements(ai_nudges()) n where n->>'text' like 'Stretch:%'), 'grace days respected');
+
+-- 5. ending focus later with the real end time
+select ai_create_area('Work', 'custom');
+select ai_start_focus('Work', 25);
+update logs set data = jsonb_set(data, '{started_at}', to_jsonb(now() - interval '40 minutes')) where data->>'focus' = 'true';
+select pg_temp.ok((ai_end_focus_at(now() - interval '30 minutes')->>'minutes')::int = 10, 'focus ended at the saved time (10 min)');
+select pg_temp.ok((ai_end_focus_at(now())->>'action') = 'none', 'nothing left to end');

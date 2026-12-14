@@ -115,3 +115,34 @@ begin
   return v_out;
 end;
 $$;
+
+-- 5. Ending a focus session while offline was lost: the next launch found the open session and revived it.
+--    The app now retries later with the real end time (clamped to [start, now]).
+create or replace function public.ai_end_focus_at(p_ended_at timestamptz)
+returns jsonb
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  v_row logs;
+  v_end timestamptz;
+  v_minutes int;
+begin
+  select * into v_row from logs
+  where data->>'focus' = 'true' and not (data ? 'ended_at')
+  order by logged_at desc limit 1;
+  if v_row.id is null then
+    return jsonb_build_object('action', 'none');
+  end if;
+  v_end := least(greatest(coalesce(p_ended_at, now()), (v_row.data->>'started_at')::timestamptz), now());
+  v_minutes := least(round(extract(epoch from v_end - (v_row.data->>'started_at')::timestamptz) / 60)::int,
+                     (v_row.data->>'planned_minutes')::int * 2);
+  update logs set data = data || jsonb_build_object('ended_at', v_end, 'minutes', greatest(v_minutes, 0)),
+                  note = 'Focus ' || greatest(v_minutes, 0) || ' min'
+  where id = v_row.id
+  returning * into v_row;
+  return jsonb_build_object('action', 'ended', 'log', to_jsonb(v_row), 'minutes', greatest(v_minutes, 0));
+end;
+$$;
+grant execute on function public.ai_end_focus_at(timestamptz) to authenticated;
