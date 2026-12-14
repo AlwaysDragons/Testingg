@@ -19,7 +19,9 @@ enum WidgetBridge {
         let locked = Set(store.areas.filter(AreaLock.isLocked).map(\.id))
         let habits = store.items.filter { $0.isHabit && !$0.isDone && !locked.contains($0.areaId) }.prefix(6).map { item in
             WidgetSnapshot.Habit(id: item.id.uuidString, title: item.title,
-                                 doneToday: Summaries.isLoggedToday(item, store.logs, now: Date(), calendar: .current))
+                                 doneToday: Summaries.isLoggedToday(item, store.logs, now: Date(), calendar: .current),
+                                 period: item.recurrence?.uppercased().contains("FREQ=MONTHLY") == true ? "month"
+                                     : item.recurrence?.uppercased().contains("FREQ=WEEKLY") == true ? "week" : nil)
         }
         let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
                                       overdue: today.overdue, remindersDue: today.remindersDue, habitsLeft: today.habitsLeft,

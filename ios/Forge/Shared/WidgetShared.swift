@@ -27,6 +27,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var id: String
         var title: String
         var doneToday: Bool
+        /// "week"/"month" for weekly/monthly habits (done lasts the whole period); nil = daily.
+        var period: String? = nil
     }
 
     var updated: Date
