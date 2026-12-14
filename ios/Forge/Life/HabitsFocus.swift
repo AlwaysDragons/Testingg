@@ -100,7 +100,7 @@ final class FocusStore {
     }
 
     func start(area: Area, minutes: Int, store: LifeStore) async {
-        guard let client else { return }
+        guard let client else { store.lastError = "Sign in (Settings → Cloud sync) to use the focus timer."; return }
         struct Started: Decodable { struct L: Decodable { var id: UUID }; var log: L }
         do {
             let r: Started = try await LifeRepository(client: client).rpc("ai_start_focus", ["p_area": .string(area.id.uuidString.lowercased()), "p_minutes": .int(minutes)])
