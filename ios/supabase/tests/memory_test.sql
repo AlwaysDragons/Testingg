@@ -19,3 +19,10 @@ do $$ begin perform ai_remember('   '); raise exception 'FAIL: blank saved'; exc
 -- another user sees nothing
 select set_config('request.jwt.claim.sub', '22222222-2222-2222-2222-222222222222', false);
 select pg_temp.ok(jsonb_array_length(ai_recall()) = 0 and ai_memory_context() is null, 'RLS isolates memories');
+-- fixes (migration 18)
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+select ai_remember(E'Gate code\n4411 for Oak St', 'business');
+select pg_temp.ok(ai_memory_context() like '%Gate code 4411 for Oak St%', 'newlines flattened in context');
+select ai_remember('Discount 10% for seniors', 'business');
+select pg_temp.ok(jsonb_array_length(ai_recall('10%')) = 1 and jsonb_array_length(ai_recall('%')) = 1, '% is literal in recall');
+select pg_temp.ok(jsonb_array_length(ai_recall('oak_st')) = 0, '_ is literal in recall');
