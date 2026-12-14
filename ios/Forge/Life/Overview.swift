@@ -50,7 +50,7 @@ enum Overview {
             return Line(id: "calendar", symbol: "calendar", text: next.title,
                         detail: time(next.start) + (later > 0 ? " · \(later) more today" : ""), target: .calendar)
         }
-        let allDay = events.first { $0.isAllDay }
+        let allDay = events.first { $0.isAllDay && $0.start < endOfToday && $0.end > calendar.startOfDay(for: now) }
         return Line(id: "calendar", symbol: "calendar", text: "Nothing else on your calendar",
                     detail: allDay.map { "All day: " + $0.title } ?? "Free the rest of today", target: .calendar)
     }
