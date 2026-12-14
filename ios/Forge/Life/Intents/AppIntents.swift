@@ -47,6 +47,43 @@ struct CaptureIntent: AppIntent {
     }
 }
 
+/// "Log a hangout in Forge": friend tracker from Siri. A new name adds the person.
+struct LogHangoutIntent: AppIntent {
+    static let title: LocalizedStringResource = "Log time with a friend"
+    static let description = IntentDescription("Record that you saw, called or texted someone, and what you did.")
+
+    enum Kind: String, AppEnum {
+        case hangout, call, text
+        static let typeDisplayRepresentation: TypeDisplayRepresentation = "Kind"
+        static let caseDisplayRepresentations: [Kind: DisplayRepresentation] = [.hangout: "Hung out", .call: "Call", .text: "Text"]
+    }
+
+    @Parameter(title: "Person", requestValueDialog: "Who was it?")
+    var person: String
+
+    @Parameter(title: "Kind", default: .hangout)
+    var kind: Kind
+
+    @Parameter(title: "What you did", requestValueDialog: "What did you do?")
+    var note: String?
+
+    @MainActor
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let client = CloudSync().supabase else { return .result(dialog: "Sign in to cloud sync in Forge first.") }
+        let name = person.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return .result(dialog: "Who was it?") }
+        var p: Row = ["person": .string(name), "kind": .string(kind.rawValue)]
+        if let n = note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { p["note"] = .string(n) }
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_interaction", ["p": .object(p)])
+            IntentEvents.post(.dashboardChanged)
+            return .result(dialog: IntentDialog(stringLiteral: "Logged with \(name)."))
+        } catch {
+            return .result(dialog: "Couldn't log that. Try again.")
+        }
+    }
+}
+
 /// Opens the capture sheet (good for the Action Button).
 struct OpenCaptureIntent: AppIntent {
     static let title: LocalizedStringResource = "Open quick capture"
@@ -76,6 +113,8 @@ struct ForgeShortcuts: AppShortcutsProvider {
                     shortTitle: "Capture", systemImageName: "plus")
         AppShortcut(intent: OpenCaptureIntent(), phrases: ["Open \(.applicationName) capture"],
                     shortTitle: "Quick capture", systemImageName: "square.and.pencil")
+        AppShortcut(intent: LogHangoutIntent(), phrases: ["Log a hangout in \(.applicationName)", "Log time with a friend in \(.applicationName)"],
+                    shortTitle: "Log hangout", systemImageName: "person.2")
         AppShortcut(intent: AskAssistantIntent(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)"],
                     shortTitle: "Ask Forge", systemImageName: "sparkle")
     }

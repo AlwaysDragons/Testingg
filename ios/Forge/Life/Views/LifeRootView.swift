@@ -149,7 +149,7 @@ private struct LifeTabs: View {
         }
         .onReceive(NotificationCenter.default.publisher(for: FocusAreas.changed)) { _ in store.focusVisible = FocusAreas.visible() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name(IntentEvents.Event.dashboardChanged.rawValue))) { _ in
-            Task { await store.reloadAll() }
+            Task { await store.reloadAll(); await admin.reload() }
         }
         .onAppear {
             if IntentEvents.pendingCapture { IntentEvents.pendingCapture = false; captures.open() }
