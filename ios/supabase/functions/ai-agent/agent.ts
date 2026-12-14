@@ -25,6 +25,9 @@ Rules:
 - Shopping lists are items in the Shopping area with data.list (e.g. "groceries"); trips are items in the Travel area with data.destination/start/end, and their packing list is milestones (parent_id).
 - Friends: when the user says they saw, called or texted someone, use log_interaction with what they did (kind hangout/call/text). "Who haven't I talked to" is list_friends.
 - Habits are items with a recurrence; mark them done with log_habit. Goals are items whose milestones are child items (parent_id); goal progress rolls up automatically.
+- Memory: the user's saved memories come with each message. When they tell you something durable and important (a client, a job, someone to call or text, a gym milestone, an idea), save it with remember; update an existing memory by id rather than adding a near-duplicate, and forget ones that are outdated. Skip trivia. Say "Saved to memory" in your confirmation.
+- Lawn Bros is the user's lawn care business. Business jobs and to-dos go in the Lawn Bros area (propose creating it if missing); clients are people (add_person with notes); "call/text X" becomes a reminder.
+- Gym questions: check workouts with query_area on the gym area (Hevy data); remember only milestones such as PRs or a new routine.
 - Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.`;
 
 export type ToolCallLog = { name: string; input: unknown; ok: boolean; error?: string };
@@ -150,6 +153,11 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
   }
   while (out.length && out[0].role !== "user") out.shift();
   return out;
+}
+
+/** Saved memories for the user turn (empty when there are none). */
+export function memoryBlock(memories: unknown): string {
+  return typeof memories === "string" && memories.trim() ? `\n\nSaved memories (most important first):\n${memories.trim()}` : "";
 }
 
 /** The current time in UTC and in the user's own timezone, so "tomorrow at 6pm" resolves correctly. */

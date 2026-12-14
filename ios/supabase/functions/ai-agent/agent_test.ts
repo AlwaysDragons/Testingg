@@ -211,3 +211,22 @@ Deno.test("upsert_subscription says amount is needed for a new subscription (the
   const t = TOOL_DEFINITIONS.find((d) => d.name === "upsert_subscription")!;
   assert(/amount is required when adding/.test(t.description));
 });
+
+Deno.test("memoryBlock adds saved memories, nothing when empty", async () => {
+  const { memoryBlock } = await import("./agent.ts");
+  assertEquals(memoryBlock(null), "");
+  assertEquals(memoryBlock("  "), "");
+  const b = memoryBlock("- [business] Mrs. Lopez mows Fridays (id 1)");
+  assert(b.includes("Saved memories") && b.includes("Mrs. Lopez"));
+});
+
+Deno.test("remember tool validates and maps to ai_remember", async () => {
+  const { runTool } = await import("./tools.ts");
+  let call: { fn: string; args: Record<string, unknown> } | null = null;
+  const ok = await runTool("remember", { text: "Bench PR 225", category: "gym", importance: 3 }, async (fn, args) => { call = { fn, args }; return { data: { action: "saved" }, error: null }; });
+  assert(ok.ok);
+  assertEquals(call!.fn, "ai_remember");
+  assertEquals(call!.args.p_importance, 3);
+  const bad = await runTool("remember", { text: "", category: "gym" }, async () => ({ data: null, error: null }));
+  assert(!bad.ok);
+});

@@ -390,6 +390,33 @@ export const TOOLS = {
     toRpc: (i) => ({ fn: "ai_save_document", args: { p: i } }),
     deviceAction: () => ({ type: "reminder.upsert", reminder: null }),
   }),
+
+  remember: tool({
+    description: "Save one durable, important fact to long-term memory (a client and their details, someone to call or text, a job, a gym milestone, an idea worth keeping). Not for small talk or one-off details. Pass id (from the memory list) to update an existing memory instead of adding a near-duplicate.",
+    schema: z.strictObject({
+      text: z.string().trim().min(1).max(500).describe("One short self-contained fact, e.g. 'Mrs. Lopez (Oak St): mows every other Friday, $45'"),
+      category: z.enum(["business", "people", "gym", "health", "ideas", "personal", "other"]).optional(),
+      importance: z.number().int().min(1).max(3).optional().describe("3 = must not forget, 2 = useful (default), 1 = minor"),
+      id: uuid.optional(),
+    }),
+    toRpc: (i) => ({ fn: "ai_remember", args: { p_text: i.text, p_category: i.category ?? null, p_importance: i.importance ?? null, p_id: i.id ?? null } }),
+  }),
+
+  recall: tool({
+    description: "Search long-term memory by words and/or category (beyond the memories already shown with each message).",
+    schema: z.strictObject({
+      query: z.string().max(200).optional(),
+      category: z.enum(["business", "people", "gym", "health", "ideas", "personal", "other"]).optional(),
+      limit: z.number().int().min(1).max(100).optional(),
+    }),
+    toRpc: (i) => ({ fn: "ai_recall", args: { p_query: i.query ?? null, p_category: i.category ?? null, p_limit: i.limit ?? 30 } }),
+  }),
+
+  forget: tool({
+    description: "Delete a memory by id, when it is outdated or the user asks you to forget it.",
+    schema: z.strictObject({ id: uuid }),
+    toRpc: (i) => ({ fn: "ai_forget", args: { p_id: i.id } }),
+  }),
 } satisfies Record<string, ToolSpec<any>>;
 
 export type ToolName = keyof typeof TOOLS;
