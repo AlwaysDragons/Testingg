@@ -9,6 +9,11 @@ struct HomeView: View {
     @Environment(CaptureStore.self) private var captures
     @Environment(Celebrations.self) private var celebrations
     @Environment(AreaLock.self) private var areaLock
+    @Environment(CalendarService.self) private var calendar
+    @Environment(AdminStore.self) private var admin
+    /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
+    @State private var overviewTarget: Overview.Target?
+    @State private var showToday = false
     @State private var nutritionArea: Area?
     @State private var path: [UUID] = []
     @State private var showNewArea = false
@@ -38,7 +43,9 @@ struct HomeView: View {
                                        actionTitle: "New area") { showNewArea = true }
                         }
                     } else {
-                        TodayStrip(today: store.today)
+                        // Everything at a glance: calendar, reminders, to-dos, gym, a friend to reach out to.
+                        let lines = overviewLines
+                        if lines.isEmpty { TodayStrip(today: store.today) } else { OverviewCard(lines: lines, open: open) }
                         LazyVGrid(columns: columns, spacing: DS.Space.m) {
                             ForEach(store.homeAreas) { area in
                                 NavigationLink(value: area.id) {
@@ -52,6 +59,11 @@ struct HomeView: View {
                     if let error = store.lastError {
                         Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
                     }
+                    NavigationLink { EverythingView() } label: {
+                        Text("Everything in Forge").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            .frame(maxWidth: .infinity)
+                    }
+                    .padding(.top, DS.Space.s)
                 }
                 .padding(.horizontal, DS.Space.m)
                 .padding(.bottom, DS.Space.m)
@@ -66,6 +78,15 @@ struct HomeView: View {
             .navigationDestination(for: UUID.self) { id in
                 if let area = store.area(id) { AreaDetailView(area: area) }
             }
+            .navigationDestination(item: $overviewTarget) { target in
+                switch target {
+                case .reminders: RemindersView()
+                case .item(let id): if let item = store.items.first(where: { $0.id == id }) { ItemDetailView(item: item) }
+                case .person(let id): PersonDetailView(personId: id)
+                case .calendar, .gym: EmptyView()
+                }
+            }
+            .sheet(isPresented: $showToday) { TodayView() }
             .toolbar {
                 if store.isEnabled(.capture) {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -132,6 +153,25 @@ struct HomeView: View {
             }
         }
         .padding(.top, DS.Space.s)
+    }
+
+    private var overviewLines: [Overview.Line] {
+        // Locked areas (Face ID) stay out of the glance.
+        let isOpen: (UUID?) -> Bool = { id in id.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
+        return Overview.build(
+            events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil,
+            reminders: store.reminders.filter { isOpen($0.areaId) },
+            items: store.items.filter { isOpen($0.areaId) },
+            gym: model.overviewGym,
+            friend: store.isEnabled(.people) ? admin.friends.first(where: \.due) : nil)
+    }
+
+    private func open(_ target: Overview.Target) {
+        switch target {
+        case .calendar: showToday = true
+        case .gym: if let gym = store.areas.first(where: { $0.kind == "gym" }) { path.append(gym.id) }
+        default: overviewTarget = target
+        }
     }
 
     /// The AI briefing (Phase 6) when available, else a local summary.

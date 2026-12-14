@@ -209,7 +209,10 @@ extension LifeTabs {
 
     /// Calendar summary for the assistant, only when Calendar is on (events otherwise stay on the device).
     var deviceContext: String? {
-        store.isEnabled(.calendar) && calendar.authorized ? Timeline.context(events: calendar.today) : nil
+        var parts: [String] = []
+        if store.isEnabled(.calendar) && calendar.authorized { parts.append(Timeline.context(events: calendar.today)) }
+        if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
+        return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
 
     @MainActor

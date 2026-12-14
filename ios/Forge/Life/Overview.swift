@@ -1,0 +1,140 @@
+import Foundation
+
+/// Home's "everything at a glance" card: at most five calm lines (calendar, reminders, to-dos, gym,
+/// someone to reach out to). Pure: built from data the stores already hold, nothing invented.
+enum Overview {
+    enum Target: Hashable, Sendable { case calendar, reminders, item(UUID), gym, person(UUID) }
+
+    struct Line: Identifiable, Hashable, Sendable {
+        var id: String
+        var symbol: String
+        var text: String
+        var detail: String?
+        /// Overdue / needs attention: the one place color is used.
+        var urgent = false
+        var target: Target
+    }
+
+    /// Gym state from the existing Hevy analysis (read-only).
+    struct Gym: Equatable, Sendable {
+        var trainedToday: Bool
+        /// Weekdays (1 = Sunday … 7 = Saturday) you usually train.
+        var trainingDays: Set<Int>
+        var thisWeek: Int
+        /// "Push today" / "Train light today" / "Rest or recover today" when readiness is known.
+        var verdict: String?
+    }
+
+    static func build(now: Date = Date(), events: [CalEvent]?, reminders: [Reminder], items: [Item],
+                      gym: Gym?, friend: Friend?, calendar: Calendar = .current) -> [Line] {
+        var out: [Line] = []
+        if let events { out.append(calendarLine(events, now: now, calendar: calendar)) }
+        if let r = remindersLine(reminders, now: now, calendar: calendar) { out.append(r) }
+        if let t = todoLine(items, now: now, calendar: calendar) { out.append(t) }
+        if let gym { out.append(gymLine(gym, now: now, calendar: calendar)) }
+        if let friend { out.append(friendLine(friend)) }
+        return out
+    }
+
+    // MARK: Lines
+
+    static func calendarLine(_ events: [CalEvent], now: Date, calendar: Calendar) -> Line {
+        let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let timed = events.filter { !$0.isAllDay && $0.end > now && $0.start < endOfToday }.sorted { $0.start < $1.start }
+        if let current = timed.first(where: { $0.start <= now }) {
+            return Line(id: "calendar", symbol: "calendar", text: current.title, detail: "Now, until " + time(current.end), target: .calendar)
+        }
+        if let next = timed.first {
+            let later = timed.count - 1
+            return Line(id: "calendar", symbol: "calendar", text: next.title,
+                        detail: time(next.start) + (later > 0 ? " · \(later) more today" : ""), target: .calendar)
+        }
+        let allDay = events.first { $0.isAllDay }
+        return Line(id: "calendar", symbol: "calendar", text: "Nothing else on your calendar",
+                    detail: allDay.map { "All day: " + $0.title } ?? "Free the rest of today", target: .calendar)
+    }
+
+    /// Overdue first, then the next one in the coming 24 hours.
+    static func remindersLine(_ reminders: [Reminder], now: Date, calendar: Calendar) -> Line? {
+        let open = reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" && $0.remindAt != nil }
+        let horizon = now.addingTimeInterval(86_400)
+        let relevant = open.filter { $0.remindAt! <= horizon }.sorted { $0.remindAt! < $1.remindAt! }
+        guard let first = relevant.first, let at = first.remindAt else { return nil }
+        let overdue = at < now
+        let more = relevant.count - 1
+        let when = overdue ? "Overdue" : (calendar.isDate(at, inSameDayAs: now) ? time(at) : "Tomorrow " + time(at))
+        return Line(id: "reminders", symbol: "bell", text: first.title,
+                    detail: when + (more > 0 ? " · \(more) more" : ""), urgent: overdue, target: .reminders)
+    }
+
+    /// Overdue to-dos first, else the next one due in the coming 3 days.
+    static func todoLine(_ items: [Item], now: Date, calendar: Calendar) -> Line? {
+        let open = items.filter { !$0.isDone && !$0.isHabit && $0.dueDate != nil }.sorted { $0.dueDate! < $1.dueDate! }
+        let startOfToday = calendar.startOfDay(for: now)
+        let overdue = open.filter { $0.dueDate! < startOfToday }
+        if let first = overdue.first {
+            let more = overdue.count - 1
+            return Line(id: "todo", symbol: "checklist", text: first.title,
+                        detail: "Overdue" + (more > 0 ? " · \(more) more overdue" : ""), urgent: true, target: .item(first.id))
+        }
+        guard let limit = calendar.date(byAdding: .day, value: 3, to: startOfToday),
+              let next = open.first(where: { $0.dueDate! < limit }), let due = next.dueDate else { return nil }
+        return Line(id: "todo", symbol: "checklist", text: next.title, detail: "Due " + day(due, now: now, calendar: calendar), target: .item(next.id))
+    }
+
+    static func gymLine(_ g: Gym, now: Date, calendar: Calendar) -> Line {
+        let week = g.trainingDays.isEmpty ? "\(g.thisWeek) this week" : "\(g.thisWeek) of \(g.trainingDays.count) this week"
+        if g.trainedToday {
+            return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Trained today", detail: week, target: .gym)
+        }
+        let wd = calendar.component(.weekday, from: now)
+        if g.trainingDays.contains(wd) {
+            return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Gym day", detail: g.verdict ?? week, target: .gym)
+        }
+        // Next usual training day within a week.
+        for i in 1...7 {
+            guard let d = calendar.date(byAdding: .day, value: i, to: now) else { continue }
+            if g.trainingDays.contains(calendar.component(.weekday, from: d)) {
+                return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Rest day",
+                            detail: "Next gym day " + day(d, now: now, calendar: calendar), target: .gym)
+            }
+        }
+        return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "No gym days set", detail: week, target: .gym)
+    }
+
+    static func friendLine(_ f: Friend) -> Line {
+        let detail: String = f.daysSince.map { $0 == 1 ? "1 day since you talked" : "\($0) days since you talked" } ?? "Nothing logged yet"
+        return Line(id: "friend", symbol: "person.2", text: "Reach out to " + f.name, detail: detail, target: .person(f.id))
+    }
+
+    // MARK: Formatting
+
+    static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+
+    /// "today", "tomorrow", or a weekday name within a week, else a short date.
+    static func day(_ d: Date, now: Date, calendar: Calendar) -> String {
+        if calendar.isDate(d, inSameDayAs: now) { return "today" }
+        if let t = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(d, inSameDayAs: t) { return "tomorrow" }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: now), to: calendar.startOfDay(for: d)).day ?? 99
+        return days < 7 ? d.formatted(.dateTime.weekday(.wide)) : d.formatted(.dateTime.month(.abbreviated).day())
+    }
+}
+
+extension Overview {
+    /// One plain sentence about the gym for the AI briefing (the Hevy data stays on the device).
+    static func gymContext(_ g: Gym, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let line = gymLine(g, now: now, calendar: calendar)
+        return "Gym: \(line.text)" + (line.detail.map { " (\($0))" } ?? "")
+    }
+}
+
+extension AppModel {
+    /// Gym state for Home's overview, from the existing Hevy analysis and readiness (read-only).
+    /// nil when there's no gym data at all.
+    var overviewGym: Overview.Gym? {
+        guard hasHevy || !workouts.isEmpty else { return nil }
+        return Overview.Gym(trainedToday: workouts.contains { Calendar.current.isDateInToday($0.startTime) },
+                            trainingDays: trainingDays, thisWeek: analysis.workoutsThisWeek,
+                            verdict: SkipOrPush.verdict(readiness?.score)?.label)
+    }
+}

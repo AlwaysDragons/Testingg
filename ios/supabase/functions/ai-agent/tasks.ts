@@ -8,7 +8,7 @@ import { TOOL_DEFINITIONS, type ToolName } from "./tools.ts";
 export const READ_ONLY_TOOLS: ToolName[] = [
   "query_area", "get_dashboard_summary", "get_daily_briefing", "list_reminders", "get_weekly_review", "get_day_digest", "get_streaks",
   "get_budget_status", "list_subscriptions", "get_insights", "search_all", "search_workouts",
-  "list_upcoming_birthdays",
+  "list_upcoming_birthdays", "list_friends", "person_history",
 ];
 
 // deno-lint-ignore no-explicit-any
@@ -61,9 +61,9 @@ function finishTool<S extends z.ZodType>(name: string, description: string, sche
 
 export const TASKS: Record<string, Task> = {
   briefing: {
-    instructions: `Task: write the user's daily briefing. Call get_daily_briefing (and get_dashboard_summary if useful), then call submit_briefing.
+    instructions: `Task: write the user's daily briefing. Call get_daily_briefing (and get_dashboard_summary or list_friends if useful), then call submit_briefing.
 - line: one calm sentence of at most 20 words: the single most useful thing about today (what's due, what's behind, or a streak). No greeting.
-- detail: up to 3 short lines, each starting with "- ", only facts from the tools (due items, overdue, reminders, yesterday's wins). Omit if nothing to add.
+- detail: up to 4 short lines, each starting with "- ", only facts from the tools or the device (due items, overdue, reminders, calendar, gym day, one friend who is due for a catch-up, yesterday's wins). Omit if nothing to add.
 - Use only numbers that appear in tool results.`,
     prompt: (p) => `Write today's briefing.${typeof p.device_context === "string" ? `\nFrom the device: ${p.device_context}` : ""}`,
     tools: READ_ONLY_TOOLS,
