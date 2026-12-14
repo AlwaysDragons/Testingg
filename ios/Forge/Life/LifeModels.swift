@@ -93,7 +93,7 @@ struct UserSettings: Codable, Hashable, Sendable {
 /// Features beyond the core start hidden; each one is switched on in Settings (stored in `user_settings.features`).
 enum Feature: String, CaseIterable, Identifiable, Sendable {
     case capture, checkins, weeklyReview = "weekly_review", journal, calendar, habits, focus, nextAction = "next_action"
-    case goals, nutrition, measurements, money, insights, nudges, people, lists, documents, travel
+    case goals, nutrition, measurements, money, insights, nudges, people, lists, documents, travel, email
 
     var id: String { rawValue }
 
@@ -117,6 +117,7 @@ enum Feature: String, CaseIterable, Identifiable, Sendable {
         case .lists: return "Shopping lists"
         case .documents: return "Documents"
         case .travel: return "Travel and packing"
+        case .email: return "Email"
         }
     }
 }

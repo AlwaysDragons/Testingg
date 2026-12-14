@@ -258,6 +258,19 @@ Tests: 24 friend-tracker SQL checks, 22 review-fix checks, 27 Deno tests.
 
 Manual: `supabase db push` (migrations 14 and 15), redeploy `ai-agent` and `forge-mcp`.
 
+## Phase 20: AI memory + Lawn Bros (`phase-20-memory`)
+- `memories` table (RLS) + `ai_remember` / `ai_recall` / `ai_forget` / `ai_memory_context` (migration 17, tests/memory_test.sql).
+- Chat gets the top 40 memories with every message; the assistant saves only durable, important facts (clients, people to call/text, jobs, gym milestones, ideas). Also available to Claude via the connector.
+- Prompt: Lawn Bros jobs go in a Lawn Bros area, clients are people, "call/text X" becomes a reminder; gym answers come from Hevy data.
+- Settings → Memory: see, add, edit (tap), forget (swipe).
+
+## Phase 22: Email (`phase-20-memory`)
+- Gmail, read-only, any number of inboxes. Edge Function `email` (OAuth start/callback, scan). Refresh tokens live in `email_account_secrets` (no client access).
+- Each scan sends sender/subject/preview of new mail (no promos/social) to Claude Haiku, which picks the important ones; only those are stored in `email_highlights`.
+- AI tools `list_important_emails` / `dismiss_email`; Home overview shows the top email; Email screen (tap opens Gmail, swipe Done, hold → reminder). Feature toggle: Settings → Features → Email.
+- Texts (Phase 21) skipped for now at your request. lawnbros.org admin: waiting for the site's code.
+- Manual: Google Cloud OAuth client + `supabase secrets set GOOGLE_CLIENT_ID GOOGLE_CLIENT_SECRET`, `supabase db push`, `supabase functions deploy email ai-agent forge-mcp` (TESTING.md §6).
+
 ## Summary of the overnight run (phases 3.5-16)
 - Each phase is its own branch, stacked in order: `phase-3-5-design-system` → `phase-4-home` → `phase-5-chat` → `phase-5-5-reminders` → `phase-6-briefing` → `phase-7-widgets-intents` → `phase-8-capture` → `phase-9-checkins-review-journal` → `phase-10-calendar` → `phase-11-habits-focus-goals` → `phase-12-health` → `phase-13-money` → `phase-14-smart-ai` → `phase-15-life-admin` → `phase-16-watch-focus-faceid`. The last branch contains everything; roll back by checking out an earlier one.
 - Every phase's iOS code was compiled by the macOS CI (Swift package + generated Xcode project with widgets). Non-UI logic has unit tests run on Linux, the SQL was tested on Postgres 16 with RLS, and the Edge Function was type-checked and unit-tested with Deno.

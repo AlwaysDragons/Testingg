@@ -11,6 +11,7 @@ struct HomeView: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
     @Environment(AdminStore.self) private var admin
+    @Environment(EmailStore.self) private var email
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
     @State private var showToday = false
@@ -85,6 +86,7 @@ struct HomeView: View {
                 case .reminders: RemindersView()
                 case .item(let id): if let item = store.items.first(where: { $0.id == id }) { ItemDetailView(item: item) }
                 case .person(let id): PersonDetailView(personId: id)
+                case .email: EmailInboxView()
                 case .calendar, .gym: EmptyView()
                 }
             }
@@ -167,7 +169,8 @@ struct HomeView: View {
             gym: model.overviewGym,
             // Someone you've actually spent time with beats a contact with nothing logged yet.
             friend: store.isEnabled(.people) ? (admin.friends.first { $0.due && $0.daysSince != nil } ?? admin.friends.first(where: \.due)) : nil,
-            birthdays: store.isEnabled(.people) ? admin.birthdays : [])
+            birthdays: store.isEnabled(.people) ? admin.birthdays : [],
+            email: store.isEnabled(.email) ? email.highlights.first : nil)
     }
 
     private func open(_ target: Overview.Target) {

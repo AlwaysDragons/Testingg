@@ -412,6 +412,18 @@ export const TOOLS = {
     toRpc: (i) => ({ fn: "ai_recall", args: { p_query: i.query ?? null, p_category: i.category ?? null, p_limit: i.limit ?? 30 } }),
   }),
 
+  list_important_emails: tool({
+    description: "Important emails found in the user's connected Gmail accounts (already filtered: clients, people, bills, Lawn Bros business): sender, subject, preview, why it matters, suggested action.",
+    schema: z.strictObject({ days: z.number().int().min(1).max(90).optional(), include_dismissed: z.boolean().optional() }),
+    toRpc: (i) => ({ fn: "ai_list_emails", args: { p_days: i.days ?? 7, p_include_dismissed: i.include_dismissed ?? false, p_limit: 30 } }),
+  }),
+
+  dismiss_email: tool({
+    description: "Hide an important email once it's handled.",
+    schema: z.strictObject({ id: uuid }),
+    toRpc: (i) => ({ fn: "ai_dismiss_email", args: { p_id: i.id } }),
+  }),
+
   forget: tool({
     description: "Delete a memory by id, when it is outdated or the user asks you to forget it.",
     schema: z.strictObject({ id: uuid }),

@@ -19,6 +19,7 @@ struct LifeRootView: View {
     @State private var money = MoneyStore()
     @State private var smart = SmartStore()
     @State private var admin = AdminStore()
+    @State private var email = EmailStore()
     @State private var areaLock = AreaLock()
 
     init() {
@@ -42,6 +43,7 @@ struct LifeRootView: View {
             .environment(money)
             .environment(smart)
             .environment(admin)
+            .environment(email)
             .environment(areaLock)
             // Same launch / foreground refresh the existing RootView does.
             .task { if model.hasHevy { await model.refreshAll() } }
@@ -69,6 +71,7 @@ private struct LifeTabs: View {
     @Environment(MoneyStore.self) private var money
     @Environment(SmartStore.self) private var smart
     @Environment(AdminStore.self) private var admin
+    @Environment(EmailStore.self) private var email
     @Environment(AreaLock.self) private var areaLock
     @Environment(\.scenePhase) private var phase
 
@@ -95,6 +98,7 @@ private struct LifeTabs: View {
             await money.connect(cloud.supabase)
             await smart.connect(cloud.supabase)
             await admin.connect(cloud.supabase)
+            await email.connect(cloud.supabase, scan: store.isEnabled(.email))
             if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
             await smart.scheduleNudge(settings: store.settings, enabled: store.isEnabled(.nudges))
             await Self.scheduleEveryday(store)
@@ -110,6 +114,7 @@ private struct LifeTabs: View {
                     await Self.remindersChanged(store, reminderSync)
                     await habits.reload()        // "done today" resets at midnight
                     await focus.restore(store: store)
+                    if store.isEnabled(.email) { await email.scan() }   // server skips if checked in the last 10 min
                     if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
                     await briefing.refreshIfNeeded(cloud.supabase, deviceContext: deviceContext)
                 }
