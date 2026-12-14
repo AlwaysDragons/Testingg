@@ -64,8 +64,6 @@ struct EverythingView: View {
         .init(id: "lists", symbol: "cart", title: "Shopping lists", how: "Lists you can share as text.", feature: .lists),
         .init(id: "documents", symbol: "doc", title: "Documents", how: "Where things are and when they expire.", feature: .documents),
         .init(id: "travel", symbol: "airplane", title: "Travel", how: "Trips with reusable packing lists.", feature: .travel),
-        .init(id: "email", symbol: "envelope", title: "Email", how: "Connect Gmail inboxes; only the emails that matter show up. Settings → Email.", feature: .email),
-        .init(id: "memory", symbol: "brain", title: "Memory", how: "Tell the assistant clients, jobs, people to call or ideas; it keeps what matters. Settings → Memory.", feature: nil),
     ]
 
     var body: some View {

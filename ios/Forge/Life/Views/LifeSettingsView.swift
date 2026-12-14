@@ -21,7 +21,6 @@ struct LifeSettingsView: View {
                     NavigationLink("Cloud sync") { CloudSettingsView() }
                     NavigationLink("Connect Claude") { ConnectorSettingsView() }
                     NavigationLink("Memory") { MemorySettingsView() }
-                    if store.isEnabled(.email) { NavigationLink("Email") { EmailSettingsView() } }
                 } footer: {
                     Text(cloud.isSignedIn ? "Signed in. Changes sync in real time." : "Not signed in.")
                 }

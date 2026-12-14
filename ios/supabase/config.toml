@@ -8,8 +8,3 @@ verify_jwt = true
 # Claude connector: authenticates with a connector key (see forge-mcp/index.ts), not a Supabase JWT.
 [functions.forge-mcp]
 verify_jwt = false
-
-# Email: Google's sign-in redirect (GET /email/callback) has no Supabase JWT; POST actions check the
-# user's JWT themselves (see email/index.ts).
-[functions.email]
-verify_jwt = false

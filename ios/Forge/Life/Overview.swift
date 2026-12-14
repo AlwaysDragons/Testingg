@@ -3,7 +3,7 @@ import Foundation
 /// Home's "everything at a glance" card: at most five calm lines (calendar, reminders, to-dos, gym,
 /// someone to reach out to). Pure: built from data the stores already hold, nothing invented.
 enum Overview {
-    enum Target: Hashable, Sendable { case calendar, reminders, item(UUID), gym, person(UUID), email }
+    enum Target: Hashable, Sendable { case calendar, reminders, item(UUID), gym, person(UUID) }
 
     struct Line: Identifiable, Hashable, Sendable {
         var id: String
@@ -26,12 +26,11 @@ enum Overview {
     }
 
     static func build(now: Date = Date(), events: [CalEvent]?, reminders: [Reminder], items: [Item],
-                      gym: Gym?, friend: Friend?, birthdays: [Birthday] = [], email: EmailHighlight? = nil, calendar: Calendar = .current) -> [Line] {
+                      gym: Gym?, friend: Friend?, birthdays: [Birthday] = [], calendar: Calendar = .current) -> [Line] {
         var out: [Line] = []
         if let events { out.append(calendarLine(events, now: now, calendar: calendar)) }
         if let r = remindersLine(reminders, now: now, calendar: calendar) { out.append(r) }
         if let t = todoLine(items, now: now, calendar: calendar) { out.append(t) }
-        if let email { out.append(emailLine(email)) }
         if let b = birthdayLine(birthdays, now: now, calendar: calendar) { out.append(b) }
         if let gym { out.append(gymLine(gym, now: now, calendar: calendar)) }
         if let friend { out.append(friendLine(friend)) }
@@ -82,12 +81,6 @@ enum Overview {
         guard let limit = calendar.date(byAdding: .day, value: 3, to: startOfToday),
               let next = open.first(where: { $0.dueDate! < limit }), let due = next.dueDate else { return nil }
         return Line(id: "todo", symbol: "checklist", text: next.title, detail: "Due " + day(due, now: now, calendar: calendar), target: .item(next.id))
-    }
-
-    /// The most important unhandled email (the server already filtered out the noise).
-    static func emailLine(_ h: EmailHighlight) -> Line {
-        Line(id: "email", symbol: "envelope", text: h.subject ?? "Email from \(h.sender)",
-             detail: h.sender + (h.action.map { " · " + $0 } ?? ""), urgent: h.importance >= 3, target: .email)
     }
 
     static func gymLine(_ g: Gym, now: Date, calendar: Calendar) -> Line {

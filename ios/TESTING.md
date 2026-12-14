@@ -59,17 +59,6 @@ Lets Claude (claude.ai, the desktop app or the Claude iPhone app) read and chang
 
 The URL is the password: keep it private, and revoke it in the app (swipe left) if it leaks. Reminder changes reach Apple Reminders the next time you open Forge. Function logs: Supabase → Edge Functions → forge-mcp → Logs.
 
-## 6. Connect Gmail (optional, ~10 minutes, one time)
-1. Google Cloud console → new project → APIs & Services → enable **Gmail API**.
-2. OAuth consent screen: External, add your Gmail addresses as test users, add scope `gmail.readonly`.
-   Then **Publish app** (In production). In Testing mode Google expires the sign-in after 7 days; published but
-   unverified is fine for personal use (you'll see an "unverified app" warning, tap Advanced → Continue).
-3. Credentials → Create OAuth client ID → **Web application**. Authorized redirect URI:
-   `https://<project-ref>.supabase.co/functions/v1/email/callback`
-4. `supabase secrets set GOOGLE_CLIENT_ID=... GOOGLE_CLIENT_SECRET=...` then
-   `supabase db push && supabase functions deploy email`.
-5. In the app: Settings → Features → Email on, then Settings → Email → Connect Gmail. Repeat for each inbox.
-
 ## Run the checks without a phone
 ```bash
 xcodebuild build -scheme Forge -destination 'generic/platform=iOS Simulator' CODE_SIGNING_ALLOWED=NO   # same as CI
