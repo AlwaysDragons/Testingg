@@ -257,3 +257,37 @@ begin
 end;
 $$;
 
+
+-- 8. list_reminders is capped at 200 (open first, then latest done).
+create or replace function public.ai_list_reminders(p_area text default null, p_from timestamptz default null, p_to timestamptz default null, p_include_done boolean default false)
+returns jsonb
+language plpgsql
+stable
+security invoker
+set search_path = public
+as $$
+declare
+  v_area uuid;
+begin
+  if p_area is not null then
+    v_area := ai_area_id(p_area);
+  end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', r.id, 'title', r.title, 'notes', r.notes, 'remind_at', r.remind_at, 'repeat', r.repeat_rule,
+      'notify_mode', r.notify_mode, 'area_id', r.area_id, 'completed_at', r.completed_at
+    ) order by r.remind_at nulls last)
+    from (
+      select * from reminders r
+      where (v_area is null or r.area_id = v_area)
+        and (p_include_done or r.completed_at is null)
+        and r.sync_status <> 'pending_delete'
+        and (p_from is null or r.remind_at >= p_from)
+        and (p_to is null or r.remind_at < p_to)
+      -- Open ones first, then the most recently done, capped so the model's context stays small.
+      order by (r.completed_at is not null), r.completed_at desc nulls first, r.remind_at nulls last
+      limit 200
+    ) r
+  ), '[]');
+end;
+$$;

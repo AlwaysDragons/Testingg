@@ -53,3 +53,7 @@ do $$ declare v_id uuid; begin
   insert into logs (area_id, item_id, note) select area_id, id, 'done' from items where id = v_id;
   perform pg_temp.ok((ai_habit_streak(v_id)->>'current')::int = 3 and (ai_habit_streak(v_id)->>'done_today')::boolean, 'logged this week');
 end $$;
+insert into reminders (title, completed_at) select 'old ' || g, now() - (g || ' hours')::interval from generate_series(1, 250) g;
+insert into reminders (title, remind_at) values ('Open one', now() + interval '1 day');
+select pg_temp.ok(jsonb_array_length(ai_list_reminders(null, null, null, true)) = 200, 'list_reminders capped at 200');
+select pg_temp.ok(ai_list_reminders(null, null, null, true) @> '[{"title": "Open one"}]', 'open reminders kept under the cap');

@@ -18,6 +18,5 @@
 
 ## Known issues / open items
 - `LifeStore.reload(_:)` keeps `lastError` on purpose (a realtime refresh shouldn't hide a failed write).
-- `ai_list_reminders` returns everything when no range is given.
 - Habit "done" is per period: daily = today, `FREQ=WEEKLY` = this week, `FREQ=MONTHLY` = this month (Swift `Summaries.isLoggedToday` + SQL `ai_habit_streak`).
 - New SQL fixes go in `migrations/20261027000016_auto_improve.sql`, with tests in `tests/auto_improve_test.sql`.
