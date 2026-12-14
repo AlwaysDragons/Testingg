@@ -29,6 +29,12 @@ struct PeopleView: View {
                 ForEach(matches) { f in
                     Button { log(f) } label: { FriendRow(friend: f) }.buttonStyle(.plain)
                 }
+                if !trimmed.isEmpty, !admin.friends.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+                    Button(action: logTyped) {
+                        ListRow(title: "Log time with \u{201C}\(trimmed)\u{201D}", subtitle: "New person", symbol: "plus")
+                    }
+                    .buttonStyle(.plain)
+                }
             } footer: { if query.isEmpty && admin.friends.isEmpty { Text("Type a name and press return to log a hangout, call or text.") } }
             .listRowBackground(DS.Palette.surface)
 
