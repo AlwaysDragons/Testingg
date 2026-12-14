@@ -18,8 +18,5 @@
 
 ## Known issues / open items
 - `LifeStore.reload()` doesn't clear `lastError` on success.
-- `LifeStore.createReminder`, `addItem` and `addLog` return no success flag, so views clear the text before knowing whether the save worked.
-- `HabitsStore.log` swallows errors.
 - `ai_list_reminders` returns everything when no range is given.
-- `ai_upsert_item` reopening an item leaves progress at 100.
-- Insights check-ins use the server's `current_date`.
+- New SQL fixes go in `migrations/20261027000016_auto_improve.sql`, with tests in `tests/auto_improve_test.sql`.

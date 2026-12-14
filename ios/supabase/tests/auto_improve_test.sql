@@ -13,3 +13,10 @@ select pg_temp.ok((select progress from items where id = current_setting('t.id')
 select ai_upsert_item(jsonb_build_object('id', current_setting('t.id'), 'status', 'done'));
 select ai_upsert_item(jsonb_build_object('id', current_setting('t.id'), 'status', 'in_progress', 'progress', 60));
 select pg_temp.ok((select progress from items where id = current_setting('t.id')::uuid) = 60, 'explicit progress on reopen kept');
+
+-- 2. default dates follow the user's timezone
+insert into user_settings(user_id, timezone) values (auth.uid(), 'Pacific/Kiritimati') on conflict (user_id) do update set timezone = excluded.timezone;
+insert into checkins(type, mood) values ('morning', 3);
+select pg_temp.ok((select date from checkins order by created_at desc limit 1) = (now() at time zone 'Pacific/Kiritimati')::date, 'check-in default date is local (UTC+14)');
+insert into journal_entries(content) values ('x');
+select pg_temp.ok((select date from journal_entries order by created_at desc limit 1) = (now() at time zone 'Pacific/Kiritimati')::date, 'journal default date is local');
