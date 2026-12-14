@@ -1,0 +1,15 @@
+-- Tests for 20261027000016_auto_improve.sql. Run on a fresh DB with all migrations.
+\set ON_ERROR_STOP 1
+create or replace function pg_temp.ok(c boolean, msg text) returns void language plpgsql as $$ begin if not c then raise exception 'FAIL: %', msg; end if; raise notice 'ok: %', msg; end $$;
+set role authenticated;
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+select ai_create_area('Chores', 'tasks');
+
+-- 1. reopen resets progress
+select set_config('t.id', ai_upsert_item('{"area":"Chores","title":"Vacuum","status":"done"}')->'item'->>'id', false);
+select pg_temp.ok((select progress from items where id = current_setting('t.id')::uuid) = 100, 'done item at 100');
+select ai_upsert_item(jsonb_build_object('id', current_setting('t.id'), 'status', 'in_progress'));
+select pg_temp.ok((select progress from items where id = current_setting('t.id')::uuid) = 0, 'reopened item back to 0');
+select ai_upsert_item(jsonb_build_object('id', current_setting('t.id'), 'status', 'done'));
+select ai_upsert_item(jsonb_build_object('id', current_setting('t.id'), 'status', 'in_progress', 'progress', 60));
+select pg_temp.ok((select progress from items where id = current_setting('t.id')::uuid) = 60, 'explicit progress on reopen kept');
