@@ -34,8 +34,16 @@ final class HabitsStore {
     /// One tap: done for today (idempotent on the server).
     func log(_ item: Item, store: LifeStore) async {
         guard let client else { return }
+        let before = streaks[item.id]
         if var s = streaks[item.id], !s.doneToday { s.doneToday = true; s.current += 1; streaks[item.id] = s }   // optimistic
-        let _: JSONValue? = try? await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
+        do {
+            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
+        } catch {
+            // Undo the optimistic check and say why (shown where the store's error is shown).
+            streaks[item.id] = before
+            store.lastError = "Couldn't log \(item.title). Check your connection and try again."
+            return
+        }
         await store.reload(["logs"])
         await reload()
     }
