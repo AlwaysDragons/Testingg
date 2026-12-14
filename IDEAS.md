@@ -1,4 +1,12 @@
-# IDEAS (idea | value | effort)
-- [done] Siri "Log a hangout in Forge"
-- [done] Birthday line in Home overview
-- Undo after deleting an interaction | low | S
+# IDEAS (idea | value H/M/L | effort S/M/L)
+- [done] Siri "Log a hangout in Forge" | M | S
+- [done] Birthday line in Home overview | M | S
+- [done] Phone numbers on people with one-tap Call / Text | H | S
+- Lawn Bros job board: jobs with client, address, price, status; weekly revenue on the area card | H | M
+- Star / unstar a memory (importance 3) from Settings → Memory with a swipe | M | S
+- Siri "Remember … in Forge" (saves a memory hands-free) | H | S
+- "Call back" reminder from a person screen (1 tap → reminder tomorrow 9am) | M | S
+- Undo after deleting an interaction | L | S
+- lawnbros.org admin integration (needs the site's code) | H | L
+- Email highlights from Gmail (built once, removed at your request; commit ea8e09d) | M | L
+- Texts via Shortcuts automation → Forge (skipped at your request) | M | M

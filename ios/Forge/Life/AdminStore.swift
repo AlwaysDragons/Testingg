@@ -9,6 +9,7 @@ struct Person: Codable, Identifiable, Hashable, Sendable {
     var notes: String?
     var giftIdeas: JSONValue
     var contactEveryDays: Int?
+    var phone: String?
 
     var gifts: [String] { giftIdeas.array.compactMap(\.string) }
     /// Overdue for a catch-up (contact_every_days passed since last contact).
@@ -104,7 +105,7 @@ final class AdminStore {
     func reload() async {
         guard let client else { people = []; documents = []; birthdays = []; friends = []; return }
         let repo = LifeRepository(client: client)
-        people = (try? await repo.get("people", ["select": "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days", "order": "name.asc"])) ?? []
+        people = (try? await repo.get("people", ["select": "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days,phone", "order": "name.asc"])) ?? []
         birthdays = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
         friends = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
         documents = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
@@ -114,9 +115,10 @@ final class AdminStore {
 
     /// Pass `id` when editing so a rename updates the row (and gift ideas are replaced, not merged).
     @discardableResult
-    func savePerson(id: UUID? = nil, name: String, birthday: Date?, notes: String, gifts: [String], contactEvery: Int?) async -> Bool {
+    func savePerson(id: UUID? = nil, name: String, birthday: Date?, notes: String, gifts: [String], contactEvery: Int?, phone: String? = nil) async -> Bool {
         var p: Row = ["name": .string(name), "birthday": .of(birthday.map { LifeCoding.dayString($0) }), "notes": .string(notes),
                       "gift_ideas": .of(gifts), "contact_every_days": .of(contactEvery)]
+        if let phone { p["phone"] = .string(phone.trimmingCharacters(in: .whitespaces)) }   // "" clears it
         if let id { p["id"] = .of(id) }
         return await call("ai_add_person", ["p": .object(p)])
     }

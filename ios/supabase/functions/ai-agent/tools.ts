@@ -330,13 +330,14 @@ export const TOOLS = {
   }),
 
   add_person: tool({
-    description: "Add or update a person (matched by name): birthday (YYYY-MM-DD; use 1900 as the year if unknown), notes, gift ideas (merged), how often to stay in touch. Keeps a yearly birthday reminder.",
+    description: "Add or update a person (matched by name): phone, birthday (YYYY-MM-DD; use 1900 as the year if unknown), notes, gift ideas (merged), how often to stay in touch. Keeps a yearly birthday reminder.",
     schema: z.strictObject({
       name: z.string().trim().min(1).max(80),
       birthday: z.iso.date().nullable().optional(),
       notes: z.string().max(2000).optional(),
       gift_ideas: z.array(z.string().max(120)).max(20).optional(),
       contact_every_days: z.number().int().min(1).max(365).nullable().optional(),
+      phone: z.string().trim().max(40).optional().describe("Phone number as the user said it; empty string clears it"),
     }),
     toRpc: (i) => ({ fn: "ai_add_person", args: { p: i } }),
     deviceAction: () => ({ type: "reminder.upsert", reminder: null }),

@@ -115,6 +115,7 @@ struct PersonEditor: View {
     @State private var hasBirthday = false
     @State private var birthday = Date()
     @State private var notes = ""
+    @State private var phone = ""
     @State private var gifts = ""
     @State private var keepInTouch = false
     @State private var every = 30
@@ -127,6 +128,7 @@ struct PersonEditor: View {
                 }
                 Section {
                     TextField("Name", text: $name)
+                    TextField("Phone", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
                     Toggle("Birthday", isOn: $hasBirthday)
                     if hasBirthday { DatePicker("Date", selection: $birthday, displayedComponents: .date) }
                 }
@@ -162,6 +164,7 @@ struct PersonEditor: View {
         name = p.name
         if let b = p.birthday.flatMap(LifeCoding.parse) { hasBirthday = true; birthday = b }
         notes = p.notes ?? ""
+        phone = p.phone ?? ""
         gifts = p.gifts.joined(separator: ", ")
         keepInTouch = p.contactEveryDays != nil
         every = p.contactEveryDays ?? 30
@@ -169,9 +172,9 @@ struct PersonEditor: View {
 
     private func save() {
         let list = gifts.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let n = name, b = hasBirthday ? birthday : nil, note = notes, e = keepInTouch ? every : nil
+        let n = name, b = hasBirthday ? birthday : nil, note = notes, e = keepInTouch ? every : nil, ph = phone
         Task {
-            if await admin.savePerson(id: person?.id, name: n, birthday: b, notes: note, gifts: list, contactEvery: e) { dismiss() }
+            if await admin.savePerson(id: person?.id, name: n, birthday: b, notes: note, gifts: list, contactEvery: e, phone: ph) { dismiss() }
         }
     }
 }

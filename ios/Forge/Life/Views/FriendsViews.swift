@@ -121,6 +121,15 @@ struct PersonDetailView: View {
             } header: { if !history.isEmpty { SectionHeader(title: "History") } }
             .listRowBackground(DS.Palette.surface)
 
+            // One tap to call or text (clients, friends). Shown only when a number is saved.
+            if let phone = person?.phone, let digits = Self.dialable(phone) {
+                Section {
+                    if let url = URL(string: "tel:\(digits)") { Link(destination: url) { ListRow(title: "Call", subtitle: phone, symbol: "phone") } }
+                    if let url = URL(string: "sms:\(digits)") { Link(destination: url) { ListRow(title: "Text", symbol: "message") } }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+
             if let notes = person?.notes, !notes.isEmpty {
                 Section { Text(notes).font(DS.Typo.body) } header: { SectionHeader(title: "Notes") }
                     .listRowBackground(DS.Palette.surface)
@@ -139,6 +148,12 @@ struct PersonDetailView: View {
             history = await admin.history(personId)
             loaded = true
         }
+    }
+
+    /// "+1 (555) 010-1234" → "+15550101234"; nil when there are no digits.
+    static func dialable(_ phone: String) -> String? {
+        let kept = phone.filter { $0.isNumber || $0 == "+" }
+        return kept.contains(where: \.isNumber) ? kept : nil
     }
 
     private var target: LogTarget {
