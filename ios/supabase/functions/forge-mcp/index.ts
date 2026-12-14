@@ -9,7 +9,7 @@
 // Env: SUPABASE_DB_URL (injected by Supabase).
 import postgres from "npm:postgres@3.4.7";
 import { runTool, type ToolOutcome } from "../ai-agent/tools.ts";
-import { dbErrorMessage, handleMessage, keyFrom, sha256Hex } from "./mcp.ts";
+import { dbErrorMessage, handleMessage, keyFrom, sha256Hex, RateLimiter } from "./mcp.ts";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false, idle_timeout: 20 });
 
@@ -18,14 +18,8 @@ const reply = (body: unknown, status = 200) =>
   new Response(body === null ? null : JSON.stringify(body), { status, headers });
 
 // Light per-instance rate limit: 120 calls per minute per user.
-const recent = new Map<string, number[]>();
-function allowed(uid: string) {
-  const now = Date.now();
-  const times = (recent.get(uid) ?? []).filter((t) => now - t < 60_000);
-  times.push(now);
-  recent.set(uid, times);
-  return times.length <= 120;
-}
+const limiter = new RateLimiter(120, 60_000);
+const allowed = (uid: string) => limiter.allowed(uid);
 
 /** Runs one ai_* function as the user, inside a transaction. */
 async function rpcAs(uid: string, fn: string, args: Record<string, unknown>) {
