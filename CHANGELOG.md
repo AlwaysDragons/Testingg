@@ -4,3 +4,4 @@
 - Memory: multi-line memories stay one line in the chat prompt, and "%"/"_" in a memory search are matched literally instead of as wildcards (migration 18).
 - People: optional phone number (editor, assistant) with one-tap Call and Text rows on the person screen, so clients and friends are a tap away (migration 19).
 - Siri / Shortcuts: "Remember something in Forge" saves a memory hands-free (e.g. a client detail while driving).
+- Memory: swipe right to star/unstar a memory, so key facts always stay in the assistant's context.

@@ -49,6 +49,9 @@ struct MemorySettingsView: View {
                             ListRow(title: m.text, symbol: m.importance >= 3 ? "star.fill" : "circle.fill")
                         }
                         .swipeActions { Button("Forget", role: .destructive) { Task { await forget(m) } } }
+                        .swipeActions(edge: .leading) {
+                            Button(m.importance >= 3 ? "Unstar" : "Star") { Task { await toggleStar(m) } }.tint(DS.Palette.warning)
+                        }
                         .contextMenu { Button("Forget", systemImage: "trash", role: .destructive) { Task { await forget(m) } } }
                     }
                 }
@@ -98,6 +101,16 @@ struct MemorySettingsView: View {
         do {
             let _: JSONValue = try await repo.rpc("ai_remember", ["p_text": .string(text), "p_id": .string(m.id.uuidString)])
         } catch { self.error = "Couldn't save. Try again." }
+        await load()
+    }
+
+    /// Starred = importance 3, so it always makes the assistant's top-40 context.
+    private func toggleStar(_ m: Memory) async {
+        guard let repo = store.repo else { return }
+        let next = m.importance >= 3 ? 2 : 3
+        if let i = memories.firstIndex(where: { $0.id == m.id }) { memories[i].importance = next }
+        DS.Haptics.tap()
+        do { try await repo.patch("memories", id: m.id, ["importance": .int(next)]) } catch { self.error = "Couldn't update. Try again." }
         await load()
     }
 
