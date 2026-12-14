@@ -44,3 +44,12 @@ update logs set data = jsonb_set(data, '{started_at}', to_jsonb(now() - interval
 select pg_temp.ok((ai_end_focus_at(now() - interval '30 minutes')->>'minutes')::int = 10, 'focus ended at the saved time (10 min)');
 select pg_temp.ok((ai_end_focus_at(now())->>'action') = 'none', 'nothing left to end');
 select pg_temp.ok((ai_log_expense(5, '  ')->'metric'->'data'->>'category') = 'other', 'blank expense category becomes other');
+do $$ declare v_id uuid; begin
+  insert into items (area_id, title, recurrence) values (ai_area_id('Habits'), 'Long run', 'FREQ=WEEKLY') returning id into v_id;
+  insert into logs (area_id, item_id, note, logged_at) select area_id, id, 'done', now() - interval '7 days' from items where id = v_id;
+  insert into logs (area_id, item_id, note, logged_at) select area_id, id, 'done', now() - interval '14 days' from items where id = v_id;
+  perform pg_temp.ok((ai_habit_streak(v_id)->>'current')::int = 2, 'weekly streak counts weeks, open week not a break');
+  perform pg_temp.ok((ai_habit_streak(v_id)->>'done_today')::boolean = false, 'weekly habit not done this week');
+  insert into logs (area_id, item_id, note) select area_id, id, 'done' from items where id = v_id;
+  perform pg_temp.ok((ai_habit_streak(v_id)->>'current')::int = 3 and (ai_habit_streak(v_id)->>'done_today')::boolean, 'logged this week');
+end $$;
