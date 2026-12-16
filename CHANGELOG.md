@@ -6,3 +6,4 @@
 - Siri / Shortcuts: "Remember something in Forge" saves a memory hands-free (e.g. a client detail while driving).
 - Memory: swipe right to star/unstar a memory, so key facts always stay in the assistant's context.
 - CI: new "iOS IPA" workflow builds an unsigned Forge.ipa (phone-only) as a downloadable artifact for sideloading.
+- People: one-tap "Call back tomorrow" on a person with a phone number creates a 9:00 reminder (DST-safe date).

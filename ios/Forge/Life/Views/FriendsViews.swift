@@ -82,7 +82,9 @@ struct QuickLogSheet: View {
 /// One person: days since you talked, log button, history (swipe to delete), notes.
 struct PersonDetailView: View {
     @Environment(AdminStore.self) private var admin
+    @Environment(LifeStore.self) private var store
     let personId: UUID
+    @State private var callBackSet = false
     @State private var history: [Interaction] = []
     @State private var loaded = false
     @State private var logging: LogTarget?
@@ -126,6 +128,13 @@ struct PersonDetailView: View {
                 Section {
                     if let url = URL(string: "tel:\(digits)") { Link(destination: url) { ListRow(title: "Call", subtitle: phone, symbol: "phone") } }
                     if let url = URL(string: "sms:\(digits)") { Link(destination: url) { ListRow(title: "Text", symbol: "message") } }
+                    // One tap: "Call <name>" reminder tomorrow at 9:00 (uses the default notify mode).
+                    Button {
+                        Task { callBackSet = await store.createReminder(title: "Call \(person?.name ?? "back")", at: Self.callBackDate()); if callBackSet { DS.Haptics.success() } }
+                    } label: {
+                        ListRow(title: callBackSet ? "Reminder set for tomorrow 9:00" : "Call back tomorrow", symbol: callBackSet ? "checkmark" : "bell")
+                    }
+                    .disabled(callBackSet)
                 }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -148,6 +157,12 @@ struct PersonDetailView: View {
             history = await admin.history(personId)
             loaded = true
         }
+    }
+
+    /// Tomorrow at 9:00 in the given calendar's time zone (DST-safe: built from components, not +24h).
+    static func callBackDate(from now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     /// "+1 (555) 010-1234" → "+15550101234"; nil when there are no digits.
