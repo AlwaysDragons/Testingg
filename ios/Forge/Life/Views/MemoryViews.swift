@@ -85,7 +85,7 @@ struct MemorySettingsView: View {
     }
 
     private func add() async {
-        let text = newText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(newText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))  // DB caps memories at 500 chars
         guard !text.isEmpty, let repo = store.repo else { return }
         newText = ""
         do {
@@ -96,7 +96,7 @@ struct MemorySettingsView: View {
     }
 
     private func save(_ m: Memory) async {
-        let text = editText.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = String(editText.trimmingCharacters(in: .whitespacesAndNewlines).prefix(500))
         guard !text.isEmpty, text != m.text, let repo = store.repo else { return }
         do {
             let _: JSONValue = try await repo.rpc("ai_remember", ["p_text": .string(text), "p_id": .string(m.id.uuidString)])
