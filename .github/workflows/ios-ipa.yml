@@ -1,0 +1,42 @@
+# Builds an UNSIGNED Forge.ipa (phone-only project: no widgets / Watch) and uploads it as a run artifact.
+# Sign + install it yourself with Sideloadly, AltStore or similar (they re-sign with your Apple ID).
+# No secrets, no signing certificates, nothing deployed.
+name: iOS IPA
+on:
+  push:
+    branches: ["phase-*", "auto-improve"]
+    paths: ["ios/Forge/**", "ios/project-phone.yml", ".github/workflows/ios-ipa.yml"]
+  workflow_dispatch:
+jobs:
+  ipa:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - name: Generate phone-only project
+        working-directory: ios
+        run: brew install xcodegen && xcodegen generate --spec project-phone.yml
+      - name: Build for device (unsigned)
+        working-directory: ios
+        run: |
+          set -o pipefail
+          xcodebuild build -project Forge.xcodeproj -scheme Forge -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" 2>&1 \
+            | tee build.log | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
+          grep -q "BUILD SUCCEEDED" build.log
+      - name: Package IPA
+        working-directory: ios
+        run: |
+          APP=build/Build/Products/Release-iphoneos/Forge.app
+          test -d "$APP"
+          # Ad-hoc sign with the app's entitlements (HealthKit) so re-signing tools keep them.
+          codesign --force --sign - --entitlements Support/Xcode.entitlements "$APP"
+          mkdir -p out/Payload && cp -R "$APP" out/Payload/
+          (cd out && zip -qry Forge.ipa Payload)
+          ls -lh out/Forge.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Forge-ipa-${{ github.sha }}
+          path: ios/out/Forge.ipa
+          retention-days: 14
