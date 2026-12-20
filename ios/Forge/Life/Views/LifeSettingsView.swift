@@ -19,6 +19,7 @@ struct LifeSettingsView: View {
                 Section {
                     Button("Training, Hevy and Apple Health") { showLegacySettings = true }
                     NavigationLink("Cloud sync") { CloudSettingsView() }
+                    NavigationLink("API keys") { APIKeysSettingsView() }
                     NavigationLink("Connect Claude") { ConnectorSettingsView() }
                     NavigationLink("Memory") { MemorySettingsView() }
                 } footer: {

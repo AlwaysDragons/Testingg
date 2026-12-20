@@ -128,9 +128,9 @@ actor SupabaseClient {
     }
 
     /// Calls the Edge Function `/functions/v1/<name>` as the signed-in user.
-    func invoke(_ name: String, body: Data, timeout: TimeInterval = 90) async throws -> Data {
+    func invoke(_ name: String, body: Data, timeout: TimeInterval = 90, headers: [String: String] = [:]) async throws -> Data {
         try await refreshIfNeeded()
-        return try await send("POST", "functions/v1/\(name)", body: body, auth: true, timeout: timeout)
+        return try await send("POST", "functions/v1/\(name)", body: body, auth: true, timeout: timeout, extraHeaders: headers)
     }
 
     // MARK: Storage (private buckets; files under "<user_id>/...")

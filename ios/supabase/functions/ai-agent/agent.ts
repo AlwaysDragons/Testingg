@@ -174,3 +174,10 @@ export function nowLine(timezone?: string | null, notifyMode?: string | null, no
   }
   return `Now: ${now.toISOString()} UTC; for the user it is ${local} (${tz}). Default notify mode ${notifyMode || "app"}. Write times with the user's UTC offset.`;
 }
+
+// Which Anthropic key to use: a plausible user key from the app header, else the server secret, else none.
+export function pickApiKey(header: string | null, envKey: string | undefined): string | null {
+  const k = header?.trim() ?? "";
+  if (k.startsWith("sk-ant-") && k.length >= 20 && k.length <= 300 && !/\s/.test(k)) return k;
+  return envKey?.trim() ? envKey : null;
+}

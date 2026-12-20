@@ -54,13 +54,20 @@ struct AgentClient {
     /// Runs a one-shot task mode on the agent (not saved to chat history).
     func task<Result: Decodable>(_ mode: String, params: [String: JSONValue] = [:], as: Result.Type = Result.self) async throws -> TaskReply<Result> {
         let body = try JSONEncoder().encode(["mode": JSONValue.string(mode), "params": .object(params)])
-        let data = try await supabase.invoke("ai-agent", body: body)
+        let data = try await supabase.invoke("ai-agent", body: body, headers: Self.keyHeader)
         return try await supabase.decode(TaskReply<Result>.self, from: data)
+    }
+
+    /// The user's own Claude key (Settings → API keys, iOS Keychain) goes with each request over HTTPS,
+    /// so the assistant works without a server secret. The function uses it for that request only.
+    static var keyHeader: [String: String] {
+        let k = Keychain.get("claude").trimmingCharacters(in: .whitespacesAndNewlines)
+        return k.isEmpty ? [:] : ["x-anthropic-key": k]
     }
 
     func send(_ message: String) async throws -> Reply {
         let body = try JSONEncoder().encode(["message": message])
-        let data = try await supabase.invoke("ai-agent", body: body)
+        let data = try await supabase.invoke("ai-agent", body: body, headers: Self.keyHeader)
         return try await supabase.decode(Reply.self, from: data)
     }
 }

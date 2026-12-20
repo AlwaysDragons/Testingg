@@ -113,7 +113,8 @@ final class ChatStore {
     }
 
     static func friendly(_ error: Error) -> String {
-        if case APIError.http(let code, _) = error {
+        if case APIError.http(let code, let msg) = error {
+            if msg.contains("no_api_key") { return "Add your Claude API key in Settings → API keys." }
             switch code {
             case 401: return "Your session expired. Sign in again in Settings."
             case 404: return "The assistant isn't deployed yet. See Phase 3 in SETUP.md."

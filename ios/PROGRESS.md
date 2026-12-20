@@ -302,3 +302,8 @@ Per phase (details):
 - Phase 7 / 16 (widgets, Live Activities, Watch) need app extensions; a free Apple ID limits App IDs and xtool extension support may be partial. These may require a paid developer account.
 - Phase 3: workouts deleted in Hevy still show up in agent answers (same root cause as above).
 - The existing `ClaudeClient` keeps the API key on-device (pre-existing; protected). New AI features use the server-side Edge Function only.
+
+## Phase 21: AI edits everything + in-app keys
+- 8 new chat tools (migration 20): update_area (gym weekly_target, nutrition targets, budgets, pin/hide, rename), update/delete_interaction (fix "last hung out"), delete_person, correct/delete_metric, update/delete_log. Face ID `locked` can't be changed from chat. Hevy workouts stay read-only (edit in Hevy).
+- Settings → API keys: paste Claude + Hevy keys after a sideloaded install (Keychain, same entries as the Training screen). The app sends the Claude key as `x-anthropic-key`; ai-agent uses it per request, else the ANTHROPIC_API_KEY secret.
+- Manual step: `supabase db push && supabase functions deploy ai-agent forge-mcp`.

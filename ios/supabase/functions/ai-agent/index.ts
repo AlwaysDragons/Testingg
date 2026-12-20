@@ -9,7 +9,7 @@
 // Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium).
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
-import { type AgentDeps, DEFAULT_MODEL, historyFrom, memoryBlock, nowLine, runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { type AgentDeps, DEFAULT_MODEL, historyFrom, memoryBlock, nowLine, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
 import { taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
@@ -17,14 +17,16 @@ const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
 const EFFORTS = ["low", "medium", "high", "xhigh", "max"] as const;
 
-const anthropic = new Anthropic({ apiKey: Deno.env.get("ANTHROPIC_API_KEY") });
+// Server key (optional when the app sends the user's own key in `x-anthropic-key`, saved in the iOS Keychain).
+const ENV_KEY = Deno.env.get("ANTHROPIC_API_KEY");
+const anthropic = new Anthropic({ apiKey: ENV_KEY });
 const effortEnv = Deno.env.get("AI_EFFORT") as AgentDeps["effort"];
 const effort = effortEnv && EFFORTS.includes(effortEnv) ? effortEnv : "medium";
 const model = Deno.env.get("AI_MODEL") || DEFAULT_MODEL;
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
-  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-anthropic-key",
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 const json = (body: unknown, status = 200) =>
@@ -57,7 +59,11 @@ Deno.serve(async (req) => {
     return json({ error: "invalid_json" }, 400);
   }
   if (JSON.stringify(params).length > MAX_MESSAGE_CHARS * 2) return json({ error: "params_too_long" }, 400);
-  if (mode !== "chat") return runTask(mode, params, db);
+  // The user's own key (never stored or logged here) wins; otherwise the server secret.
+  const apiKey = pickApiKey(req.headers.get("x-anthropic-key"), ENV_KEY);
+  if (!apiKey) return json({ error: "no_api_key", reply: "Add your Claude API key in Settings first." }, 400);
+  const llm = apiKey === ENV_KEY ? anthropic : new Anthropic({ apiKey });
+  if (mode !== "chat") return runTask(mode, params, db, llm);
   if (!message) return json({ error: "message_required" }, 400);
   if (message.length > MAX_MESSAGE_CHARS) return json({ error: "message_too_long" }, 400);
 
@@ -83,7 +89,7 @@ Deno.serve(async (req) => {
       role: "user",
       content: [{ type: "text", text: context }, { type: "text", text: message }],
     }, {
-      createMessage: (params) => anthropic.beta.messages.create(params),
+      createMessage: (params) => llm.beta.messages.create(params),
       runTool: (name, input) => runTool(name, input, (fn, args) => db.rpc(fn, args)),
       model,
       effort,
@@ -118,7 +124,7 @@ async function contextLine(db: Db) {
 }
 
 /** One-shot task modes (briefing, ...): scoped tools, a structured result, no chat history. */
-async function runTask(mode: string, params: Record<string, unknown>, db: Db) {
+async function runTask(mode: string, params: Record<string, unknown>, db: Db, llm: Anthropic) {
   const task = taskFor(mode);
   if (!task) return json({ error: "unknown_mode" }, 400);
   try {
@@ -126,7 +132,7 @@ async function runTask(mode: string, params: Record<string, unknown>, db: Db) {
       role: "user",
       content: [{ type: "text", text: await contextLine(db) }, { type: "text", text: task.prompt(params) }],
     }, {
-      createMessage: (p) => anthropic.beta.messages.create(p),
+      createMessage: (p) => llm.beta.messages.create(p),
       runTool: (name, input) =>
         (task.tools as string[]).includes(name)
           ? runTool(name, input, (fn, args) => db.rpc(fn, args))

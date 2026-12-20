@@ -1,6 +1,6 @@
 // Unit tests (no network, no database): deno test supabase/functions/ai-agent
 import { assert, assertEquals } from "jsr:@std/assert@1.0.13";
-import { historyFrom, nowLine, runAgent } from "./agent.ts";
+import { historyFrom, nowLine, pickApiKey, runAgent } from "./agent.ts";
 import { runTool, TOOL_DEFINITIONS } from "./tools.ts";
 
 const ID = "6f1c2b1e-3d4a-4f5b-9c6d-7e8f9a0b1c2d";
@@ -241,4 +241,12 @@ Deno.test("edit tools validate and map to RPCs", async () => {
   await runTool("correct_metric", { name: "bodyweight", value: 80, date: "2026-12-19" }, rpc);
   assertEquals(calls[1], { fn: "ai_correct_metric", args: { p_name: "bodyweight", p_value: 80, p_unit: null, p_area: null, p_date: "2026-12-19" } });
   assertEquals((await runTool("delete_interaction", { id: "nope" }, rpc)).ok, false);
+});
+
+Deno.test("pickApiKey prefers a valid user key, falls back to the server key", () => {
+  assertEquals(pickApiKey("sk-ant-api03-abcdefghijklmnop", "env"), "sk-ant-api03-abcdefghijklmnop");
+  assertEquals(pickApiKey("garbage", "env"), "env");
+  assertEquals(pickApiKey(null, "env"), "env");
+  assertEquals(pickApiKey("", undefined), null);
+  assertEquals(pickApiKey("sk-ant-has space inside it", undefined), null);
 });
