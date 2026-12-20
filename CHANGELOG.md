@@ -24,3 +24,4 @@
 - Chat warns when a message is over 4,000 characters instead of a generic error; long captures are trimmed so they still get sorted.
 - A focus session left running for a long time now ends at its planned time instead of logging double minutes.
 - Starting a focus session while an old one was left running credits the old one its planned minutes, not up to double.
+- Chat: oversized tool results (e.g. a year of workouts with every set) are clipped at 60k chars so a turn can't blow up context or cost.

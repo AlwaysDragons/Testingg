@@ -275,3 +275,10 @@ Deno.test("update_area type-checks known config keys", async () => {
   const ok = await runTool("update_area", { area: "Gym", config: { weekly_target: 4, targets: { water_ml: null }, custom: { a: 1 } } }, db);
   if (JSON.stringify(ok).includes("invalid_arguments")) throw new Error(JSON.stringify(ok));
 });
+
+Deno.test("large tool results are clipped", async () => {
+  const { clipResult, MAX_TOOL_RESULT_CHARS } = await import("./agent.ts");
+  if (clipResult("abc") !== "abc") throw new Error("short changed");
+  const big = clipResult("x".repeat(MAX_TOOL_RESULT_CHARS + 500));
+  if (big.length > MAX_TOOL_RESULT_CHARS + 120 || !big.includes("[cut:")) throw new Error(String(big.length));
+});

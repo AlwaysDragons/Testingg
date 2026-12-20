@@ -121,7 +121,7 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
       results.push({
         type: "tool_result",
         tool_use_id: use.id,
-        content: JSON.stringify(outcome.ok ? outcome.result : { error: outcome.error }),
+        content: clipResult(JSON.stringify(outcome.ok ? outcome.result : { error: outcome.error }) ?? "null"),
         ...(outcome.ok ? {} : { is_error: true }),
       });
     }
@@ -129,6 +129,13 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
   }
 
   return { reply: "That took too many steps. Try a smaller request.", toolCalls, deviceActions, stopReason: "max_steps", toolResults };
+}
+
+/** Tool results past this size (e.g. a year of workouts with every set) are cut so a turn stays within context and cost. */
+export const MAX_TOOL_RESULT_CHARS = 60_000;
+export function clipResult(s: string): string {
+  return s.length <= MAX_TOOL_RESULT_CHARS ? s
+    : `${s.slice(0, MAX_TOOL_RESULT_CHARS)}… [cut: result too large; ask for a shorter date range or fewer rows]`;
 }
 
 function textOf(content: Anthropic.Beta.Messages.BetaContentBlock[]): string {
