@@ -18,10 +18,17 @@ export const CONTEXT_TOOL = {
   input_schema: { type: "object" as const, properties: {}, additionalProperties: false },
 };
 
+// Hints for Claude clients: lookups are read-only; deletes are destructive (clients may ask before running them).
+const READ_ONLY = /^(get_|list_|query_|search_|recall$|person_history$)/;
+const DESTRUCTIVE = /^(delete_|forget$)/;
+export const toolAnnotations = (name: string) =>
+  READ_ONLY.test(name) ? { readOnlyHint: true } : { readOnlyHint: false, destructiveHint: DESTRUCTIVE.test(name) };
+
 export const MCP_TOOLS = [CONTEXT_TOOL, ...TOOL_DEFINITIONS].map((t) => ({
   name: t.name,
   description: t.description,
   inputSchema: t.input_schema,
+  annotations: toolAnnotations(t.name),
 }));
 
 type Json = Record<string, unknown>;

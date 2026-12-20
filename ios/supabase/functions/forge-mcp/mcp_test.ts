@@ -125,3 +125,12 @@ Deno.test("rate limiter: per key, sliding window, idle keys pruned", async () =>
   rl.allowed("x", 10_000);                // all others idle → pruned
   assert(rl.size < 10);
 });
+
+Deno.test("tool annotations mark lookups read-only and deletes destructive", () => {
+  const by = (n: string) => MCP_TOOLS.find((t) => t.name === n)!.annotations;
+  assertEquals(by("list_friends"), { readOnlyHint: true });
+  assertEquals(by("get_context"), { readOnlyHint: true });
+  assertEquals(by("delete_person"), { readOnlyHint: false, destructiveHint: true });
+  assertEquals(by("forget"), { readOnlyHint: false, destructiveHint: true });
+  assertEquals(by("log_interaction"), { readOnlyHint: false, destructiveHint: false });
+});

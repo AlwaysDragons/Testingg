@@ -15,3 +15,4 @@
 - CI: IPA build log now lists compiler warnings in app code.
 - People list no longer shows empty if the phone migration has not been pushed yet (falls back to loading without phones).
 - AI update_area: nutrition target keys now match the app (protein_g, water_ml, calories), and changing one target keeps the others (one-level config merge).
+- Claude connector: tools carry read-only / destructive hints, so Claude asks before delete tools run.
