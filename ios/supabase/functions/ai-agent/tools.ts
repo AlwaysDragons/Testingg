@@ -421,7 +421,7 @@ export const TOOLS = {
 
   // ---- Changing what's already stored (Phase 21) ----
   update_area: tool({
-    description: "Change an area: rename, icon, color, pin/hide on Home, or settings merged into its config. Config keys the app reads: weekly_target (gym workouts per week), targets ({protein, calories, water} daily goals), hero_metric (metric name shown on the card), monthly_budget, budgets ({category: amount}), currency. A config key set to null is removed.",
+    description: "Change an area: rename, icon, color, pin/hide on Home, or settings merged into its config. Config keys the app reads: weekly_target (gym workouts per week), targets ({protein_g, calories, water_ml} daily goals; only the keys you pass change), supplements (list of names), hero_metric (metric name shown on the card), monthly_budget, budgets ({category: amount}), currency. A config key set to null is removed.",
     schema: z.strictObject({
       area: areaRef,
       name: z.string().trim().min(1).max(60).optional(),

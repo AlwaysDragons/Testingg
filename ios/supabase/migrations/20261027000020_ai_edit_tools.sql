@@ -16,20 +16,34 @@ declare
   v_cfg jsonb := coalesce(p->'config', '{}'::jsonb) - 'locked';
   v_name text := nullif(btrim(p->>'name'), '');
   v_color text := nullif(btrim(p->>'color'), '');
+  v_new jsonb;
+  k text;
+  v jsonb;
 begin
   if jsonb_typeof(v_cfg) <> 'object' then raise exception 'config_must_be_object'; end if;
   if v_color is not null and v_color !~ '^#[0-9A-Fa-f]{6}$' then raise exception 'color_must_be_hex: use #RRGGBB'; end if;
   if v_name is not null and exists (select 1 from areas where lower(name) = lower(v_name) and id <> v_id) then
     raise exception 'area_name_taken: %', v_name;
   end if;
+  -- Merge config: null removes a key; an object merges into an existing object one level deep
+  -- (so {"targets": {"protein_g": 180}} keeps the water and calorie targets).
+  select config into v_new from areas where id = v_id;
+  for k, v in select * from jsonb_each(v_cfg) loop
+    if v = 'null'::jsonb then
+      v_new := v_new - k;
+    elsif jsonb_typeof(v) = 'object' and jsonb_typeof(v_new->k) = 'object' then
+      v_new := jsonb_set(v_new, array[k], jsonb_strip_nulls((v_new->k) || v));
+    else
+      v_new := jsonb_set(v_new, array[k], v);
+    end if;
+  end loop;
   update areas set
     name = coalesce(v_name, name),
     icon = case when p ? 'icon' then nullif(btrim(p->>'icon'), '') else icon end,
     color = coalesce(v_color, color),
     pinned = coalesce((p->>'pinned')::boolean, pinned),
     hidden = coalesce((p->>'hidden')::boolean, hidden),
-    -- Merge, then drop keys the caller set to null.
-    config = (config || v_cfg) - coalesce((select array_agg(key) from jsonb_each(v_cfg) where value = 'null'::jsonb), '{}'::text[])
+    config = v_new
   where id = v_id
   returning * into v_row;
   return jsonb_build_object('action', 'updated', 'area', to_jsonb(v_row) - 'user_id');

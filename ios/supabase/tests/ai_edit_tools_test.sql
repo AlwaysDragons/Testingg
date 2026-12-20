@@ -44,3 +44,8 @@ select pg_temp.ok((select count(*) from logs) = 0, 'log deleted');
 select set_config('request.jwt.claim.sub', '22222222-2222-2222-2222-222222222222', false);
 select pg_temp.fails($$select ai_update_area('lifting', '{"pinned": false}')$$, 'other user cannot edit area');
 select pg_temp.fails($$select ai_correct_metric('bodyweight', 1)$$, 'other user cannot edit metric');
+-- nested config merge keeps sibling targets
+select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111', false);
+select ai_update_area('home', '{"config": {"targets": {"water_ml": 3000, "protein_g": 150}}}');
+select ai_update_area('home', '{"config": {"targets": {"protein_g": 180, "water_ml": null}}}');
+select pg_temp.ok((select config->'targets' = '{"protein_g": 180}'::jsonb from areas where name = 'Home'), 'targets merged one level, null subkey removed');
