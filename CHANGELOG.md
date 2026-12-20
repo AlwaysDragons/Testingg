@@ -13,3 +13,4 @@
 - Chat keeps your typed message when Cloud sync is not set up, and says where to fix it.
 - Chat explains a rejected Claude key or an out-of-credit account instead of a generic error (ai-agent maps Anthropic auth/credit errors).
 - CI: IPA build log now lists compiler warnings in app code.
+- People list no longer shows empty if the phone migration has not been pushed yet (falls back to loading without phones).

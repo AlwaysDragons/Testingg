@@ -105,7 +105,10 @@ final class AdminStore {
     func reload() async {
         guard let client else { people = []; documents = []; birthdays = []; friends = []; return }
         let repo = LifeRepository(client: client)
-        people = (try? await repo.get("people", ["select": "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days,phone", "order": "name.asc"])) ?? []
+        let cols = "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days"
+        // `phone` arrived in migration 19; if the database isn't updated yet, still show people (without phones).
+        if let rows: [Person] = try? await repo.get("people", ["select": cols + ",phone", "order": "name.asc"]) { people = rows }
+        else { people = (try? await repo.get("people", ["select": cols, "order": "name.asc"])) ?? [] }
         birthdays = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
         friends = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
         documents = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
