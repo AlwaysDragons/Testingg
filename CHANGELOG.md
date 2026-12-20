@@ -18,3 +18,4 @@
 - Claude connector: tools carry read-only / destructive hints, so Claude asks before delete tools run.
 - Reminders repeating on specific weekdays (e.g. Mon/Wed/Fri) now move to the next listed day when completed, in the app and on the server (migration 21), and sync those days to Apple Reminders; the repeat label shows the days.
 - AI edit tool rejects moving a hangout into the future (same rule as logging one); birthday picker no longer allows future dates (negative ages).
+- Quick Capture can log hangouts and save memories; undo removes them (and a friend it created, if they have no other hangouts).

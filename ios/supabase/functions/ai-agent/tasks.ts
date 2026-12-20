@@ -44,6 +44,10 @@ export function createdRows(toolResults: { name: string; result: unknown }[]) {
     else if (r?.action === "created" && r.area?.id) out.push({ table: "areas", id: r.area.id });
     else if (r?.action === "logged" && r.log?.id) out.push({ table: "logs", id: r.log.id });
     else if (r?.action === "recorded" && r.metric?.id) out.push({ table: "metrics", id: r.metric.id });
+    else if (r?.action === "logged" && r.interaction?.id) {
+      out.push({ table: "interactions", id: r.interaction.id });
+      if (r.person_created && r.person?.id) out.push({ table: "people", id: r.person.id });
+    } else if (r?.action === "saved" && r.memory?.id) out.push({ table: "memories", id: r.memory.id });
   }
   return out;
 }
@@ -75,18 +79,18 @@ export const TASKS: Record<string, Task> = {
   },
 };
 
-const WRITE_TOOLS: ToolName[] = ["create_area", "upsert_item", "log_entry", "record_metric", "create_reminder", "log_expense"];
+const WRITE_TOOLS: ToolName[] = ["create_area", "upsert_item", "log_entry", "record_metric", "create_reminder", "log_expense", "log_interaction", "remember"];
 
 TASKS.capture = {
   instructions: `Task: sort one quick capture into the right place, then call finish_capture.
-- Decide what it is: a task (upsert_item), a reminder (create_reminder; only if it has a time, otherwise make it a task with a due date if one is given), an expense (log_expense with the amount and a category), a number to track (record_metric), or a note (log_entry).
+- Decide what it is: a task (upsert_item), a reminder (create_reminder; only if it has a time, otherwise make it a task with a due date if one is given), an expense (log_expense with the amount and a category), a number to track (record_metric), a hangout or call with a friend (log_interaction), a fact or idea worth remembering (remember), or a note (log_entry).
 - Use an existing area when one fits (check get_dashboard_summary). Only create an area if nothing fits and the capture clearly starts something new.
 - Never invent amounts, dates or times. If it's too unclear to sort, call finish_capture with kind "unsorted".
 - summary: at most 8 words, e.g. "Task in Home: buy milk".`,
   prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "")}`,
   tools: [...READ_ONLY_TOOLS, ...WRITE_TOOLS],
   finish: finishTool("finish_capture", "Report where the capture landed.", z.strictObject({
-    kind: z.enum(["task", "reminder", "expense", "metric", "note", "unsorted"]),
+    kind: z.enum(["task", "reminder", "expense", "metric", "note", "hangout", "memory", "unsorted"]),
     area: z.string().max(60).optional().describe("Area name it went to"),
     item_id: z.uuid().optional(),
     summary: z.string().trim().min(1).max(120),

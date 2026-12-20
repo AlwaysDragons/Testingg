@@ -250,3 +250,17 @@ Deno.test("pickApiKey prefers a valid user key, falls back to the server key", (
   assertEquals(pickApiKey("", undefined), null);
   assertEquals(pickApiKey("sk-ant-has space inside it", undefined), null);
 });
+
+Deno.test("capture undo tracks hangouts, new people and memories", async () => {
+  const { createdRows } = await import("./tasks.ts");
+  const rows = createdRows([
+    { name: "log_interaction", result: { action: "logged", person_created: true, person: { id: "p1" }, interaction: { id: "i1" } } },
+    { name: "log_interaction", result: { action: "logged", person_created: false, person: { id: "p2" }, interaction: { id: "i2" } } },
+    { name: "remember", result: { action: "saved", memory: { id: "m1" } } },
+    { name: "remember", result: { action: "updated", memory: { id: "m2" } } },
+  ]);
+  if (JSON.stringify(rows) !== JSON.stringify([
+    { table: "interactions", id: "i1" }, { table: "people", id: "p1" },
+    { table: "interactions", id: "i2" }, { table: "memories", id: "m1" },
+  ])) throw new Error(JSON.stringify(rows));
+});
