@@ -49,3 +49,5 @@ select set_config('request.jwt.claim.sub', '11111111-1111-1111-1111-111111111111
 select ai_update_area('home', '{"config": {"targets": {"water_ml": 3000, "protein_g": 150}}}');
 select ai_update_area('home', '{"config": {"targets": {"protein_g": 180, "water_ml": null}}}');
 select pg_temp.ok((select config->'targets' = '{"protein_g": 180}'::jsonb from areas where name = 'Home'), 'targets merged one level, null subkey removed');
+select ai_log_interaction('{"person": "Sam", "note": "call"}');
+select pg_temp.fails($$select ai_update_interaction((select id from interactions where note = 'call'), '{"happened_at": "2099-01-01T00:00:00Z"}')$$, 'future hangout date rejected');

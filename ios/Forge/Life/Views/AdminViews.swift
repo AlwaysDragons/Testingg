@@ -130,7 +130,7 @@ struct PersonEditor: View {
                     TextField("Name", text: $name)
                     TextField("Phone", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
                     Toggle("Birthday", isOn: $hasBirthday)
-                    if hasBirthday { DatePicker("Date", selection: $birthday, displayedComponents: .date) }
+                    if hasBirthday { DatePicker("Date", selection: $birthday, in: ...Date(), displayedComponents: .date) }
                 }
                 .listRowBackground(DS.Palette.surface)
                 Section {

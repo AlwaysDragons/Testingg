@@ -60,6 +60,7 @@ as $$
 declare
   v_row interactions;
 begin
+  if (p->>'happened_at')::timestamptz > now() + interval '1 day' then raise exception 'happened_at_in_future'; end if;
   update interactions set
     kind = coalesce(nullif(p->>'kind', ''), kind),
     note = case when p ? 'note' then nullif(btrim(p->>'note'), '') else note end,
