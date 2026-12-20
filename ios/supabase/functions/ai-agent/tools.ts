@@ -418,6 +418,74 @@ export const TOOLS = {
     schema: z.strictObject({ id: uuid }),
     toRpc: (i) => ({ fn: "ai_forget", args: { p_id: i.id } }),
   }),
+
+  // ---- Changing what's already stored (Phase 21) ----
+  update_area: tool({
+    description: "Change an area: rename, icon, color, pin/hide on Home, or settings merged into its config. Config keys the app reads: weekly_target (gym workouts per week), targets ({protein, calories, water} daily goals), hero_metric (metric name shown on the card), monthly_budget, budgets ({category: amount}), currency. A config key set to null is removed.",
+    schema: z.strictObject({
+      area: areaRef,
+      name: z.string().trim().min(1).max(60).optional(),
+      icon: z.string().max(60).optional().describe("SF Symbol name; empty string clears"),
+      color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe("#RRGGBB"),
+      pinned: z.boolean().optional(),
+      hidden: z.boolean().optional(),
+      config: z.record(z.string(), z.unknown()).optional(),
+    }),
+    toRpc: ({ area, ...p }) => ({ fn: "ai_update_area", args: { p_area: area, p } }),
+  }),
+
+  update_interaction: tool({
+    description: "Fix a logged hangout/call/text (wrong day, note or kind). Get its id from person_history. Last contacted updates automatically.",
+    schema: z.strictObject({
+      id: uuid,
+      kind: z.enum(["hangout", "call", "text", "other"]).optional(),
+      note: z.string().max(2000).optional().describe("Empty string clears"),
+      happened_at: dateTime.optional(),
+    }),
+    toRpc: ({ id, ...p }) => ({ fn: "ai_update_interaction", args: { p_id: id, p } }),
+  }),
+
+  delete_interaction: tool({
+    description: "Delete one logged interaction (id from person_history). Only when the user clearly asks.",
+    schema: z.strictObject({ id: uuid }),
+    toRpc: (i) => ({ fn: "ai_delete_interaction", args: { p_id: i.id } }),
+  }),
+
+  delete_person: tool({
+    description: "Delete a person and their whole interaction history. Only when the user clearly asks to remove them.",
+    schema: z.strictObject({ person: z.string().trim().min(1).max(80) }),
+    toRpc: (i) => ({ fn: "ai_delete_person", args: { p_person: i.person } }),
+  }),
+
+  correct_metric: tool({
+    description: "Correct a recorded number (\"my weight yesterday was 80, not 85\"): changes the newest entry with that name, on the given local date if passed. Values from Apple Health or Hevy may be overwritten by the next sync (the result says synced_source).",
+    schema: z.strictObject({
+      name: z.string().trim().min(1).max(60),
+      value: z.number(),
+      unit: z.string().max(20).optional(),
+      area: areaRef.optional(),
+      date: z.iso.date().optional().describe("YYYY-MM-DD in the user's timezone"),
+    }),
+    toRpc: (i) => ({ fn: "ai_correct_metric", args: { p_name: i.name, p_value: i.value, p_unit: i.unit ?? null, p_area: i.area ?? null, p_date: i.date ?? null } }),
+  }),
+
+  delete_metric: tool({
+    description: "Delete a wrongly recorded number: the newest entry with that name (on the given local date if passed). Only when the user clearly asks.",
+    schema: z.strictObject({ name: z.string().trim().min(1).max(60), area: areaRef.optional(), date: z.iso.date().optional() }),
+    toRpc: (i) => ({ fn: "ai_delete_metric", args: { p_name: i.name, p_area: i.area ?? null, p_date: i.date ?? null } }),
+  }),
+
+  update_log: tool({
+    description: "Edit a log entry's note or time (id from query_area).",
+    schema: z.strictObject({ id: uuid, note: z.string().max(2000).optional(), logged_at: dateTime.optional() }),
+    toRpc: ({ id, ...p }) => ({ fn: "ai_update_log", args: { p_id: id, p } }),
+  }),
+
+  delete_log: tool({
+    description: "Delete a log entry (id from query_area). Only when the user clearly asks.",
+    schema: z.strictObject({ id: uuid }),
+    toRpc: (i) => ({ fn: "ai_delete_log", args: { p_id: i.id } }),
+  }),
 } satisfies Record<string, ToolSpec<any>>;
 
 export type ToolName = keyof typeof TOOLS;

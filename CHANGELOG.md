@@ -8,3 +8,4 @@
 - CI: new "iOS IPA" workflow builds an unsigned Forge.ipa (phone-only) as a downloadable artifact for sideloading.
 - People: one-tap "Call back tomorrow" on a person with a phone number creates a 9:00 reminder (DST-safe date).
 - Memory: text typed in Settings is trimmed to 500 chars (the DB limit) instead of failing with "Couldn't save".
+- AI chat can now change stored data, not just add: area settings (gym weekly target, nutrition targets, budgets, pin/hide), wrong hangout dates/notes, people, wrong metrics, logs (migration 20, 8 new tools).

@@ -230,3 +230,15 @@ Deno.test("remember tool validates and maps to ai_remember", async () => {
   const bad = await runTool("remember", { text: "", category: "gym" }, async () => ({ data: null, error: null }));
   assert(!bad.ok);
 });
+
+Deno.test("edit tools validate and map to RPCs", async () => {
+  const calls: { fn: string; args: Record<string, unknown> }[] = [];
+  const rpc = (fn: string, args: Record<string, unknown>) => { calls.push({ fn, args }); return Promise.resolve({ data: { action: "ok" }, error: null }); };
+  const area = await runTool("update_area", { area: "Gym", config: { weekly_target: 5 } }, rpc);
+  assertEquals(area.ok, true);
+  assertEquals(calls[0], { fn: "ai_update_area", args: { p_area: "Gym", p: { config: { weekly_target: 5 } } } });
+  assertEquals((await runTool("update_area", { area: "Gym", color: "red" }, rpc)).ok, false);
+  await runTool("correct_metric", { name: "bodyweight", value: 80, date: "2026-12-19" }, rpc);
+  assertEquals(calls[1], { fn: "ai_correct_metric", args: { p_name: "bodyweight", p_value: 80, p_unit: null, p_area: null, p_date: "2026-12-19" } });
+  assertEquals((await runTool("delete_interaction", { id: "nope" }, rpc)).ok, false);
+});
