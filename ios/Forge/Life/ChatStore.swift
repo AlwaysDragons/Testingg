@@ -73,7 +73,8 @@ final class ChatStore {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isSending else { return }
         guard let client else {
-            messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Sign in to cloud sync first.", createdAt: Date(), isError: true))
+            messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Set up Cloud sync in Settings first, then try again.", createdAt: Date(), isError: true))
+            if draft.isEmpty { draft = message }  // don't lose what you typed
             return
         }
         messages.append(ChatMessage(id: UUID(), role: "user", content: message, createdAt: Date()))
@@ -115,6 +116,8 @@ final class ChatStore {
     static func friendly(_ error: Error) -> String {
         if case APIError.http(let code, let msg) = error {
             if msg.contains("no_api_key") { return "Add your Claude API key in Settings → API keys." }
+            if msg.contains("bad_api_key") { return "Your Claude API key was rejected. Check it in Settings → API keys." }
+            if msg.contains("no_credit") { return "Your Anthropic account is out of credit. Add some at console.anthropic.com." }
             switch code {
             case 401: return "Your session expired. Sign in again in Settings."
             case 404: return "The assistant isn't deployed yet. See Phase 3 in SETUP.md."

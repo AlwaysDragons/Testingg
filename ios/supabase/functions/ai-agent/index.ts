@@ -109,8 +109,7 @@ Deno.serve(async (req) => {
   } catch (err) {
     // Log details server-side only; the app gets a generic error.
     console.error("ai-agent failed", err);
-    const status = err instanceof Anthropic.RateLimitError ? 429 : 502;
-    return json({ error: status === 429 ? "rate_limited" : "agent_failed" }, status);
+    return failure(err);
   }
 });
 
@@ -151,7 +150,16 @@ async function runTask(mode: string, params: Record<string, unknown>, db: Db, ll
       tool_results: result.toolResults ?? [] });
   } catch (err) {
     console.error(`ai-agent task ${mode} failed`, err);
-    const status = err instanceof Anthropic.RateLimitError ? 429 : 502;
-    return json({ error: status === 429 ? "rate_limited" : "agent_failed" }, status);
+    return failure(err);
   }
+}
+
+// Map Anthropic errors to codes the app can explain (a wrong key or no credit is the user's to fix).
+function failure(err: unknown) {
+  if (err instanceof Anthropic.RateLimitError) return json({ error: "rate_limited" }, 429);
+  if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
+    return json({ error: "bad_api_key" }, 400);
+  }
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) return json({ error: "no_credit" }, 400);
+  return json({ error: "agent_failed" }, 502);
 }

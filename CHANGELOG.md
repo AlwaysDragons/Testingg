@@ -10,3 +10,6 @@
 - Memory: text typed in Settings is trimmed to 500 chars (the DB limit) instead of failing with "Couldn't save".
 - AI chat can now change stored data, not just add: area settings (gym weekly target, nutrition targets, budgets, pin/hide), wrong hangout dates/notes, people, wrong metrics, logs (migration 20, 8 new tools).
 - Settings → API keys: paste your Claude and Hevy keys in-app (Keychain); the chat uses your Claude key, so no server secret is required.
+- Chat keeps your typed message when Cloud sync is not set up, and says where to fix it.
+- Chat explains a rejected Claude key or an out-of-credit account instead of a generic error (ai-agent maps Anthropic auth/credit errors).
+- CI: IPA build log now lists compiler warnings in app code.
