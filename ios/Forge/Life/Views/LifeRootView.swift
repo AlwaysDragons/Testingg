@@ -174,7 +174,7 @@ private struct LifeTabs: View {
             // The agent's changes arrive by realtime; also refresh right after a reply and push
             // any new reminders to Apple Reminders (EventKit writes happen on-device only).
             // Chat sees today's calendar too (computed on-device per message, only when Calendar is on).
-            chat.deviceContext = { [store, calendar, model] in Self.deviceContext(store: store, calendar: calendar, model: model) }
+            chat.deviceContext = { [store, calendar, model, admin] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()
                 if !actions.isEmpty { await Self.remindersChanged(store, reminderSync) }
@@ -210,12 +210,15 @@ extension LifeTabs {
     }
 
     /// Calendar summary for the assistant, only when Calendar is on (events otherwise stay on the device).
-    var deviceContext: String? { Self.deviceContext(store: store, calendar: calendar, model: model) }
+    var deviceContext: String? { Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin) }
 
     @MainActor
-    static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel) -> String? {
+    static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel, admin: AdminStore? = nil) -> String? {
         var parts: [String] = []
-        if store.isEnabled(.calendar) && calendar.authorized { parts.append(Timeline.context(events: calendar.today)) }
+        if store.isEnabled(.calendar) && calendar.authorized {
+            parts.append(Timeline.context(events: calendar.today))
+            if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
+        }
         if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
         if let r = ReminderContext.line(store.reminders) { parts.append(r) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")

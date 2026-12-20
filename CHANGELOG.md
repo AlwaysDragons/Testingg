@@ -31,3 +31,4 @@
 - Linked: finishing a to-do completes its reminder (and in Apple Reminders); completing the reminder finishes the to-do; reopening works both ways.
 - Linked: to-dos with a due date get "Remind me at the due time", which creates a reminder tied to that to-do.
 - Linked: a Hevy workout ticks off your gym habit for that day (habits named gym/workout/lift/train, or data.auto_log).
+- Linked: friends named in today's calendar events ("Dinner with Jake") show up for the chat and briefing, which can offer to log the hangout.

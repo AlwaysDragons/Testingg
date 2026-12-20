@@ -86,6 +86,22 @@ enum Timeline {
         return parts.joined(separator: ". ")
     }
 
+    /// Friends named in today's events ("Dinner with Jake" → Jake), so the assistant can offer to log the hangout.
+    /// Whole-word, case-insensitive match on each person's first name or full name (names under 3 letters skipped).
+    static func friendsLine(events: [CalEvent], people: [String], now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let todays = events.filter { calendar.isDate($0.start, inSameDayAs: now) }
+        var hits: [String] = []
+        for name in people {
+            let full = name.trimmingCharacters(in: .whitespaces)
+            let first = full.split(separator: " ").first.map(String.init) ?? full
+            let keys = Set([full, first].filter { $0.count >= 3 })
+            guard let e = todays.first(where: { ev in keys.contains { ev.title.range(of: "\\b\(NSRegularExpression.escapedPattern(for: $0))\\b", options: [.regularExpression, .caseInsensitive]) != nil } }) else { continue }
+            hits.append("\(full) (\(e.title)\(e.end <= now ? ", done" : ""))")
+            if hits.count == 5 { break }
+        }
+        return hits.isEmpty ? nil : "Friends in today's calendar: " + hits.joined(separator: "; ")
+    }
+
     private static func hasTime(_ d: Date, _ calendar: Calendar) -> Bool {
         let c = calendar.dateComponents([.hour, .minute], from: d)
         return (c.hour ?? 0) != 0 || (c.minute ?? 0) != 0
