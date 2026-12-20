@@ -65,8 +65,10 @@ struct AgentClient {
         return k.isEmpty ? [:] : ["x-anthropic-key": k]
     }
 
-    func send(_ message: String) async throws -> Reply {
-        let body = try JSONEncoder().encode(["message": message])
+    func send(_ message: String, deviceContext: String? = nil) async throws -> Reply {
+        var fields = ["message": message]
+        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = String(deviceContext.prefix(2000)) }
+        let body = try JSONEncoder().encode(fields)
         // Edge Functions can run ~150 s; a long multi-tool turn shouldn't time out on the phone first.
         let data = try await supabase.invoke("ai-agent", body: body, timeout: 150, headers: Self.keyHeader)
         return try await supabase.decode(Reply.self, from: data)

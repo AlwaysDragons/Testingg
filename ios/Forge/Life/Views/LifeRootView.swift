@@ -173,6 +173,8 @@ private struct LifeTabs: View {
             reminderSync.store = store
             // The agent's changes arrive by realtime; also refresh right after a reply and push
             // any new reminders to Apple Reminders (EventKit writes happen on-device only).
+            // Chat sees today's calendar too (computed on-device per message, only when Calendar is on).
+            chat.deviceContext = { [store, calendar, model] in Self.deviceContext(store: store, calendar: calendar, model: model) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()
                 if !actions.isEmpty { await Self.remindersChanged(store, reminderSync) }
@@ -208,7 +210,10 @@ extension LifeTabs {
     }
 
     /// Calendar summary for the assistant, only when Calendar is on (events otherwise stay on the device).
-    var deviceContext: String? {
+    var deviceContext: String? { Self.deviceContext(store: store, calendar: calendar, model: model) }
+
+    @MainActor
+    static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel) -> String? {
         var parts: [String] = []
         if store.isEnabled(.calendar) && calendar.authorized { parts.append(Timeline.context(events: calendar.today)) }
         if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }

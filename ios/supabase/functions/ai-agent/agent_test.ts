@@ -282,3 +282,11 @@ Deno.test("large tool results are clipped", async () => {
   const big = clipResult("x".repeat(MAX_TOOL_RESULT_CHARS + 500));
   if (big.length > MAX_TOOL_RESULT_CHARS + 120 || !big.includes("[cut:")) throw new Error(String(big.length));
 });
+
+Deno.test("device context block", async () => {
+  const { deviceBlock } = await import("./agent.ts");
+  if (deviceBlock("") !== "" || deviceBlock(undefined) !== "") throw new Error("empty");
+  const b = deviceBlock(" Calendar today: 09:00-10:00 Standup ");
+  if (!b.includes("From the phone: Calendar today: 09:00-10:00 Standup")) throw new Error(b);
+  if (deviceBlock("x".repeat(5000)).length > 2100) throw new Error("not capped");
+});

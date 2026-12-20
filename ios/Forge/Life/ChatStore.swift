@@ -27,6 +27,8 @@ final class ChatStore {
     /// Overlapping reloads (realtime + after a reply) can finish out of order; only the newest applies.
     @ObservationIgnored private var reloadGeneration = 0
     /// Called with the reply's device actions (EventKit writes happen on-device, Phase 5.5).
+    /// On-device facts for the assistant (today's calendar, gym day). Calendar data never leaves the phone otherwise.
+    @ObservationIgnored var deviceContext: @MainActor () -> String? = { nil }
     var onDeviceActions: [@MainActor ([AgentClient.DeviceAction]) async -> Void] = []
 
     func connect(_ client: SupabaseClient?) async {
@@ -89,7 +91,7 @@ final class ChatStore {
         isSending = true
         defer { isSending = false }
         do {
-            let reply = try await AgentClient(supabase: client).send(message)
+            let reply = try await AgentClient(supabase: client).send(message, deviceContext: deviceContext())
             var line = ChatMessage(id: UUID(), role: "assistant", content: reply.reply, createdAt: Date())
             line.actions = Self.describe(reply.toolCalls)
             messages.append(line)

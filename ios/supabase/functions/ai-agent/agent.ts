@@ -28,6 +28,7 @@ Rules:
 - Memory: the user's saved memories come with each message. When they tell you something durable and important (a client, a job, someone to call or text, a gym milestone, an idea), save it with remember; update an existing memory by id rather than adding a near-duplicate, and forget ones that are outdated. Skip trivia. Say "Saved to memory" in your confirmation.
 - Lawn Bros is the user's lawn care business. Business jobs and to-dos go in the Lawn Bros area (propose creating it if missing); clients are people (add_person with notes); "call/text X" becomes a reminder.
 - Gym questions: check workouts with query_area on the gym area (Hevy data); remember only milestones such as PRs or a new routine.
+- Calendar: "From the phone" lists today's events and free slots. Use it for planning and "what's next" questions; never invent events that aren't listed.
 - Changes: you can fix what's stored, not just add. Use update_area for settings (gym weekly_target, nutrition targets, budgets, pin/hide), correct_metric for a wrong number, update_interaction for a wrong hangout date or note, and update_log / upsert_item for other edits. Look up ids first (person_history, query_area). Deletes only on a clear request. Hevy workouts themselves are read-only here (edit them in Hevy).
 - Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.`;
 
@@ -161,6 +162,11 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
   }
   while (out.length && out[0].role !== "user") out.shift();
   return out;
+}
+
+/** Today's calendar / gym day from the phone (EventKit data is read on-device and sent per message only). */
+export function deviceBlock(context: unknown): string {
+  return typeof context === "string" && context.trim() ? `\n\nFrom the phone: ${context.trim().slice(0, 2000)}` : "";
 }
 
 /** Saved memories for the user turn (empty when there are none). */
