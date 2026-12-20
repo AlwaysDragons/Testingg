@@ -21,6 +21,21 @@ struct ItemDetailView: View {
     @State private var deleted = false
 
     private var current: Item { store.items.first { $0.id == item.id } ?? item }
+    /// The open reminder tied to this to-do (finishing either one finishes both).
+    private var linkedReminder: Reminder? { store.reminders.first { $0.itemId == item.id && !$0.isDone && $0.syncStatus != "pending_delete" } }
+
+    @ViewBuilder private var reminderRow: some View {
+        if let r = linkedReminder, let at = r.remindAt {
+            Label("Reminder \(at.formatted(date: .abbreviated, time: .shortened))", systemImage: "bell")
+                .foregroundStyle(DS.Palette.secondary)
+        } else {
+            Button("Remind me at the due time", systemImage: "bell") {
+                let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+                let at = max(due, Date().addingTimeInterval(60))
+                Task { if await store.createReminder(title: t.isEmpty ? current.title : t, at: at, area: area, item: current) { DS.Haptics.success() } }
+            }
+        }
+    }
     private var area: Area? { store.area(item.areaId) }
 
     var body: some View {
@@ -47,6 +62,7 @@ struct ItemDetailView: View {
             Section {
                 Toggle("Due date", isOn: $hasDue)
                 if hasDue { DatePicker("Due", selection: $due) }
+                if hasDue, !repeats { reminderRow }
                 Toggle("Repeats daily (habit)", isOn: $repeats)
                 if repeats {
                     Stepper("Grace: \(grace) missed day\(grace == 1 ? "" : "s")", value: $grace, in: 0...3)

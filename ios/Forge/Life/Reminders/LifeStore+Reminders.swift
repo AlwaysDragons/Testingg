@@ -4,13 +4,13 @@ import Foundation
 /// so the on-device sync writes it to Apple Reminders and "most recent edit wins" holds.
 extension LifeStore {
     @discardableResult
-    func createReminder(title: String, at: Date, notifyMode: String? = nil, area: Area? = nil, repeatRule: String? = nil, notes: String? = nil) async -> Bool {
+    func createReminder(title: String, at: Date, notifyMode: String? = nil, area: Area? = nil, repeatRule: String? = nil, notes: String? = nil, item: Item? = nil) async -> Bool {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return true }
         let mode = notifyMode ?? settings?.defaultNotifyMode ?? "app"
         let ok = await perform { repo in
             let _: Reminder = try await repo.insert("reminders", [
-                "title": .string(t), "remind_at": .of(at), "notify_mode": .string(mode), "area_id": .of(area?.id),
+                "title": .string(t), "remind_at": .of(at), "notify_mode": .string(mode), "area_id": .of(area?.id ?? item?.areaId), "item_id": .of(item?.id),
                 "repeat_rule": .of(repeatRule), "notes": .of(notes), "sync_status": .string("pending_push"), "source_modified_at": .of(Date()),
             ])
         }

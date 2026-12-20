@@ -28,3 +28,6 @@
 - Chat: a slow reply no longer looks like a failure (150 s timeout; on timeout it says it's still working and refreshes, instead of handing the text back for a resend that would repeat changes).
 - Chat now sees today's calendar (events + free slots) and gym day from the phone, like the briefing does — only when Calendar is on, computed per message on-device.
 - Chat and briefing also get overdue + today's reminders (incl. synced Apple Reminders) in the phone context.
+- Linked: finishing a to-do completes its reminder (and in Apple Reminders); completing the reminder finishes the to-do; reopening works both ways.
+- Linked: to-dos with a due date get "Remind me at the due time", which creates a reminder tied to that to-do.
+- Linked: a Hevy workout ticks off your gym habit for that day (habits named gym/workout/lift/train, or data.auto_log).
