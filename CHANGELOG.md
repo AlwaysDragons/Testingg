@@ -22,3 +22,4 @@
 - Savings deposit, goal target, protein and calories inputs reject "nan"/"inf" (deposit NaN could break saving the goal).
 - AI area settings are type-checked (weekly target 1–14, positive nutrition/budget targets, 3-letter currency) so chat can't save values the app ignores.
 - Chat warns when a message is over 4,000 characters instead of a generic error; long captures are trimmed so they still get sorted.
+- A focus session left running for a long time now ends at its planned time instead of logging double minutes.

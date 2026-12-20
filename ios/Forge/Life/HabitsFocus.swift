@@ -103,7 +103,7 @@ final class FocusStore {
         if let log = open.first, let started = log.data["started_at"]?.string.flatMap(LifeCoding.parse) {
             let minutes = log.data["planned_minutes"]?.int ?? 25
             active = Session(logId: log.id, areaId: log.areaId, areaName: store.area(log.areaId)?.name ?? "Focus", started: started, minutes: minutes)
-            if let a = active, a.endsAt < Date().addingTimeInterval(-Double(minutes) * 60) { await end() }   // long abandoned
+            if let a = active, a.endsAt < Date().addingTimeInterval(-Double(minutes) * 60) { await end(at: a.endsAt) }   // long abandoned: count the planned time, not the time away
         } else {
             active = nil
         }
@@ -134,11 +134,11 @@ final class FocusStore {
         }
     }
 
-    func end(store: LifeStore? = nil) async {
+    func end(at date: Date = Date(), store: LifeStore? = nil) async {
         guard let client else { return }
-        if !(await Self.endOnServer(client, at: Date())) {
+        if !(await Self.endOnServer(client, at: date)) {
             // Offline: remember when it ended; `restore` finishes it so the session doesn't come back.
-            UserDefaults.standard.set(Date(), forKey: Self.pendingEndKey)
+            UserDefaults.standard.set(date, forKey: Self.pendingEndKey)
         }
         active = nil
         NotificationScheduler.shared.cancel(ids: [Self.notificationId])
