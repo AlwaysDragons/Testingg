@@ -264,3 +264,14 @@ Deno.test("capture undo tracks hangouts, new people and memories", async () => {
     { table: "interactions", id: "i2" }, { table: "memories", id: "m1" },
   ])) throw new Error(JSON.stringify(rows));
 });
+
+Deno.test("update_area type-checks known config keys", async () => {
+  const { runTool } = await import("./tools.ts");
+  const db = () => Promise.resolve({ data: { action: "updated" }, error: null });
+  const bad = await runTool("update_area", { area: "Gym", config: { weekly_target: "4" } }, db);
+  if (!String(JSON.stringify(bad)).includes("invalid_arguments")) throw new Error(JSON.stringify(bad));
+  const bad2 = await runTool("update_area", { area: "Health", config: { targets: { protein_g: -5 } } }, db);
+  if (!String(JSON.stringify(bad2)).includes("invalid_arguments")) throw new Error(JSON.stringify(bad2));
+  const ok = await runTool("update_area", { area: "Gym", config: { weekly_target: 4, targets: { water_ml: null }, custom: { a: 1 } } }, db);
+  if (JSON.stringify(ok).includes("invalid_arguments")) throw new Error(JSON.stringify(ok));
+});

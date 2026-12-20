@@ -20,3 +20,4 @@
 - AI edit tool rejects moving a hangout into the future (same rule as logging one); birthday picker no longer allows future dates (negative ages).
 - Quick Capture can log hangouts and save memories; undo removes them (and a friend it created, if they have no other hangouts).
 - Savings deposit, goal target, protein and calories inputs reject "nan"/"inf" (deposit NaN could break saving the goal).
+- AI area settings are type-checked (weekly target 1–14, positive nutrition/budget targets, 3-letter currency) so chat can't save values the app ignores.

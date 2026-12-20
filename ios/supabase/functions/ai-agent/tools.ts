@@ -8,6 +8,17 @@ const areaRef = z.string().min(1).describe("Area name (case-insensitive) or id")
 const uuid = z.uuid();
 const priorities = { none: 0, low: 1, medium: 2, high: 3 } as const;
 const notifyMode = z.enum(["app", "reminders_app", "none"]);
+// Area config keys the app reads are type-checked (null removes a key); other keys pass through.
+const posNum = z.number().positive().max(1e9).nullable();
+const areaConfig = z.object({
+  weekly_target: z.int().min(1).max(14).nullable().optional(),
+  targets: z.strictObject({ protein_g: posNum.optional(), calories: posNum.optional(), water_ml: posNum.optional() }).nullable().optional(),
+  supplements: z.array(z.string().trim().min(1).max(60)).max(30).nullable().optional(),
+  hero_metric: z.string().trim().min(1).max(60).nullable().optional(),
+  monthly_budget: posNum.optional(),
+  budgets: z.record(z.string().min(1).max(60), posNum).nullable().optional(),
+  currency: z.string().regex(/^[A-Z]{3}$/).nullable().optional(),
+}).catchall(z.unknown());
 
 // A database call: the Postgres function name and its named arguments.
 export type Rpc = { fn: string; args: Record<string, unknown> };
@@ -429,7 +440,7 @@ export const TOOLS = {
       color: z.string().regex(/^#[0-9A-Fa-f]{6}$/).optional().describe("#RRGGBB"),
       pinned: z.boolean().optional(),
       hidden: z.boolean().optional(),
-      config: z.record(z.string(), z.unknown()).optional(),
+      config: areaConfig.optional(),
     }),
     toRpc: ({ area, ...p }) => ({ fn: "ai_update_area", args: { p_area: area, p } }),
   }),
