@@ -119,15 +119,19 @@ enum QuietHours {
     }
 }
 
-/// The subset of RFC 5545 RRULE the app uses: FREQ + INTERVAL (+ BYDAY kept as text).
+/// The subset of RFC 5545 RRULE the app uses: FREQ + INTERVAL, and BYDAY for weekly rules ("every Mon, Wed, Fri").
 struct SimpleRRule: Equatable, Sendable {
     enum Freq: String, Sendable { case daily = "DAILY", weekly = "WEEKLY", monthly = "MONTHLY", yearly = "YEARLY" }
+    static let dayCodes = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"]   // index + 1 = Calendar weekday
     var freq: Freq
     var interval: Int = 1
+    /// Calendar weekdays (1 = Sunday … 7 = Saturday), sorted. Only used with weekly rules.
+    var byDay: [Int] = []
 
-    init(freq: Freq, interval: Int = 1) {
+    init(freq: Freq, interval: Int = 1, byDay: [Int] = []) {
         self.freq = freq
         self.interval = interval
+        self.byDay = byDay
     }
 
     init?(_ rule: String?) {
@@ -140,10 +144,14 @@ struct SimpleRRule: Equatable, Sendable {
         guard let f = parts["FREQ"].flatMap(Freq.init(rawValue:)) else { return nil }
         freq = f
         interval = max(1, Int(parts["INTERVAL"] ?? "1") ?? 1)
+        if f == .weekly, let days = parts["BYDAY"] {
+            byDay = Set(days.split(separator: ",").compactMap { Self.dayCodes.firstIndex(of: String($0)).map { $0 + 1 } }).sorted()
+        }
     }
 
     /// The first occurrence after `now`, stepping from `date` (a repeating reminder marked done moves here).
     func next(after date: Date, now: Date = Date(), calendar: Calendar = .current) -> Date {
+        if freq == .weekly, !byDay.isEmpty { return nextListedDay(after: date, now: now, calendar: calendar) }
         let unit: Calendar.Component
         switch freq { case .daily: unit = .day; case .weekly: unit = .weekOfYear; case .monthly: unit = .month; case .yearly: unit = .year }
         var steps = 1
@@ -156,11 +164,40 @@ struct SimpleRRule: Equatable, Sendable {
         return next
     }
 
-    var string: String { interval == 1 ? "FREQ=\(freq.rawValue)" : "FREQ=\(freq.rawValue);INTERVAL=\(interval)" }
+    /// Weekly with BYDAY: the next listed weekday after `date` (same wall-clock time) that is after `now`.
+    /// For INTERVAL > 1 only every Nth Monday-based week counts, matching the server's rrule_next.
+    private func nextListedDay(after date: Date, now: Date, calendar: Calendar) -> Date {
+        var iso = calendar
+        iso.firstWeekday = 2
+        let time = calendar.dateComponents([.hour, .minute, .second], from: date)
+        let startWeek = iso.dateInterval(of: .weekOfYear, for: date)?.start ?? date
+        var day = calendar.startOfDay(for: date)
+        for _ in 0..<5000 {
+            guard let d = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            day = d
+            guard byDay.contains(calendar.component(.weekday, from: day)) else { continue }
+            let week = iso.dateInterval(of: .weekOfYear, for: day)?.start ?? day
+            let weeks = Int((Double(calendar.dateComponents([.day], from: startWeek, to: week).day ?? 0) / 7).rounded())
+            guard weeks % interval == 0,
+                  let candidate = calendar.date(bySettingHour: time.hour ?? 0, minute: time.minute ?? 0, second: time.second ?? 0, of: day),
+                  candidate > now else { continue }
+            return candidate
+        }
+        return calendar.date(byAdding: .weekOfYear, value: interval, to: date) ?? date
+    }
+
+    var string: String {
+        var s = interval == 1 ? "FREQ=\(freq.rawValue)" : "FREQ=\(freq.rawValue);INTERVAL=\(interval)"
+        if freq == .weekly, !byDay.isEmpty { s += ";BYDAY=" + byDay.map { Self.dayCodes[$0 - 1] }.joined(separator: ",") }
+        return s
+    }
 
     var label: String {
         let unit: String
         switch freq { case .daily: unit = "day"; case .weekly: unit = "week"; case .monthly: unit = "month"; case .yearly: unit = "year" }
-        return interval == 1 ? "Every \(unit)" : "Every \(interval) \(unit)s"
+        let base = interval == 1 ? "Every \(unit)" : "Every \(interval) \(unit)s"
+        guard freq == .weekly, !byDay.isEmpty else { return base }
+        let names = Calendar.current.shortWeekdaySymbols
+        return base + " on " + byDay.map { names[$0 - 1] }.joined(separator: ", ")
     }
 }

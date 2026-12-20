@@ -178,7 +178,11 @@ final class ReminderSync {
         if let rule = SimpleRRule(row.repeatRule) {
             let freq: EKRecurrenceFrequency
             switch rule.freq { case .daily: freq = .daily; case .weekly: freq = .weekly; case .monthly: freq = .monthly; case .yearly: freq = .yearly }
-            r.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: freq, interval: rule.interval, end: nil))
+            // Weekly on listed days → Apple Reminders gets the same days (EKWeekday raw values are 1 = Sunday).
+            let days = rule.byDay.compactMap { EKWeekday(rawValue: $0).map { EKRecurrenceDayOfWeek($0) } }
+            r.addRecurrenceRule(EKRecurrenceRule(recurrenceWith: freq, interval: rule.interval, daysOfTheWeek: days.isEmpty ? nil : days,
+                                                 daysOfTheMonth: nil, monthsOfTheYear: nil, weeksOfTheYear: nil, daysOfTheYear: nil,
+                                                 setPositions: nil, end: nil))
         }
     }
 

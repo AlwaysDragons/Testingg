@@ -16,3 +16,4 @@
 - People list no longer shows empty if the phone migration has not been pushed yet (falls back to loading without phones).
 - AI update_area: nutrition target keys now match the app (protein_g, water_ml, calories), and changing one target keeps the others (one-level config merge).
 - Claude connector: tools carry read-only / destructive hints, so Claude asks before delete tools run.
+- Reminders repeating on specific weekdays (e.g. Mon/Wed/Fri) now move to the next listed day when completed, in the app and on the server (migration 21), and sync those days to Apple Reminders; the repeat label shows the days.
