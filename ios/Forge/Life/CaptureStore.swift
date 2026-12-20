@@ -59,7 +59,8 @@ final class CaptureStore {
 
     /// Also used by Siri / Action Button intents without the UI.
     nonisolated static func capture(_ text: String, source: String, client: SupabaseClient, after: @escaping @Sendable () async -> Void = {}) async -> (UUID, Outcome?)? {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // Capped so routing fits the agent's request limit (a long paste would otherwise never sort).
+        let t = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(ChatStore.maxChars))
         guard !t.isEmpty else { return nil }
         let repo = LifeRepository(client: client)
         guard let saved: Capture = try? await repo.insert("captures", ["raw_text": .string(t), "source": .string(source)]) else { return nil }

@@ -69,12 +69,20 @@ final class ChatStore {
         isPresented = true
     }
 
+    /// Same limit as the ai-agent function (MAX_MESSAGE_CHARS).
+    nonisolated static let maxChars = 4000
+
     func send(_ text: String) async {
         let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !message.isEmpty, !isSending else { return }
         guard let client else {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Set up Cloud sync in Settings first, then try again.", createdAt: Date(), isError: true))
             if draft.isEmpty { draft = message }  // don't lose what you typed
+            return
+        }
+        guard message.count <= Self.maxChars else {   // the server rejects longer messages
+            messages.append(ChatMessage(id: UUID(), role: "assistant", content: "That message is too long. Keep it under 4,000 characters.", createdAt: Date(), isError: true))
+            if draft.isEmpty { draft = message }
             return
         }
         messages.append(ChatMessage(id: UUID(), role: "user", content: message, createdAt: Date()))
@@ -117,6 +125,7 @@ final class ChatStore {
         if case APIError.http(let code, let msg) = error {
             if msg.contains("no_api_key") { return "Add your Claude API key in Settings → API keys." }
             if msg.contains("bad_api_key") { return "Your Claude API key was rejected. Check it in Settings → API keys." }
+            if msg.contains("message_too_long") || msg.contains("params_too_long") { return "That message is too long. Keep it under 4,000 characters." }
             if msg.contains("no_credit") { return "Your Anthropic account is out of credit. Add some at console.anthropic.com." }
             switch code {
             case 401: return "Your session expired. Sign in again in Settings."
