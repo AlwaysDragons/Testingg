@@ -75,3 +75,23 @@ enum ReminderDefaults {
         return hour < base ? hour.addingTimeInterval(3600) : hour
     }
 }
+
+/// A short line for the assistant: overdue and today's open reminders (includes ones synced from Apple Reminders).
+enum ReminderContext {
+    static func line(_ reminders: [Reminder], now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let open = reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" }
+        let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        let overdue = open.filter { ($0.remindAt ?? .distantFuture) < now }.sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+        let today = open.filter { guard let at = $0.remindAt else { return false }; return at >= now && at < endOfToday }
+            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+        guard !overdue.isEmpty || !today.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "HH:mm"
+        var parts: [String] = []
+        if !overdue.isEmpty { parts.append("overdue \(overdue.count): " + overdue.prefix(5).map(\.title).joined(separator: "; ")) }
+        if !today.isEmpty { parts.append("today: " + today.prefix(8).map { "\(f.string(from: $0.remindAt ?? now)) \($0.title)" }.joined(separator: "; ")) }
+        return "Reminders " + parts.joined(separator: ". ")
+    }
+}

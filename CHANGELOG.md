@@ -27,3 +27,4 @@
 - Chat: oversized tool results (e.g. a year of workouts with every set) are clipped at 60k chars so a turn can't blow up context or cost.
 - Chat: a slow reply no longer looks like a failure (150 s timeout; on timeout it says it's still working and refreshes, instead of handing the text back for a resend that would repeat changes).
 - Chat now sees today's calendar (events + free slots) and gym day from the phone, like the briefing does — only when Calendar is on, computed per message on-device.
+- Chat and briefing also get overdue + today's reminders (incl. synced Apple Reminders) in the phone context.

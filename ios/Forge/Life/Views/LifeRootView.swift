@@ -217,6 +217,7 @@ extension LifeTabs {
         var parts: [String] = []
         if store.isEnabled(.calendar) && calendar.authorized { parts.append(Timeline.context(events: calendar.today)) }
         if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
+        if let r = ReminderContext.line(store.reminders) { parts.append(r) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
 
