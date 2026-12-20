@@ -129,8 +129,8 @@ struct NutritionLogSheet: View {
                     TextField("Protein (g)", text: $protein).keyboardType(.decimalPad)
                     TextField("Calories", text: $calories).keyboardType(.numberPad)
                     Button("Log meal") {
-                        if let p = Double(protein.replacingOccurrences(of: ",", with: ".")) { log("protein_g", p, "g") }
-                        if let c = Double(calories) { log("calories", c, "kcal") }
+                        if let p = protein.positiveNumber { log("protein_g", p, "g") }
+                        if let c = calories.positiveNumber { log("calories", c, "kcal") }
                         if !meal.trimmingCharacters(in: .whitespaces).isEmpty {
                             Task { await store.addLog(to: area, note: meal, data: .object(["meal": .bool(true)])) }
                         }

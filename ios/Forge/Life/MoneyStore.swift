@@ -124,6 +124,11 @@ extension String {
         guard let v = Double(trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), v.isFinite, v > 0 else { return nil }
         return v
     }
+    /// A typed non-zero real number, negatives allowed (savings withdrawals). No "nan" or "inf".
+    var nonZeroNumber: Double? {
+        guard let v = Double(trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), v.isFinite, v != 0 else { return nil }
+        return v
+    }
 }
 
 extension LifeStore {

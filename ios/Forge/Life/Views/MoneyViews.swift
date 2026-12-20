@@ -247,7 +247,7 @@ private struct SavingsGoalSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let t = Double(target.replacingOccurrences(of: ",", with: ".")), t > 0 else { return }
+                        guard let t = target.positiveNumber else { return }
                         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
                         saving = true   // one tap, one goal
                         Task {
@@ -261,7 +261,7 @@ private struct SavingsGoalSheet: View {
                             if ok { dismiss() }   // stays open on failure, so nothing typed is lost
                         }
                     }
-                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || Double(target.replacingOccurrences(of: ",", with: ".")) == nil || saving)
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || target.positiveNumber == nil || saving)
                 }
             }
         }
@@ -299,7 +299,7 @@ private struct AddSavingsSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let v = Double(amount.replacingOccurrences(of: ",", with: ".")) else { return }
+                        guard let v = amount.nonZeroNumber else { return }
                         let fields = Savings.adding(v, to: goal)
                         saving = true   // one tap, one deposit
                         Task {
@@ -313,7 +313,7 @@ private struct AddSavingsSheet: View {
                             dismiss()
                         }
                     }
-                    .disabled(Double(amount.replacingOccurrences(of: ",", with: ".")) == nil || saving)
+                    .disabled(amount.nonZeroNumber == nil || saving)
                 }
             }
         }
