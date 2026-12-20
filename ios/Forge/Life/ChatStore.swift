@@ -94,6 +94,16 @@ final class ChatStore {
             line.actions = Self.describe(reply.toolCalls)
             messages.append(line)
             for handler in onDeviceActions { await handler(reply.deviceActions) }
+        } catch where Self.mayStillBeRunning(error) {
+            // The server may still finish (and save) this turn: don't hand the text back for a resend
+            // that would repeat its changes. The saved reply shows up on the next reloads.
+            messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Still working on that. The reply will show up here when it's done.", createdAt: Date(), isError: true))
+            Task { [weak self] in
+                for delay in [20, 60] {
+                    try? await Task.sleep(for: .seconds(delay))
+                    await self?.reload()
+                }
+            }
         } catch {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true))
             if draft.isEmpty { draft = message }  // keep what you typed so you can resend it
@@ -119,6 +129,13 @@ final class ChatStore {
             if let i = counts.firstIndex(where: { $0.0 == label }) { counts[i].1 += 1 } else { counts.append((label, 1)) }
         }
         return counts.map { $0.1 > 1 ? "\($0.0) ×\($0.1)" : $0.0 }
+    }
+
+    /// A timeout (on the phone or at the gateway) doesn't mean the agent stopped.
+    nonisolated static func mayStillBeRunning(_ error: Error) -> Bool {
+        if (error as? URLError)?.code == .timedOut { return true }
+        if case APIError.http(let code, _) = error { return code == 504 || code == 546 }
+        return false
     }
 
     static func friendly(_ error: Error) -> String {

@@ -25,3 +25,4 @@
 - A focus session left running for a long time now ends at its planned time instead of logging double minutes.
 - Starting a focus session while an old one was left running credits the old one its planned minutes, not up to double.
 - Chat: oversized tool results (e.g. a year of workouts with every set) are clipped at 60k chars so a turn can't blow up context or cost.
+- Chat: a slow reply no longer looks like a failure (150 s timeout; on timeout it says it's still working and refreshes, instead of handing the text back for a resend that would repeat changes).
