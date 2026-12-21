@@ -110,10 +110,16 @@ struct NutritionLogSheet: View {
     @State private var protein = ""
     @State private var calories = ""
     @State private var meal = ""
+    @State private var saving = false
+    @State private var failed = false
+    @State private var pendingSupplements: Set<String> = []
 
     var body: some View {
         NavigationStack {
             Form {
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
                 Section("Water") {
                     HStack {
                         ForEach([250, 500, 750], id: \.self) { ml in
@@ -128,15 +134,8 @@ struct NutritionLogSheet: View {
                     TextField("What did you eat?", text: $meal)
                     TextField("Protein (g)", text: $protein).keyboardType(.decimalPad)
                     TextField("Calories", text: $calories).keyboardType(.numberPad)
-                    Button("Log meal") {
-                        if let p = protein.positiveNumber { log("protein_g", p, "g") }
-                        if let c = calories.positiveNumber { log("calories", c, "kcal") }
-                        if !meal.trimmingCharacters(in: .whitespaces).isEmpty {
-                            Task { await store.addLog(to: area, note: meal, data: .object(["meal": .bool(true)])) }
-                        }
-                        dismiss()
-                    }
-                    .disabled(meal.isEmpty && protein.isEmpty && calories.isEmpty)
+                    Button("Log meal") { logMeal() }
+                        .disabled(saving || (mealNote.isEmpty && protein.positiveNumber == nil && calories.positiveNumber == nil))
                 }
                 .listRowBackground(DS.Palette.surface)
                 let supplements = Nutrition.supplements(config: area.config)
@@ -145,9 +144,14 @@ struct NutritionLogSheet: View {
                     Section("Supplements") {
                         ForEach(supplements, id: \.self) { s in
                             Button {
-                                guard !taken.contains(s) else { return }
+                                // pendingSupplements blocks a second tap before the log reloads.
+                                guard !taken.contains(s), !pendingSupplements.contains(s) else { return }
                                 DS.Haptics.success()
-                                Task { await store.addLog(to: area, note: s, data: .object(["supplement": .string(s)])) }
+                                pendingSupplements.insert(s)
+                                Task {
+                                    await store.addLog(to: area, note: s, data: .object(["supplement": .string(s)]))
+                                    pendingSupplements.remove(s)
+                                }
                             } label: {
                                 ListRow(title: s, symbol: taken.contains(s) ? "checkmark.circle.fill" : "circle",
                                         accent: taken.contains(s) ? DS.Palette.positive : DS.Palette.secondary)
@@ -165,6 +169,31 @@ struct NutritionLogSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var mealNote: String { String(meal.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)) }
+
+    /// Logs everything typed, then closes; stays open with the error on failure so the input isn't lost.
+    private func logMeal() {
+        guard !saving else { return }
+        let p = protein.positiveNumber, c = calories.positiveNumber, note = mealNote
+        saving = true
+        Task {
+            var ok = true
+            if let p {
+                await store.addMetric(to: area, name: "protein_g", value: p, unit: "g")
+                if store.lastError == nil { protein = "" } else { ok = false }   // cleared so a retry doesn't log it twice
+            }
+            if let c {
+                await store.addMetric(to: area, name: "calories", value: c, unit: "kcal")
+                if store.lastError == nil { calories = "" } else { ok = false }
+            }
+            if !note.isEmpty {
+                if await store.addLog(to: area, note: note, data: .object(["meal": .bool(true)])) { meal = "" } else { ok = false }
+            }
+            saving = false
+            if ok { DS.Haptics.success(); dismiss() } else { failed = true }
+        }
     }
 
     private func log(_ name: String, _ value: Double, _ unit: String) {
