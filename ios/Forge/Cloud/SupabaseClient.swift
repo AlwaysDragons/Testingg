@@ -88,6 +88,8 @@ actor SupabaseClient {
         let body = try JSONEncoder().encode(["refresh_token": token])
         do {
             let data = try await send("POST", "auth/v1/token", query: [URLQueryItem(name: "grant_type", value: "refresh_token")], body: body, auth: false)
+            // Signed out while the refresh was in flight: don't bring the session back (and save it to the Keychain).
+            guard session != nil else { throw APIError.missingKey("Supabase sign-in") }
             try setSession(from: data)
         } catch APIError.http(let code, let msg) where code == 400 || code == 401 {
             if adoptNewerStoredSession() { return }   // another client already refreshed it

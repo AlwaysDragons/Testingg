@@ -29,7 +29,7 @@ final class HabitsStore {
     func reload() async {
         guard let client else { streaks = [:]; return }
         // Offline: keep the streaks you had rather than showing every habit at zero.
-        guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks") else { return }
+        guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks"), self.client === client else { return }   // offline, or signed out meanwhile
         streaks = Dictionary(list.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
@@ -91,7 +91,16 @@ final class FocusStore {
     }
 
     func restore(store: LifeStore) async {
-        guard let client else { active = nil; return }
+        guard let client else {
+            // Signed out: the running session belonged to that account. Drop its Live Activity, its
+            // "Focus done" alert and any offline end time (it would otherwise end the next account's session).
+            active = nil
+            NotificationScheduler.shared.cancel(ids: [Self.notificationId])
+            UserDefaults.standard.removeObject(forKey: Self.pendingEndKey)
+            for a in Activity<FocusActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+            activity = nil
+            return
+        }
         if let ended = UserDefaults.standard.object(forKey: Self.pendingEndKey) as? Date {
             guard await Self.endOnServer(client, at: ended) else { return }   // still offline: keep it ended locally
             UserDefaults.standard.removeObject(forKey: Self.pendingEndKey)

@@ -54,6 +54,9 @@ final class LifeStore {
         pendingReload = []
         areas = []; items = []; logs = []; metrics = []; reminders = []; settings = nil
         hasLoaded = false
+        // Signed out: the previous account's reminder notifications must not keep firing
+        // (remindersChanged skips a disconnected store, so nothing else clears them).
+        Task { await NotificationScheduler.shared.reschedule([], settings: nil) }
     }
 
     var isConnected: Bool { repo != nil }
@@ -64,6 +67,7 @@ final class LifeStore {
         guard let repo else { return }
         isLoading = true
         defer { isLoading = false }
+        let generation = nextGeneration()
         do {
             async let a = repo.areas()
             async let i = repo.items()
@@ -73,7 +77,13 @@ final class LifeStore {
             async let s = repo.settings()
             let loaded = try await (a, i, l, m, r, s)
             guard isCurrent(repo) else { return }   // signed out / switched account while loading
-            (areas, items, logs, metrics, reminders, settings) = loaded
+            // A table reload that started later (e.g. right after a write) may already have landed.
+            if isFresher("areas", generation) { areas = loaded.0 }
+            if isFresher("items", generation) { items = loaded.1 }
+            if isFresher("logs", generation) { logs = loaded.2 }
+            if isFresher("metrics", generation) { metrics = loaded.3 }
+            if isFresher("reminders", generation) { reminders = loaded.4 }
+            if isFresher("user_settings", generation) { settings = loaded.5 }
             hasLoaded = true
             lastError = nil
             onReloaded.forEach { $0() }
@@ -103,12 +113,14 @@ final class LifeStore {
         guard let repo else { return }
         do {
             // Results that arrive after a sign-out / account switch are dropped.
-            if tables.contains("areas") { let v = try await repo.areas(); if isCurrent(repo) { areas = v } }
-            if tables.contains("items") { let v = try await repo.items(); if isCurrent(repo) { items = v } }
-            if tables.contains("logs") { let v = try await repo.logs(); if isCurrent(repo) { logs = v } }
-            if tables.contains("metrics") { let v = try await repo.metrics(); if isCurrent(repo) { metrics = v } }
-            if tables.contains("reminders") { let v = try await repo.reminders(); if isCurrent(repo) { reminders = v } }
-            if tables.contains("user_settings") { let v = try await repo.settings(); if isCurrent(repo) { settings = v } }
+            // Overlapping reloads (realtime + after a write) can finish out of order: an older fetch
+            // never overwrites a newer one (it would briefly undo a change you just made).
+            if tables.contains("areas") { let g = nextGeneration(); let v = try await repo.areas(); if isCurrent(repo), isFresher("areas", g) { areas = v } }
+            if tables.contains("items") { let g = nextGeneration(); let v = try await repo.items(); if isCurrent(repo), isFresher("items", g) { items = v } }
+            if tables.contains("logs") { let g = nextGeneration(); let v = try await repo.logs(); if isCurrent(repo), isFresher("logs", g) { logs = v } }
+            if tables.contains("metrics") { let g = nextGeneration(); let v = try await repo.metrics(); if isCurrent(repo), isFresher("metrics", g) { metrics = v } }
+            if tables.contains("reminders") { let g = nextGeneration(); let v = try await repo.reminders(); if isCurrent(repo), isFresher("reminders", g) { reminders = v } }
+            if tables.contains("user_settings") { let g = nextGeneration(); let v = try await repo.settings(); if isCurrent(repo), isFresher("user_settings", g) { settings = v } }
             guard isCurrent(repo) else { return }
             onTableChange.forEach { $0(tables) }
         } catch {
@@ -117,6 +129,22 @@ final class LifeStore {
     }
 
     private func isCurrent(_ r: LifeRepository) -> Bool { repo?.client === r.client }
+
+    /// Fetch generations: each fetch takes a number when it starts; a table only takes results
+    /// from a fetch newer than the one it last applied.
+    private var fetchCounter = 0
+    private var appliedGeneration: [String: Int] = [:]
+
+    private func nextGeneration() -> Int {
+        fetchCounter += 1
+        return fetchCounter
+    }
+
+    private func isFresher(_ table: String, _ generation: Int) -> Bool {
+        guard generation > appliedGeneration[table, default: 0] else { return false }
+        appliedGeneration[table] = generation
+        return true
+    }
 
     /// Other features (check-ins, captures, ...) reload their own tables on realtime events.
     var onTableChange: [@MainActor (Set<String>) -> Void] = []

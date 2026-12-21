@@ -46,3 +46,12 @@
 - Weekly review: a suggestion that fails to add is un-ticked so it can be retried, and items land at 9:00 next Monday even across a DST change; check-in ignores a whitespace-only line.
 - Plan my day: stays open with a reason when no blocks could be written to the calendar (it closed with a success tap before), and an empty draft shows "Nothing to plan" instead of a blank list.
 - Shopping list: empty lists show a short hint, a failed add puts the text back, and the options menu has a VoiceOver label.
+- Fixed: weekly habits logged earlier in the week no longer show as not done again on Sunday in Sunday-first locales (weeks now start Monday, like the server's streaks).
+- Fixed: after signing out, the previous account's reminder notifications no longer keep firing.
+- Fixed: signing out during a focus session now ends its Live Activity and "Focus done" alert, and an offline end time no longer carries over to the next account.
+- Fixed: the weekly review cached on the phone is cleared on sign-out, so another account no longer sees it.
+- Fixed: a token refresh that finished just after signing out could silently sign you back in on the next launch.
+- Fixed: data still loading when you sign out (habits, captures, check-ins, journal, measurements, money, insights, friends) no longer reappears afterwards.
+- Fixed: logging a habit that was already done today (second widget tap, Watch or Siri) no longer lowers the widget's "habits left" count again.
+- Fixed: when two dashboard reloads overlap (live update + right after a change), an older one finishing last no longer briefly undoes the change you just made.
+- Fixed: a snoozed reminder could silently never notify if notifications were rescheduled in the same minute it was due (its trigger was rounded down to a time already past).

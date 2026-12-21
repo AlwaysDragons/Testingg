@@ -107,11 +107,15 @@ final class AdminStore {
         let repo = LifeRepository(client: client)
         let cols = "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days"
         // `phone` arrived in migration 19; if the database isn't updated yet, still show people (without phones).
-        if let rows: [Person] = try? await repo.get("people", ["select": cols + ",phone", "order": "name.asc"]) { people = rows }
-        else { people = (try? await repo.get("people", ["select": cols, "order": "name.asc"])) ?? [] }
-        birthdays = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
-        friends = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
-        documents = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
+        let loadedPeople: [Person]
+        if let rows: [Person] = try? await repo.get("people", ["select": cols + ",phone", "order": "name.asc"]) { loadedPeople = rows }
+        else { loadedPeople = (try? await repo.get("people", ["select": cols, "order": "name.asc"])) ?? [] }
+        let loadedBirthdays: [Birthday] = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
+        let loadedFriends: [Friend] = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
+        let loadedDocuments: [LifeDocument] = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
+        // Signed out (or switched account) while loading: don't put that account's people back on screen.
+        guard self.client === client else { return }
+        (people, birthdays, friends, documents) = (loadedPeople, loadedBirthdays, loadedFriends, loadedDocuments)
     }
 
     // MARK: People
