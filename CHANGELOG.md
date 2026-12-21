@@ -71,3 +71,4 @@
 - Sign-out clears today's cached AI briefing so the next account doesn't see it.
 - AI check-ins can be back-filled for an earlier day (submit_checkin takes a date).
 - Widgets no longer show the previous account's data after sign-out, nor made-up sample numbers before the first sync.
+- Fixed: the habits widget no longer shows a done weekly habit as open again on Sundays (Monday-start weeks, like the app).

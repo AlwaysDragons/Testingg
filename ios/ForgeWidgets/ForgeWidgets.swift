@@ -145,7 +145,10 @@ struct HabitsWidgetView: View {
     /// "Done today" from a snapshot written on an earlier day is stale: show the habit as open again.
     private func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
         let unit: Calendar.Component = h.period == "month" ? .month : h.period == "week" ? .weekOfYear : .day
-        return h.doneToday && Calendar.current.isDate(snapshot.updated, equalTo: day, toGranularity: unit)
+        // Monday-start weeks, like the app and the server's streaks.
+        var cal = Calendar.current
+        if unit == .weekOfYear { cal.firstWeekday = 2 }
+        return h.doneToday && cal.isDate(snapshot.updated, equalTo: day, toGranularity: unit)
     }
 
     var body: some View {
