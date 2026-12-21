@@ -41,3 +41,4 @@
 - Reminders: Return on an empty quick-add field does nothing (it asked for notification permission), and whitespace-only notes are cleared instead of saved.
 - Savings: adding to a goal uses its latest saved amount (a sheet left open could overwrite a newer deposit), and subscription names are trimmed so " Netflix" doesn't become a second subscription.
 - Item detail: a failed milestone add puts the text back, and "Remind me at the due time" can't create two reminders on a double tap.
+- Person screen: a failed history delete brings the entry back instead of hiding it, and "Call back tomorrow" can't create two reminders on a double tap.

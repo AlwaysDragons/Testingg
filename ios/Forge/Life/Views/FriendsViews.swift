@@ -85,6 +85,7 @@ struct PersonDetailView: View {
     @Environment(LifeStore.self) private var store
     let personId: UUID
     @State private var callBackSet = false
+    @State private var settingCallBack = false
     @State private var history: [Interaction] = []
     @State private var loaded = false
     @State private var logging: LogTarget?
@@ -116,7 +117,11 @@ struct PersonDetailView: View {
                     .swipeActions(edge: .trailing) {
                         Button("Delete", systemImage: "trash", role: .destructive) {
                             history.removeAll { $0.id == i.id }
-                            Task { await admin.delete(i) }
+                            Task {
+                                await admin.delete(i)
+                                // The optimistic removal hid it; bring the timeline back if the delete failed.
+                                if admin.lastError != nil { history = await admin.history(personId) }
+                            }
                         }
                     }
                 }
@@ -130,11 +135,17 @@ struct PersonDetailView: View {
                     if let url = URL(string: "sms:\(digits)") { Link(destination: url) { ListRow(title: "Text", symbol: "message") } }
                     // One tap: "Call <name>" reminder tomorrow at 9:00 (uses the default notify mode).
                     Button {
-                        Task { callBackSet = await store.createReminder(title: "Call \(person?.name ?? "back")", at: Self.callBackDate()); if callBackSet { DS.Haptics.success() } }
+                        guard !settingCallBack else { return }   // one tap, one reminder
+                        settingCallBack = true
+                        Task {
+                            callBackSet = await store.createReminder(title: "Call \(person?.name ?? "back")", at: Self.callBackDate())
+                            if callBackSet { DS.Haptics.success() }
+                            settingCallBack = false
+                        }
                     } label: {
                         ListRow(title: callBackSet ? "Reminder set for tomorrow 9:00" : "Call back tomorrow", symbol: callBackSet ? "checkmark" : "bell")
                     }
-                    .disabled(callBackSet)
+                    .disabled(callBackSet || settingCallBack)
                 }
                 .listRowBackground(DS.Palette.surface)
             }
