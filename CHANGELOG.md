@@ -1,4 +1,5 @@
 # Changelog (auto-improve loop)
+- Subscriptions: a blank name is rejected instead of saving an unnamed subscription, and a new one needs an amount (migration 28).
 - Timezone: an unknown or blank timezone in settings now falls back to UTC instead of breaking every assistant tool (migration 27).
 - Memory: the "Add something to remember" field now saves on Return (a multi-line field swallowed Return as a newline, so nothing could be added).
 - Chat: action chips now show "Saved to memory", "Forgot" and "Logged time together" (those tools ran silently before).
