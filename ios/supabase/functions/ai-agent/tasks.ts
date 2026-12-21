@@ -3,7 +3,7 @@
 // Task runs are not saved to the chat history.
 import { z } from "npm:zod@4.6.7";
 import type { FinishTool } from "./agent.ts";
-import { TOOL_DEFINITIONS, type ToolName } from "./tools.ts";
+import { stripPatterns, TOOL_DEFINITIONS, type ToolName } from "./tools.ts";
 
 export const READ_ONLY_TOOLS: ToolName[] = [
   "query_area", "get_dashboard_summary", "get_daily_briefing", "list_reminders", "get_weekly_review", "get_day_digest", "get_streaks",
@@ -31,6 +31,8 @@ export type Task = {
   finish: FinishTool;
   effort?: "low" | "medium" | "high";
   after?: AfterTask;
+  /** An error code when the request's params can't make a run (checked before calling Claude). */
+  check?: (params: Record<string, unknown>) => string | null;
 };
 
 /** Rows a task created, from its tool results (for undo). Updates of existing rows are not included. */
@@ -53,7 +55,8 @@ export function createdRows(toolResults: { name: string; result: unknown }[]) {
 }
 
 function finishTool<S extends z.ZodType>(name: string, description: string, schema: S): FinishTool {
-  const { $schema: _ignored, ...input_schema } = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
+  // Same as the regular tools: `format` instead of zod's long uuid/date-time regexes (zod still validates).
+  const { $schema: _ignored, ...input_schema } = stripPatterns(z.toJSONSchema(schema, { io: "input" })) as Record<string, unknown>;
   return {
     definition: { name, description, input_schema: { type: "object", ...input_schema } },
     validate: (input) => {
@@ -87,7 +90,9 @@ TASKS.capture = {
 - Use an existing area when one fits (check get_dashboard_summary). Only create an area if nothing fits and the capture clearly starts something new.
 - Never invent amounts, dates or times. If it's too unclear to sort, call finish_capture with kind "unsorted".
 - summary: at most 8 words, e.g. "Task in Home: buy milk".`,
-  prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "")}`,
+  prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "").trim()}`,
+  // Nothing to sort: don't spend a Claude run (and possibly create rows) on an empty capture.
+  check: (p) => typeof p.text === "string" && p.text.trim() ? null : "text_required",
   tools: [...READ_ONLY_TOOLS, ...WRITE_TOOLS],
   finish: finishTool("finish_capture", "Report where the capture landed.", z.strictObject({
     kind: z.enum(["task", "reminder", "expense", "metric", "note", "hangout", "memory", "unsorted"]),
@@ -143,18 +148,24 @@ TASKS.weekly_review = {
 TASKS.journal = {
   instructions: `Task: write the user's journal entry for one day. Call get_day_digest for that date, then call submit_journal.
 - content: first person, past tense, 3-6 short sentences, plain and warm, no headings or emoji. Mention what got done, workouts, how they felt (check-ins) and anything logged. Use only facts from the digest; if the day is empty, say it was a quiet day in one sentence.`,
-  prompt: (p) => `Journal for ${typeof p.date === "string" ? p.date : "today"}.`,
+  prompt: (p) => `Journal for ${isoDate(p.date) ?? "today"}.`,
   tools: ["get_day_digest"],
   finish: finishTool("submit_journal", "Return the journal entry.", z.strictObject({
     content: z.string().trim().min(1).max(2000),
   })),
   effort: "low",
-  after: async ({ result, params, db }) => {
+  after: async ({ result, toolResults, params, db }) => {
     // deno-lint-ignore no-explicit-any
     const r = result as any;
-    // No date → null, so the DB uses today in the user's timezone (the UTC date is often a day off).
-    const date = typeof params.date === "string" ? params.date : null;
-    const { data } = await db.rpc("ai_save_journal", { p_date: date, p_content: r.content });
+    // The day the digest covered (the user's local today when no date was sent), never the server's UTC date.
+    const digest = toolResults.findLast((t) => t.name === "get_day_digest")?.result as { date?: unknown } | undefined;
+    let date = isoDate(params.date) ?? isoDate(digest?.date);
+    if (!date) {
+      const { data: ctx } = await db.rpc("ai_get_context", {});
+      date = isoDate(String(ctx?.local_time ?? "").slice(0, 10));
+    }
+    // Still nothing → null, and the DB uses today in the user's timezone.
+    const { data } = await db.rpc("ai_save_journal", { p_date: date ?? null, p_content: r.content });
     return { content: r.content, saved: data?.action === "saved" };
   },
 };
@@ -174,7 +185,12 @@ TASKS.plan_day = {
       start: z.iso.datetime({ offset: true }),
       end: z.iso.datetime({ offset: true }),
       item_id: z.uuid().optional(),
-    })).max(8),
+    }).refine((b) => Date.parse(b.end) > Date.parse(b.start), { message: "end must be after start" })).max(8)
+      .refine((bs) => {
+        // The app writes these to the calendar as-is: blocks must not overlap each other.
+        const sorted = bs.map((b) => [Date.parse(b.start), Date.parse(b.end)]).sort((a, b) => a[0] - b[0]);
+        return sorted.every(([start], i) => i === 0 || start >= sorted[i - 1][1]);
+      }, { message: "blocks must not overlap" }),
     note: z.string().max(240).optional(),
   })),
   effort: "medium",
@@ -194,6 +210,13 @@ TASKS.next_action = {
   })),
   effort: "low",
 };
+
+/** A YYYY-MM-DD string, or null for anything else (task params come straight from the request). */
+export function isoDate(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
+}
 
 /** The task for a request's mode; only TASKS' own entries (not "constructor", "__proto__", ...). */
 export function taskFor(mode: string): Task | undefined {

@@ -1,5 +1,5 @@
 import { assert, assertEquals } from "jsr:@std/assert@1";
-import { dbErrorMessage, handleMessage, keyFrom, MCP_TOOLS, sha256Hex } from "./mcp.ts";
+import { dbErrorMessage, handleBody, handleMessage, keyFrom, MAX_BATCH, MCP_TOOLS, sha256Hex } from "./mcp.ts";
 
 const noTools = () => Promise.resolve({ ok: false as const, error: "unused" });
 
@@ -133,4 +133,30 @@ Deno.test("tool annotations mark lookups read-only and deletes destructive", () 
   assertEquals(by("delete_person"), { readOnlyHint: false, destructiveHint: true });
   assertEquals(by("forget"), { readOnlyHint: false, destructiveHint: true });
   assertEquals(by("log_interaction"), { readOnlyHint: false, destructiveHint: false });
+});
+
+Deno.test("batches: responses for requests only, in order; empty, oversized and nested batches are invalid", async () => {
+  const order: string[] = [];
+  const call = (name: string) => { order.push(name); return Promise.resolve({ ok: true as const, result: name, deviceAction: null }); };
+  const res = (await handleBody([
+    { jsonrpc: "2.0", id: 1, method: "ping" },
+    { jsonrpc: "2.0", method: "notifications/initialized" },
+    { jsonrpc: "2.0", id: "b", method: "tools/call", params: { name: "list_reminders", arguments: {} } },
+    { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "query_area", arguments: {} } },
+    [{ id: 9, method: "ping" }],
+  ], call)) as { id: unknown; error?: { code: number } }[];
+  assertEquals(res.map((r) => r.id), [1, "b", 3, null]);
+  assertEquals(res[3].error?.code, -32600);
+  assertEquals(order, ["list_reminders", "query_area"]);
+  assertEquals(await handleBody([{ jsonrpc: "2.0", method: "notifications/initialized" }], noTools), null);
+  // deno-lint-ignore no-explicit-any
+  assertEquals(((await handleBody([], noTools)) as any).error.code, -32600);
+  const big = Array.from({ length: MAX_BATCH + 1 }, (_, i) => ({ id: i, method: "tools/call", params: { name: "list_reminders" } }));
+  order.length = 0;
+  // deno-lint-ignore no-explicit-any
+  assertEquals(((await handleBody(big, call)) as any).error.code, -32600);
+  assertEquals(order, []);
+  // A single message still gets a single response.
+  // deno-lint-ignore no-explicit-any
+  assertEquals(((await handleBody({ id: 7, method: "ping" }, noTools)) as any).id, 7);
 });

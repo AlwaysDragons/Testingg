@@ -84,6 +84,27 @@ export async function handleMessage(msg: unknown, callTool: CallTool): Promise<J
   }
 }
 
+/** Most messages one HTTP request may carry (JSON-RPC batch, protocol 2025-03-26). */
+export const MAX_BATCH = 20;
+
+/**
+ * Handles a request body: one message, or a JSON-RPC batch (an array, allowed by protocol 2025-03-26).
+ * A batch gets an array of the responses to its requests; null when it held only notifications (HTTP 202).
+ */
+export async function handleBody(body: unknown, callTool: CallTool): Promise<Json | Json[] | null> {
+  if (!Array.isArray(body)) return handleMessage(body, callTool);
+  if (body.length === 0) return fail(null, -32600, "Invalid request");
+  if (body.length > MAX_BATCH) return fail(null, -32600, `Batch too large (max ${MAX_BATCH})`);
+  // In order: a later call may depend on an earlier write.
+  const out: Json[] = [];
+  for (const msg of body) {
+    // Batches don't nest.
+    const res = Array.isArray(msg) ? fail(null, -32600, "Invalid request") : await handleMessage(msg, callTool);
+    if (res) out.push(res);
+  }
+  return out.length ? out : null;
+}
+
 /** The connector key from `Authorization: Bearer fk_…`, `/k/<key>` in the path, or `?key=`. */
 export function keyFrom(req: Request): string | null {
   const auth = req.headers.get("Authorization");

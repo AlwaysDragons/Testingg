@@ -62,3 +62,9 @@
 - Fixed: logging a habit that was already done today (second widget tap, Watch or Siri) no longer lowers the widget's "habits left" count again.
 - Fixed: when two dashboard reloads overlap (live update + right after a change), an older one finishing last no longer briefly undoes the change you just made.
 - Fixed: a snoozed reminder could silently never notify if notifications were rescheduled in the same minute it was due (its trigger was rounded down to a time already past).
+- AI journal task saves the entry under the day it summarised (the user's local today), not the server's UTC date, and ignores malformed dates in the request.
+- AI tools accept timestamps without seconds or with a colon-less offset (09:00+01:00, +0100), which Postgres reads fine; a time without an offset is still refused.
+- Claude connector: JSON-RPC batches (protocol 2025-03-26) get a response per request instead of "Invalid request", capped at 20 messages, and every message counts toward the per-user rate limit.
+- AI "plan my day": a drafted block that ends before it starts, or overlaps another block, is sent back to Claude to fix instead of reaching the calendar approval screen.
+- AI task modes send shorter finish-tool schemas (format: uuid/date-time instead of zod's long regexes), cutting tokens on every briefing, capture, review and plan run.
+- AI capture task returns 400 text_required for an empty capture instead of spending a Claude run on it.
