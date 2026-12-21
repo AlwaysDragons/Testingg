@@ -341,6 +341,10 @@ struct ShoppingListView: View {
                     .onSubmit(add)
             }
             .listRowBackground(DS.Palette.surface)
+            if items.isEmpty {
+                Section { EmptyState(symbol: "cart", title: "\(list) is empty", message: "Type above and press return to add.") }
+                    .listRowBackground(DS.Palette.surface)
+            }
             Section {
                 ForEach(open) { item in
                     Button {
@@ -377,6 +381,7 @@ struct ShoppingListView: View {
                     Button("New list", systemImage: "plus") { list = "List \(lists.count + 1)" }
                     ShareLink(item: Admin.shareText(list: list, items: open)) { Label("Share list", systemImage: "square.and.arrow.up") }
                 } label: { Image(systemName: "ellipsis") }
+                .accessibilityLabel("List options")
             }
         }
     }
@@ -387,9 +392,10 @@ struct ShoppingListView: View {
         guard !t.isEmpty else { return }
         let l = list
         Task {
-            await store.perform { repo in
+            let ok = await store.perform { repo in
                 let _: Item = try await repo.createItem(areaId: area.id, title: t, data: .object(["list": .string(l), "shared": .bool(true)]))
             }
+            if !ok, newItem.isEmpty { newItem = t }   // put it back so it isn't lost
             await store.reload(["items"])
         }
     }
