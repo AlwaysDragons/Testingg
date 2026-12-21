@@ -77,3 +77,4 @@
 - Added: job board. Jobs are items with a price, address and client; an area can feature "Earned this week (jobs)", and the AI logs jobs this way (for Lawn Bros).
 - Job details (price, client, address → Maps, phone → call) show on a job's detail screen.
 - Fixed: people, friends, birthdays, documents and focus totals no longer go blank when a reload fails offline.
+- Added: the dashboard is cached on the phone, so opening Forge without signal shows your last loaded day (removed on sign-out, tied to your account).

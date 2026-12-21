@@ -38,6 +38,13 @@ final class LifeStore {
         }
         realtime = rt
         await old?.stop()
+        // Show the last saved dashboard right away (no signal, slow network); fresh data replaces it.
+        if !hasLoaded, let uid = await client.userId,
+           let cached = await Task.detached(priority: .userInitiated, operation: { LifeCache.load(userId: uid) }).value,
+           repo?.client === client, !hasLoaded {
+            areas = cached.areas; items = cached.items; logs = cached.logs
+            metrics = cached.metrics; reminders = cached.reminders; settings = cached.settings
+        }
         await reloadAll()
         await syncTimezone()
         // Signed out or switched account while loading: don't start a socket nobody will stop.
@@ -58,6 +65,7 @@ final class LifeStore {
         // (remindersChanged skips a disconnected store, so nothing else clears them).
         Task { await NotificationScheduler.shared.reschedule([], settings: nil) }
         WidgetBridge.clear()
+        LifeCache.clear()
     }
 
     var isConnected: Bool { repo != nil }
@@ -88,6 +96,7 @@ final class LifeStore {
             hasLoaded = true
             lastError = nil
             onReloaded.forEach { $0() }
+            saveCache(repo.client)
         } catch {
             lastError = error.localizedDescription
         }
@@ -126,6 +135,15 @@ final class LifeStore {
             onTableChange.forEach { $0(tables) }
         } catch {
             lastError = error.localizedDescription
+        }
+    }
+
+    /// Saves what's on screen for the next launch (off the main thread).
+    private func saveCache(_ client: SupabaseClient) {
+        let (a, i, l, m, r, s) = (areas, items, logs, metrics, reminders, settings)
+        Task.detached(priority: .utility) {
+            guard let uid = await client.userId else { return }
+            LifeCache.save(.init(userId: uid, saved: Date(), areas: a, items: i, logs: l, metrics: m, reminders: r, settings: s))
         }
     }
 
