@@ -224,6 +224,7 @@ export const TOOLS = {
       energy: z.number().int().min(1).max(5).optional(),
       wins: z.string().max(1000).optional().describe("Evening: wins. Morning: top priority."),
       notes: z.string().max(2000).optional(),
+      date: z.iso.date().optional().describe("Default today; set it to back-fill an earlier day."),
     }),
     toRpc: (i) => ({ fn: "ai_submit_checkin", args: { p: i } }),
   }),

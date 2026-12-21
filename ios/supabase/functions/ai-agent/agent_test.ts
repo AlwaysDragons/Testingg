@@ -365,3 +365,12 @@ Deno.test("capture task needs text before Claude is called", async () => {
   assertEquals(check({ text: "buy milk", capture_id: ID }), null);
   assertEquals(TASKS.briefing.check, undefined);
 });
+
+Deno.test("submit_checkin can back-fill a date", async () => {
+  const calls: unknown[] = [];
+  const rpc = (fn: string, args: unknown) => { calls.push([fn, args]); return Promise.resolve({ data: {}, error: null }); };
+  const out = await runTool("submit_checkin", { type: "evening", mood: 4, date: "2026-12-20" }, rpc);
+  assert(out.ok);
+  assertEquals(calls[0], ["ai_submit_checkin", { p: { type: "evening", mood: 4, date: "2026-12-20" } }]);
+  assert(!(await runTool("submit_checkin", { type: "evening", date: "yesterday" }, rpc)).ok);
+});

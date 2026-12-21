@@ -69,3 +69,4 @@
 - AI task modes send shorter finish-tool schemas (format: uuid/date-time instead of zod's long regexes), cutting tokens on every briefing, capture, review and plan run.
 - AI capture task returns 400 text_required for an empty capture instead of spending a Claude run on it.
 - Sign-out clears today's cached AI briefing so the next account doesn't see it.
+- AI check-ins can be back-filled for an earlier day (submit_checkin takes a date).
