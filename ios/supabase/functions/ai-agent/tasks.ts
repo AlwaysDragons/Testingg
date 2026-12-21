@@ -31,6 +31,8 @@ export type Task = {
   finish: FinishTool;
   effort?: "low" | "medium" | "high";
   after?: AfterTask;
+  /** An error code when the request's params can't make a run (checked before calling Claude). */
+  check?: (params: Record<string, unknown>) => string | null;
 };
 
 /** Rows a task created, from its tool results (for undo). Updates of existing rows are not included. */
@@ -88,7 +90,9 @@ TASKS.capture = {
 - Use an existing area when one fits (check get_dashboard_summary). Only create an area if nothing fits and the capture clearly starts something new.
 - Never invent amounts, dates or times. If it's too unclear to sort, call finish_capture with kind "unsorted".
 - summary: at most 8 words, e.g. "Task in Home: buy milk".`,
-  prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "")}`,
+  prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "").trim()}`,
+  // Nothing to sort: don't spend a Claude run (and possibly create rows) on an empty capture.
+  check: (p) => typeof p.text === "string" && p.text.trim() ? null : "text_required",
   tools: [...READ_ONLY_TOOLS, ...WRITE_TOOLS],
   finish: finishTool("finish_capture", "Report where the capture landed.", z.strictObject({
     kind: z.enum(["task", "reminder", "expense", "metric", "note", "hangout", "memory", "unsorted"]),

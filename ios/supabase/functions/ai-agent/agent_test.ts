@@ -355,3 +355,13 @@ Deno.test("finish tool schemas use format, not zod's long regexes", async () => 
   // Validation is unchanged.
   assert(!TASKS.capture.finish.validate({ kind: "task", summary: "x", item_id: "nope" }).ok);
 });
+
+Deno.test("capture task needs text before Claude is called", async () => {
+  const { TASKS } = await import("./tasks.ts");
+  const check = TASKS.capture.check!;
+  assertEquals(check({}), "text_required");
+  assertEquals(check({ text: "   " }), "text_required");
+  assertEquals(check({ text: 42 }), "text_required");
+  assertEquals(check({ text: "buy milk", capture_id: ID }), null);
+  assertEquals(TASKS.briefing.check, undefined);
+});

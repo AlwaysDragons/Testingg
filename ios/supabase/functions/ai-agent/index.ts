@@ -128,6 +128,8 @@ async function contextLine(db: Db) {
 async function runTask(mode: string, params: Record<string, unknown>, db: Db, llm: Anthropic) {
   const task = taskFor(mode);
   if (!task) return json({ error: "unknown_mode" }, 400);
+  const invalid = task.check?.(params);
+  if (invalid) return json({ error: invalid }, 400);
   try {
     const result = await runAgent([], {
       role: "user",
