@@ -38,3 +38,4 @@
 - Fixed: weekly habits logged earlier in the week no longer show as not done again on Sunday in Sunday-first locales (weeks now start Monday, like the server's streaks).
 - Fixed: after signing out, the previous account's reminder notifications no longer keep firing.
 - Fixed: signing out during a focus session now ends its Live Activity and "Focus done" alert, and an offline end time no longer carries over to the next account.
+- Fixed: the weekly review cached on the phone is cleared on sign-out, so another account no longer sees it.

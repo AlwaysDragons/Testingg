@@ -46,7 +46,12 @@ final class EverydayStore {
     }
 
     func reload() async {
-        guard let client else { checkins = []; journal = []; return }
+        guard let client else {
+            // Signed out: the cached weekly review is that account's; don't show it to the next one.
+            checkins = []; journal = []; review = nil
+            UserDefaults.standard.removeObject(forKey: Self.reviewKey)
+            return
+        }
         let repo = LifeRepository(client: client)
         let since = LifeCoding.dayString(Date().addingTimeInterval(-60 * 86_400))
         // A failed fetch (offline) keeps what's shown instead of blanking it; it also keeps
