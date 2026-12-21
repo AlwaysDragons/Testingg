@@ -513,7 +513,7 @@ export type ToolName = keyof typeof TOOLS;
 
 // zod emits long regexes for uuid/date-time; `format` says the same in far fewer tokens and zod
 // still enforces the exact rule.
-const stripPatterns = (v: unknown): unknown =>
+export const stripPatterns = (v: unknown): unknown =>
   Array.isArray(v) ? v.map(stripPatterns)
   : v && typeof v === "object" ? Object.fromEntries(Object.entries(v).filter(([k]) => k !== "pattern").map(([k, x]) => [k, stripPatterns(x)]))
   : v;

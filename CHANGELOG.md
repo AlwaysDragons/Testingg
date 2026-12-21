@@ -39,3 +39,4 @@
 - AI tools accept timestamps without seconds or with a colon-less offset (09:00+01:00, +0100), which Postgres reads fine; a time without an offset is still refused.
 - Claude connector: JSON-RPC batches (protocol 2025-03-26) get a response per request instead of "Invalid request", capped at 20 messages, and every message counts toward the per-user rate limit.
 - AI "plan my day": a drafted block that ends before it starts, or overlaps another block, is sent back to Claude to fix instead of reaching the calendar approval screen.
+- AI task modes send shorter finish-tool schemas (format: uuid/date-time instead of zod's long regexes), cutting tokens on every briefing, capture, review and plan run.

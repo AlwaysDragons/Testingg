@@ -343,3 +343,15 @@ Deno.test("plan_day finish tool refuses backwards and overlapping blocks", async
   assert(!v({ blocks: [block("2026-12-21T09:00:00+01:00", "2026-12-21T10:30:00+01:00"), block("2026-12-21T10:00:00+01:00", "2026-12-21T11:00:00+01:00")] }).ok);
   assert(v({ blocks: [] }).ok);
 });
+
+Deno.test("finish tool schemas use format, not zod's long regexes", async () => {
+  const { TASKS } = await import("./tasks.ts");
+  for (const [mode, task] of Object.entries(TASKS)) {
+    const json = JSON.stringify(task.finish.definition.input_schema);
+    assert(!json.includes('"pattern"'), mode);
+  }
+  const plan = JSON.stringify(TASKS.plan_day.finish.definition.input_schema);
+  assert(plan.includes('"format":"date-time"') && plan.includes('"format":"uuid"'));
+  // Validation is unchanged.
+  assert(!TASKS.capture.finish.validate({ kind: "task", summary: "x", item_id: "nope" }).ok);
+});

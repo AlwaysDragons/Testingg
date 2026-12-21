@@ -3,7 +3,7 @@
 // Task runs are not saved to the chat history.
 import { z } from "npm:zod@4.6.7";
 import type { FinishTool } from "./agent.ts";
-import { TOOL_DEFINITIONS, type ToolName } from "./tools.ts";
+import { stripPatterns, TOOL_DEFINITIONS, type ToolName } from "./tools.ts";
 
 export const READ_ONLY_TOOLS: ToolName[] = [
   "query_area", "get_dashboard_summary", "get_daily_briefing", "list_reminders", "get_weekly_review", "get_day_digest", "get_streaks",
@@ -53,7 +53,8 @@ export function createdRows(toolResults: { name: string; result: unknown }[]) {
 }
 
 function finishTool<S extends z.ZodType>(name: string, description: string, schema: S): FinishTool {
-  const { $schema: _ignored, ...input_schema } = z.toJSONSchema(schema, { io: "input" }) as Record<string, unknown>;
+  // Same as the regular tools: `format` instead of zod's long uuid/date-time regexes (zod still validates).
+  const { $schema: _ignored, ...input_schema } = stripPatterns(z.toJSONSchema(schema, { io: "input" })) as Record<string, unknown>;
   return {
     definition: { name, description, input_schema: { type: "object", ...input_schema } },
     validate: (input) => {
