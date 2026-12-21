@@ -68,15 +68,15 @@ struct AreaEditor: View {
                 .listRowBackground(DS.Palette.surface)
                 if let area {
                     let names = Array(Set(store.metrics(in: area).map(\.name))).sorted()
-                    if !names.isEmpty {
-                        Section {
-                            Picker("Featured number", selection: $heroMetric) {
-                                Text("Automatic").tag("")
-                                ForEach(names, id: \.self) { Text(Summaries.label(forMetric: $0).capitalizedFirst).tag($0) }
-                            }
-                        } footer: { Text("The one number this area's card shows.") }
-                        .listRowBackground(DS.Palette.surface)
-                    }
+                    Section {
+                        Picker("Featured number", selection: $heroMetric) {
+                            Text("Automatic").tag("")
+                            // Job board: items with a price; done jobs add up for the week.
+                            Text("Earned this week (jobs)").tag(Summaries.jobRevenueKey)
+                            ForEach(names, id: \.self) { Text(Summaries.label(forMetric: $0).capitalizedFirst).tag($0) }
+                        }
+                    } footer: { Text("The one number this area's card shows.") }
+                    .listRowBackground(DS.Palette.surface)
                 }
             }
             .scrollContentBackground(.hidden)

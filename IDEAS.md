@@ -2,7 +2,7 @@
 - [done] Siri "Log a hangout in Forge" | M | S
 - [done] Birthday line in Home overview | M | S
 - [done] Phone numbers on people with one-tap Call / Text | H | S
-- Lawn Bros job board: jobs with client, address, price, status; weekly revenue on the area card | H | M
+- [done] Lawn Bros job board: jobs with client, address, price, status; weekly revenue on the area card | H | M
 - [done] Star / unstar a memory (importance 3) from Settings → Memory with a swipe | M | S
 - [done] Siri "Remember … in Forge" (saves a memory hands-free) | H | S
 - [done] "Call back" reminder from a person screen (1 tap → reminder tomorrow 9am) | M | S

@@ -39,6 +39,8 @@ enum Summaries {
 
     static func hero(_ d: AreaData, now: Date = Date(), calendar: Calendar = .current) -> Hero {
         let config = d.area.config
+        // A job board (e.g. a lawn care business): money earned from jobs finished this week.
+        if config["hero_metric"]?.string == jobRevenueKey { return jobRevenueHero(d, now: now, calendar: calendar) }
         // An explicit metric to feature, e.g. {"hero_metric": "sleep_hours"}.
         if let name = config["hero_metric"]?.string, let h = metricHero(name, d.metrics) { return h }
 
@@ -95,6 +97,22 @@ enum Summaries {
     }
 
     /// Latest value of a metric with a 14-point trend.
+    /// config.hero_metric value for a job board: jobs are items with data.price; done = paid/finished.
+    static let jobRevenueKey = "job_revenue"
+
+    /// Sum of data.price over jobs completed this (Monday-start) week; secondary line counts jobs still booked this week.
+    static func jobRevenueHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
+        var cal = calendar
+        cal.firstWeekday = 2
+        let jobs = d.items.filter { !$0.isHabit && $0.parentId == nil }
+        func thisWeek(_ date: Date?) -> Bool { date.map { cal.isDate($0, equalTo: now, toGranularity: .weekOfYear) } ?? false }
+        let earned = jobs.filter { $0.isDone && thisWeek($0.completedAt) }.compactMap { $0.data["price"]?.double }.reduce(0, +)
+        let booked = jobs.filter { !$0.isDone && thisWeek($0.dueDate) }.count
+        let currency = d.area.config["currency"]?.string.map { " " + $0 } ?? ""
+        return Hero(value: number(earned) + currency, label: "earned this week",
+                    secondary: booked == 0 ? nil : "\(booked) job\(booked == 1 ? "" : "s") booked")
+    }
+
     static func metricHero(_ name: String, _ metrics: [Metric]) -> Hero? {
         let series = metrics.filter { $0.name == name }.sorted { $0.recordedAt < $1.recordedAt }
         guard let last = series.last else { return nil }

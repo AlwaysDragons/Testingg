@@ -74,3 +74,4 @@
 - Fixed: the habits widget no longer shows a done weekly habit as open again on Sundays (Monday-start weeks, like the app).
 - Fixed: the Watch no longer shows a weekly or monthly habit as open again the day after it was done.
 - Fixed: Done / Snooze on a reminder notification now works when the app was closed (handler registered at launch; the change is saved straight to the database and the snoozed alert is rescheduled).
+- Added: job board. Jobs are items with a price, address and client; an area can feature "Earned this week (jobs)", and the AI logs jobs this way (for Lawn Bros).
