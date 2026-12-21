@@ -281,6 +281,9 @@ enum BriefingCache {
         let e = Entry(day: LifeCoding.dayString(now), text: text, detail: detail)
         if let data = try? JSONEncoder().encode(e) { UserDefaults.standard.set(data, forKey: key) }
     }
+
+    /// Drops the cached briefing (on sign-out, so the next account doesn't see it).
+    static func clear() { UserDefaults.standard.removeObject(forKey: key) }
 }
 
 #Preview("Light") {

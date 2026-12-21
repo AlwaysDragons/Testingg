@@ -96,6 +96,7 @@ final class CloudSync {
 
     func signOut() async {
         await client?.signOut()
+        BriefingCache.clear() // today's briefing belongs to the account that just left
         auth = .signedOut
         statuses = [:]
     }
