@@ -119,6 +119,7 @@ struct PersonEditor: View {
     @State private var gifts = ""
     @State private var keepInTouch = false
     @State private var every = 30
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -153,7 +154,7 @@ struct PersonEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || saving) }
             }
             .onAppear { admin.lastError = nil; load() }
         }
@@ -172,9 +173,15 @@ struct PersonEditor: View {
 
     private func save() {
         let list = gifts.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let n = name, b = hasBirthday ? birthday : nil, note = notes, e = keepInTouch ? every : nil, ph = phone
+        guard !saving else { return }
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines), b = hasBirthday ? birthday : nil
+        let note = notes.trimmingCharacters(in: .whitespacesAndNewlines), e = keepInTouch ? every : nil, ph = phone
+        guard !n.isEmpty else { return }
+        saving = true
         Task {
+            // Stays open with the error on failure, so nothing typed is lost.
             if await admin.savePerson(id: person?.id, name: n, birthday: b, notes: note, gifts: list, contactEvery: e, phone: ph) { dismiss() }
+            saving = false
         }
     }
 }
@@ -246,6 +253,7 @@ private struct DocumentEditor: View {
     @State private var notes = ""
     @State private var item: PhotosPickerItem?
     @State private var file: Data?
+    @State private var saving = false
 
     var body: some View {
         NavigationStack {
@@ -275,7 +283,7 @@ private struct DocumentEditor: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty) }
+                ToolbarItem(placement: .confirmationAction) { Button("Save") { save() }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || saving) }
             }
             .onAppear { admin.lastError = nil; load() }
             .onChange(of: item) { _, new in Task { await loadFile(new) } }
@@ -297,9 +305,15 @@ private struct DocumentEditor: View {
     }
 
     private func save() {
-        let t = title, c = category, l = location, e = hasExpiry ? expires : nil, n = notes, f = file
+        guard !saving else { return }
+        let ws = CharacterSet.whitespacesAndNewlines
+        let t = title.trimmingCharacters(in: ws), c = category.trimmingCharacters(in: ws), l = location.trimmingCharacters(in: ws)
+        let e = hasExpiry ? expires : nil, n = notes.trimmingCharacters(in: ws), f = file
+        guard !t.isEmpty else { return }
+        saving = true
         Task {
             if await admin.saveDocument(existing: document, title: t, category: c, location: l, expires: e, notes: n, file: f) { dismiss() }
+            saving = false
         }
     }
 }
