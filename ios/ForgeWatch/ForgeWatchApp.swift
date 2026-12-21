@@ -62,7 +62,11 @@ final class WatchModel: NSObject, WCSessionDelegate {
     /// Done today, ignoring a "done" flag from a snapshot written on an earlier day.
     func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
         if done.contains(h.id) { return true }
-        guard let s = snapshot, Calendar.current.isDateInToday(s.updated) else { return false }
+        // Weekly/monthly habits stay done for their whole (Monday-start) week or month.
+        let unit: Calendar.Component = h.period == "month" ? .month : h.period == "week" ? .weekOfYear : .day
+        var cal = Calendar.current
+        if unit == .weekOfYear { cal.firstWeekday = 2 }
+        guard let s = snapshot, cal.isDate(s.updated, equalTo: Date(), toGranularity: unit) else { return false }
         return h.doneToday
     }
 
