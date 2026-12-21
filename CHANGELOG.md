@@ -1,4 +1,5 @@
 # Changelog (auto-improve loop)
+- Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
 - Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).
 - Habits: a check-off can no longer be dated in the future, and "last 7 days" ignores future-dated logs (migration 30).
 - Subscriptions: changing the price, currency or billing cycle now updates the renewal reminder text instead of leaving the old price (migration 29).

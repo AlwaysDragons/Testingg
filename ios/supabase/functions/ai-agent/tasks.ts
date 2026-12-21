@@ -152,7 +152,8 @@ TASKS.journal = {
   after: async ({ result, params, db }) => {
     // deno-lint-ignore no-explicit-any
     const r = result as any;
-    const date = typeof params.date === "string" ? params.date : new Date().toISOString().slice(0, 10);
+    // No date → null, so the DB uses today in the user's timezone (the UTC date is often a day off).
+    const date = typeof params.date === "string" ? params.date : null;
     const { data } = await db.rpc("ai_save_journal", { p_date: date, p_content: r.content });
     return { content: r.content, saved: data?.action === "saved" };
   },
