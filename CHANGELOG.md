@@ -1,4 +1,5 @@
 # Changelog (auto-improve loop)
+- Measurements: blank types and zero, negative, NaN or infinite values are rejected instead of skewing the charts (migration 33).
 - Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
 - Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).
 - Habits: a check-off can no longer be dated in the future, and "last 7 days" ignores future-dated logs (migration 30).
