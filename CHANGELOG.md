@@ -38,3 +38,4 @@
 - People and document editors: Save can't be double-tapped while saving, and names/titles/notes are trimmed before saving.
 - New trip: Save no longer closes the sheet on failure or double-creates on a double tap, and moving the start date past the end date moves the end date along.
 - Nutrition quick log: Log meal waits for the save and stays open with the error on failure (it closed instantly before), ignores unparseable numbers, and supplements can't be double-logged by a quick double tap.
+- Reminders: Return on an empty quick-add field does nothing (it asked for notification permission), and whitespace-only notes are cleared instead of saved.

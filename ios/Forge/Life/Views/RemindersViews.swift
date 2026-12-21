@@ -64,7 +64,8 @@ struct RemindersView: View {
     }
 
     private func add() {
-        let title = newTitle
+        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !title.isEmpty else { return }   // Return on an empty field shouldn't prompt for notifications
         newTitle = ""
         let mode = notify ? (store.settings?.defaultNotifyMode == "none" ? "app" : store.settings?.defaultNotifyMode ?? "app") : "none"
         Task {
@@ -209,13 +210,15 @@ struct ReminderEditor: View {
     }
 
     private func save() async {
+        guard !saving else { return }
         saving = true   // one tap, one save
         defer { saving = false }
         if mode == "app" { await NotificationScheduler.shared.requestPermission() }
+        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
         await store.updateReminder(reminder, [
             "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines)), "remind_at": .of(at),
             "repeat_rule": repeatRule.isEmpty ? .null : .string(repeatRule), "notify_mode": .string(mode),
-            "area_id": .of(areaId), "notes": notes.isEmpty ? .null : .string(notes),
+            "area_id": .of(areaId), "notes": trimmedNotes.isEmpty ? .null : .string(trimmedNotes),
         ])
         failed = store.lastError != nil
         if !failed { dismiss() }   // stays open with the error, so edits aren't lost
