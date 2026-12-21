@@ -443,10 +443,15 @@ private struct NewTripSheet: View {
     @State private var destination = ""
     @State private var start = Date().addingTimeInterval(7 * 86_400)
     @State private var end = Date().addingTimeInterval(10 * 86_400)
+    @State private var saving = false
+    @State private var failed = false
 
     var body: some View {
         NavigationStack {
             Form {
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
                 Section {
                     TextField("Destination", text: $destination)
                     DatePicker("From", selection: $start, displayedComponents: .date)
@@ -454,6 +459,7 @@ private struct NewTripSheet: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
+            .onChange(of: start) { _, new in if end < new { end = new } }   // moving From past To drags To along
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("New trip")
@@ -462,18 +468,23 @@ private struct NewTripSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        let d = destination, s = start, e = end
+                        let d = destination.trimmingCharacters(in: .whitespacesAndNewlines), s = start, e = max(end, start)
+                        guard !saving, !d.isEmpty else { return }
+                        saving = true
                         Task {
-                            await store.perform { repo in
+                            let ok = await store.perform { repo in
                                 let _: Item = try await repo.createItem(areaId: area.id, title: d, dueDate: s, data: .object([
                                     "destination": .string(d), "start": .string(LifeCoding.dayString(s)), "end": .string(LifeCoding.dayString(e)),
                                 ]))
                             }
+                            saving = false
+                            // Stays open with the error on failure, so the destination isn't lost.
+                            guard ok else { failed = true; return }
                             await store.reload(["items"])
                             dismiss()
                         }
                     }
-                    .disabled(destination.trimmingCharacters(in: .whitespaces).isEmpty)
+                    .disabled(destination.trimmingCharacters(in: .whitespaces).isEmpty || saving)
                 }
             }
         }
