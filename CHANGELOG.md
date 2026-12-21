@@ -36,3 +36,4 @@
 - Fixed: "delete friend" via the Claude connector failed (two ai_delete_person versions), and the chat's delete left the birthday reminder behind. Added a guard test against overloaded ai_* functions.
 - Live updates: settings, journal, friends and hangouts changed in chat (or via the Claude connector) now refresh the app right away (added to the realtime feed).
 - Fixed: weekly habits logged earlier in the week no longer show as not done again on Sunday in Sunday-first locales (weeks now start Monday, like the server's streaks).
+- Fixed: after signing out, the previous account's reminder notifications no longer keep firing.
