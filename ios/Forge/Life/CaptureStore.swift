@@ -40,7 +40,8 @@ final class CaptureStore {
         guard let client else { inbox = []; recent = []; return }
         let repo = LifeRepository(client: client)
         // Offline: keep the inbox you had rather than showing it empty.
-        guard let rows: [Capture] = try? await repo.get("captures", ["select": "*", "order": "created_at.desc", "limit": "60"]) else { return }
+        guard let rows: [Capture] = try? await repo.get("captures", ["select": "*", "order": "created_at.desc", "limit": "60"]),
+              self.client === client else { return }   // offline, or signed out meanwhile
         inbox = rows.filter { $0.status == "inbox" }
         recent = rows.filter { $0.status == "sorted" }
     }

@@ -40,3 +40,4 @@
 - Fixed: signing out during a focus session now ends its Live Activity and "Focus done" alert, and an offline end time no longer carries over to the next account.
 - Fixed: the weekly review cached on the phone is cleared on sign-out, so another account no longer sees it.
 - Fixed: a token refresh that finished just after signing out could silently sign you back in on the next launch.
+- Fixed: data still loading when you sign out (habits, captures, check-ins, journal, measurements, money, insights, friends) no longer reappears afterwards.

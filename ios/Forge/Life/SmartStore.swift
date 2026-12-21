@@ -38,7 +38,7 @@ final class SmartStore {
 
     func reload() async {
         guard let client else { insights = []; return }
-        if let list: [Insight] = try? await LifeRepository(client: client).rpc("ai_get_insights") { insights = list }   // keep on failure
+        if let list: [Insight] = try? await LifeRepository(client: client).rpc("ai_get_insights"), self.client === client { insights = list }   // keep on failure
     }
 
     /// Recomputes insights at most once a day.

@@ -99,7 +99,7 @@ final class MeasurementStore {
     func reload() async {
         guard let client else { measurements = []; return }
         // Offline: keep what's shown.
-        if let list: [Measurement] = try? await LifeRepository(client: client).get("body_measurements", ["select": "id,type,value,unit,recorded_at,photo_path", "order": "recorded_at.desc", "limit": "500"]) { measurements = list }
+        if let list: [Measurement] = try? await LifeRepository(client: client).get("body_measurements", ["select": "id,type,value,unit,recorded_at,photo_path", "order": "recorded_at.desc", "limit": "500"]), self.client === client { measurements = list }
     }
 
     var types: [String] { Array(Set(measurements.map(\.type))).sorted() }

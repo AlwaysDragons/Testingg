@@ -29,7 +29,7 @@ final class HabitsStore {
     func reload() async {
         guard let client else { streaks = [:]; return }
         // Offline: keep the streaks you had rather than showing every habit at zero.
-        guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks") else { return }
+        guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks"), self.client === client else { return }   // offline, or signed out meanwhile
         streaks = Dictionary(list.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
     }
 

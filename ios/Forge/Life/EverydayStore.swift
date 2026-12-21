@@ -56,8 +56,8 @@ final class EverydayStore {
         let since = LifeCoding.dayString(Date().addingTimeInterval(-60 * 86_400))
         // A failed fetch (offline) keeps what's shown instead of blanking it; it also keeps
         // backfillYesterday from regenerating a journal entry it just couldn't load.
-        if let c: [Checkin] = try? await repo.get("checkins", ["select": "id,type,mood,energy,wins,notes,date", "date": "gte.\(since)", "order": "date.desc"]) { checkins = c }
-        if let j: [JournalEntry] = try? await repo.get("journal_entries", ["select": "id,date,content,source", "order": "date.desc", "limit": "90"]) { journal = j }
+        if let c: [Checkin] = try? await repo.get("checkins", ["select": "id,type,mood,energy,wins,notes,date", "date": "gte.\(since)", "order": "date.desc"]), self.client === client { checkins = c }
+        if let j: [JournalEntry] = try? await repo.get("journal_entries", ["select": "id,date,content,source", "order": "date.desc", "limit": "90"]), self.client === client { journal = j }
         review = Self.cachedReview()
     }
 
