@@ -180,7 +180,12 @@ TASKS.plan_day = {
       start: z.iso.datetime({ offset: true }),
       end: z.iso.datetime({ offset: true }),
       item_id: z.uuid().optional(),
-    })).max(8),
+    }).refine((b) => Date.parse(b.end) > Date.parse(b.start), { message: "end must be after start" })).max(8)
+      .refine((bs) => {
+        // The app writes these to the calendar as-is: blocks must not overlap each other.
+        const sorted = bs.map((b) => [Date.parse(b.start), Date.parse(b.end)]).sort((a, b) => a[0] - b[0]);
+        return sorted.every(([start], i) => i === 0 || start >= sorted[i - 1][1]);
+      }, { message: "blocks must not overlap" }),
     note: z.string().max(240).optional(),
   })),
   effort: "medium",

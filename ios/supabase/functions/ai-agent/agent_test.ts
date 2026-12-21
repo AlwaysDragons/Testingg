@@ -330,3 +330,16 @@ Deno.test("timestamps: offset required, seconds and offset colon optional", asyn
   const schema = TOOL_DEFINITIONS.find((t) => t.name === "create_reminder")!.input_schema as unknown as { properties: Record<string, { format?: string }> };
   assertEquals(schema.properties.remind_at.format, "date-time");
 });
+
+Deno.test("plan_day finish tool refuses backwards and overlapping blocks", async () => {
+  const { TASKS } = await import("./tasks.ts");
+  const v = TASKS.plan_day.finish.validate;
+  const block = (start: string, end: string) => ({ title: "Work", start, end });
+  assert(v({ blocks: [block("2026-12-21T09:00:00+01:00", "2026-12-21T10:00:00+01:00"), block("2026-12-21T10:00:00+01:00", "2026-12-21T11:00:00+01:00")] }).ok);
+  // Same instant in different offsets is compared as an instant.
+  assert(v({ blocks: [block("2026-12-21T09:00:00+01:00", "2026-12-21T09:30:00Z")] }).ok);
+  assert(!v({ blocks: [block("2026-12-21T10:00:00+01:00", "2026-12-21T09:00:00+01:00")] }).ok);
+  assert(!v({ blocks: [block("2026-12-21T10:00:00+01:00", "2026-12-21T10:00:00+01:00")] }).ok);
+  assert(!v({ blocks: [block("2026-12-21T09:00:00+01:00", "2026-12-21T10:30:00+01:00"), block("2026-12-21T10:00:00+01:00", "2026-12-21T11:00:00+01:00")] }).ok);
+  assert(v({ blocks: [] }).ok);
+});
