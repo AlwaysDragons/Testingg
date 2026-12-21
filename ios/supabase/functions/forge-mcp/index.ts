@@ -9,7 +9,7 @@
 // Env: SUPABASE_DB_URL (injected by Supabase).
 import postgres from "npm:postgres@3.4.7";
 import { runTool, type ToolOutcome } from "../ai-agent/tools.ts";
-import { dbErrorMessage, handleMessage, keyFrom, sha256Hex, RateLimiter } from "./mcp.ts";
+import { dbErrorMessage, handleBody, keyFrom, MAX_BATCH, sha256Hex, RateLimiter } from "./mcp.ts";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false, idle_timeout: 20 });
 
@@ -60,7 +60,6 @@ Deno.serve(async (req) => {
   const [row] = await sql`select public.connector_key_user(${await sha256Hex(key)}) as uid`;
   const uid = row?.uid as string | null;
   if (!uid) return reply({ error: "invalid_key" }, 401);
-  if (!allowed(uid)) return reply({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "rate_limited" } }, 429);
 
   let body: unknown;
   try {
@@ -68,6 +67,11 @@ Deno.serve(async (req) => {
   } catch {
     return reply({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Parse error" } }, 400);
   }
-  const res = await handleMessage(body, callToolFor(uid));
+  // Every message in a batch counts toward the limit, so batching can't get around it.
+  const count = Array.isArray(body) ? Math.min(Math.max(1, body.length), MAX_BATCH) : 1;
+  let within = true;
+  for (let i = 0; i < count; i++) within = allowed(uid) && within;
+  if (!within) return reply({ jsonrpc: "2.0", id: null, error: { code: -32000, message: "rate_limited" } }, 429);
+  const res = await handleBody(body, callToolFor(uid));
   return res === null ? reply(null, 202) : reply(res);
 });

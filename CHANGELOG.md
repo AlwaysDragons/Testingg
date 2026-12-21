@@ -37,3 +37,4 @@
 - Live updates: settings, journal, friends and hangouts changed in chat (or via the Claude connector) now refresh the app right away (added to the realtime feed).
 - AI journal task saves the entry under the day it summarised (the user's local today), not the server's UTC date, and ignores malformed dates in the request.
 - AI tools accept timestamps without seconds or with a colon-less offset (09:00+01:00, +0100), which Postgres reads fine; a time without an offset is still refused.
+- Claude connector: JSON-RPC batches (protocol 2025-03-26) get a response per request instead of "Invalid request", capped at 20 messages, and every message counts toward the per-user rate limit.
