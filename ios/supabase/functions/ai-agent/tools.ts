@@ -3,7 +3,17 @@
 // and validates Claude's arguments before anything touches the database.
 import { z } from "npm:zod@4.6.7";
 
-const dateTime = z.iso.datetime({ offset: true }).describe("ISO 8601 with timezone offset, e.g. 2026-10-27T09:00:00+01:00");
+// Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
+// no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
+const isoDateTime = z.iso.datetime({ offset: true });
+export const normalizeDateTime = (v: string) =>
+  v.replace(/^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2})(?=Z|[+-])/i, "$1:00")
+    .replace(/([+-]\d{2})(\d{2})$/, "$1:$2")
+    .replace(/(T[\d:.]+[+-]\d{2})$/, "$1:00");
+const dateTime = z.string()
+  .refine((v) => isoDateTime.safeParse(normalizeDateTime(v)).success, { message: "Use ISO 8601 with a timezone offset" })
+  .meta({ format: "date-time" })
+  .describe("ISO 8601 with timezone offset, e.g. 2026-10-27T09:00:00+01:00");
 const areaRef = z.string().min(1).describe("Area name (case-insensitive) or id");
 const uuid = z.uuid();
 const priorities = { none: 0, low: 1, medium: 2, high: 3 } as const;
