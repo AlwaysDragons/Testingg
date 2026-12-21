@@ -1,4 +1,5 @@
 # Changelog (auto-improve loop)
+- Timezone: an unknown or blank timezone in settings now falls back to UTC instead of breaking every assistant tool (migration 27).
 - Memory: the "Add something to remember" field now saves on Return (a multi-line field swallowed Return as a newline, so nothing could be added).
 - Chat: action chips now show "Saved to memory", "Forgot" and "Logged time together" (those tools ran silently before).
 - Memory: multi-line memories stay one line in the chat prompt, and "%"/"_" in a memory search are matched literally instead of as wildcards (migration 18).
