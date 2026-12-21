@@ -7,6 +7,6 @@
 - [done] Siri "Remember … in Forge" (saves a memory hands-free) | H | S
 - [done] "Call back" reminder from a person screen (1 tap → reminder tomorrow 9am) | M | S
 - Undo after deleting an interaction | L | S
-- lawnbros.org admin integration (needs the site's code) | H | L
+- lawnbros.org admin integration (needs the site's code; its admin dashboard already tracks jobs) | H | L
 - Email highlights from Gmail (built once, removed at your request; commit ea8e09d) | M | L
 - Texts via Shortcuts automation → Forge (skipped at your request) | M | M

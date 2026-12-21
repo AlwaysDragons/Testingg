@@ -107,15 +107,18 @@ final class AdminStore {
         let repo = LifeRepository(client: client)
         let cols = "id,name,birthday,last_contacted,notes,gift_ideas,contact_every_days"
         // `phone` arrived in migration 19; if the database isn't updated yet, still show people (without phones).
-        let loadedPeople: [Person]
-        if let rows: [Person] = try? await repo.get("people", ["select": cols + ",phone", "order": "name.asc"]) { loadedPeople = rows }
-        else { loadedPeople = (try? await repo.get("people", ["select": cols, "order": "name.asc"])) ?? [] }
-        let loadedBirthdays: [Birthday] = (try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)])) ?? []
-        let loadedFriends: [Friend] = (try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)])) ?? []
-        let loadedDocuments: [LifeDocument] = (try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"])) ?? []
+        // A failed fetch (offline) keeps what's shown instead of blanking the list.
+        var loadedPeople = try? await repo.get("people", ["select": cols + ",phone", "order": "name.asc"]) as [Person]
+        if loadedPeople == nil { loadedPeople = try? await repo.get("people", ["select": cols, "order": "name.asc"]) as [Person] }
+        let loadedBirthdays = try? await repo.rpc("ai_upcoming_birthdays", ["p_days": .int(60)]) as [Birthday]
+        let loadedFriends = try? await repo.rpc("ai_list_friends", ["p_default_days": .int(Self.defaultCadence)]) as [Friend]
+        let loadedDocuments = try? await repo.get("documents", ["select": "id,title,category,notes,location_note,expires_at,file_path", "order": "title.asc"]) as [LifeDocument]
         // Signed out (or switched account) while loading: don't put that account's people back on screen.
         guard self.client === client else { return }
-        (people, birthdays, friends, documents) = (loadedPeople, loadedBirthdays, loadedFriends, loadedDocuments)
+        if let loadedPeople { people = loadedPeople }
+        if let loadedBirthdays { birthdays = loadedBirthdays }
+        if let loadedFriends { friends = loadedFriends }
+        if let loadedDocuments { documents = loadedDocuments }
     }
 
     // MARK: People

@@ -120,7 +120,7 @@ final class FocusStore {
         let running = Activity<FocusActivityAttributes>.activities
         activity = active == nil ? nil : running.first
         for a in running where a.id != activity?.id { await a.end(nil, dismissalPolicy: .immediate) }
-        totals = (try? await repo.rpc("ai_focus_totals", ["p_days": .int(7)])) ?? []
+        if let t = try? await repo.rpc("ai_focus_totals", ["p_days": .int(7)]) as [Total] { totals = t }   // offline keeps what's shown
     }
 
     func start(area: Area, minutes: Int, store: LifeStore) async {
@@ -155,7 +155,7 @@ final class FocusStore {
             await activity.end(nil, dismissalPolicy: .immediate)
             self.activity = nil
         }
-        totals = (try? await LifeRepository(client: client).rpc("ai_focus_totals", ["p_days": .int(7)])) ?? []
+        if let t = try? await LifeRepository(client: client).rpc("ai_focus_totals", ["p_days": .int(7)]) as [Total] { totals = t }
         if let store { await store.reload(["logs"]) }
     }
 
