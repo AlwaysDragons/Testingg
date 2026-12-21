@@ -89,8 +89,11 @@ enum LifeCoding {
     }
 
     /// "yyyy-MM-dd" in the given calendar's timezone (for `date` columns).
+    /// Always Gregorian (a phone set to the Japanese or Buddhist calendar would otherwise write year 0008 / 2569).
     static func dayString(_ date: Date, calendar: Calendar = .current) -> String {
-        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        var g = Calendar(identifier: .gregorian)
+        g.timeZone = calendar.timeZone
+        let c = g.dateComponents([.year, .month, .day], from: date)
         return String(format: "%04d-%02d-%02d", c.year ?? 0, c.month ?? 0, c.day ?? 0)
     }
 
