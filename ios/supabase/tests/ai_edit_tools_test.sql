@@ -22,9 +22,9 @@ select pg_temp.ok((select last_contacted = '2026-12-10T19:00:00Z' from people wh
 select ai_delete_interaction((select id from interactions where note = 'bowling'));
 select pg_temp.ok((select last_contacted = '2026-12-08T19:00:00Z' from people where name = 'Jake'), 'delete updates last_contacted');
 select pg_temp.fails($$select ai_delete_interaction(gen_random_uuid())$$, 'unknown interaction');
-select ai_delete_person('jake');
+select ai_remove_person('jake');
 select pg_temp.ok((select count(*) from people) = 0 and (select count(*) from interactions) = 0, 'person and history deleted');
-select pg_temp.fails($$select ai_delete_person('nobody')$$, 'unknown person');
+select pg_temp.fails($$select ai_remove_person('nobody')$$, 'unknown person');
 -- metrics
 select ai_record_metric('lifting', 'bodyweight', 85, 'kg');
 update metrics set recorded_at = now() - interval '1 day';

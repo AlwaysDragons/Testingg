@@ -465,7 +465,7 @@ export const TOOLS = {
   delete_person: tool({
     description: "Delete a person and their whole interaction history. Only when the user clearly asks to remove them.",
     schema: z.strictObject({ person: z.string().trim().min(1).max(80) }),
-    toRpc: (i) => ({ fn: "ai_delete_person", args: { p_person: i.person } }),
+    toRpc: (i) => ({ fn: "ai_remove_person", args: { p_person: i.person } }),
   }),
 
   correct_metric: tool({
