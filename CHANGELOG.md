@@ -42,3 +42,4 @@
 - Fixed: a token refresh that finished just after signing out could silently sign you back in on the next launch.
 - Fixed: data still loading when you sign out (habits, captures, check-ins, journal, measurements, money, insights, friends) no longer reappears afterwards.
 - Fixed: logging a habit that was already done today (second widget tap, Watch or Siri) no longer lowers the widget's "habits left" count again.
+- Fixed: when two dashboard reloads overlap (live update + right after a change), an older one finishing last no longer briefly undoes the change you just made.
