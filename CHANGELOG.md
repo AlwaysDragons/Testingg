@@ -1,4 +1,11 @@
 # Changelog (auto-improve loop)
+- Measurements: blank types and zero, negative, NaN or infinite values are rejected instead of skewing the charts (migration 33).
+- Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
+- Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).
+- Habits: a check-off can no longer be dated in the future, and "last 7 days" ignores future-dated logs (migration 30).
+- Subscriptions: changing the price, currency or billing cycle now updates the renewal reminder text instead of leaving the old price (migration 29).
+- Subscriptions: a blank name is rejected instead of saving an unnamed subscription, and a new one needs an amount (migration 28).
+- Timezone: an unknown or blank timezone in settings now falls back to UTC instead of breaking every assistant tool (migration 27).
 - Memory: the "Add something to remember" field now saves on Return (a multi-line field swallowed Return as a newline, so nothing could be added).
 - Chat: action chips now show "Saved to memory", "Forgot" and "Logged time together" (those tools ran silently before).
 - Memory: multi-line memories stay one line in the chat prompt, and "%"/"_" in a memory search are matched literally instead of as wildcards (migration 18).
