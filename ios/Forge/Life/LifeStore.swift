@@ -97,7 +97,7 @@ final class LifeStore {
 
     /// Every table the app shows (core ones here, the rest reloaded by `onTableChange` hooks).
     static let allTables: Set<String> = ["areas", "items", "logs", "metrics", "reminders", "user_settings",
-                                         "ai_messages", "captures", "checkins", "journal_entries", "insights"]
+                                         "ai_messages", "captures", "checkins", "journal_entries", "insights", "people", "interactions"]
 
     func reload(_ tables: Set<String>) async {
         guard let repo else { return }

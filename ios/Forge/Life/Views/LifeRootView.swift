@@ -193,6 +193,7 @@ private struct LifeTabs: View {
                 if tables.contains("checkins") || tables.contains("journal_entries") { Task { await everyday.reload() } }
                 if tables.contains("logs") || tables.contains("items") { Task { await habits.reload() } }
                 if tables.contains("metrics") || tables.contains("areas") { Task { await money.reload() } }
+                if tables.contains("people") || tables.contains("interactions") { Task { await admin.reload() } }
             }]
         }
     }
