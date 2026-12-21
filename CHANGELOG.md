@@ -43,3 +43,4 @@
 - Fixed: data still loading when you sign out (habits, captures, check-ins, journal, measurements, money, insights, friends) no longer reappears afterwards.
 - Fixed: logging a habit that was already done today (second widget tap, Watch or Siri) no longer lowers the widget's "habits left" count again.
 - Fixed: when two dashboard reloads overlap (live update + right after a change), an older one finishing last no longer briefly undoes the change you just made.
+- Fixed: a snoozed reminder could silently never notify if notifications were rescheduled in the same minute it was due (its trigger was rounded down to a time already past).

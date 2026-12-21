@@ -88,7 +88,9 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             content.categoryIdentifier = Self.reminderCategory
             content.threadIdentifier = "reminders"   // grouped
             content.userInfo = ["reminder_id": r.id.uuidString]
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
+            // Seconds too: a snoozed time like 10:10:45 rescheduled at 10:10:20 would otherwise match
+            // 10:10:00, already past, and the notification would never fire.
+            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
             let request = UNNotificationRequest(identifier: Self.prefix + r.id.uuidString,
                                                 content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
             try? await center.add(request)
