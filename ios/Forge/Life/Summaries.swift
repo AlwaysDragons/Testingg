@@ -185,7 +185,11 @@ enum Summaries {
         // Weekly/monthly habits count as done for their whole period, not just the day they were logged.
         let r = item.recurrence?.uppercased() ?? ""
         let period: Calendar.Component = r.contains("FREQ=MONTHLY") ? .month : r.contains("FREQ=WEEKLY") ? .weekOfYear : .day
-        return logs.contains { $0.itemId == item.id && calendar.isDate($0.loggedAt, equalTo: now, toGranularity: period) }
+        // Monday-start weeks like the server's streaks (date_trunc('week')); a Sunday-first locale
+        // would otherwise show Monday's log as "not done" again every Sunday.
+        var cal = calendar
+        if period == .weekOfYear { cal.firstWeekday = 2 }
+        return logs.contains { $0.itemId == item.id && cal.isDate($0.loggedAt, equalTo: now, toGranularity: period) }
     }
 
     /// Workouts you'd expect by now for an even spread over a Monday-start week.
