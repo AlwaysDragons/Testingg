@@ -143,16 +143,23 @@ TASKS.weekly_review = {
 TASKS.journal = {
   instructions: `Task: write the user's journal entry for one day. Call get_day_digest for that date, then call submit_journal.
 - content: first person, past tense, 3-6 short sentences, plain and warm, no headings or emoji. Mention what got done, workouts, how they felt (check-ins) and anything logged. Use only facts from the digest; if the day is empty, say it was a quiet day in one sentence.`,
-  prompt: (p) => `Journal for ${typeof p.date === "string" ? p.date : "today"}.`,
+  prompt: (p) => `Journal for ${isoDate(p.date) ?? "today"}.`,
   tools: ["get_day_digest"],
   finish: finishTool("submit_journal", "Return the journal entry.", z.strictObject({
     content: z.string().trim().min(1).max(2000),
   })),
   effort: "low",
-  after: async ({ result, params, db }) => {
+  after: async ({ result, toolResults, params, db }) => {
     // deno-lint-ignore no-explicit-any
     const r = result as any;
-    const date = typeof params.date === "string" ? params.date : new Date().toISOString().slice(0, 10);
+    // The day the digest covered (the user's local today when no date was sent), never the server's UTC date.
+    const digest = toolResults.findLast((t) => t.name === "get_day_digest")?.result as { date?: unknown } | undefined;
+    let date = isoDate(params.date) ?? isoDate(digest?.date);
+    if (!date) {
+      const { data: ctx } = await db.rpc("ai_get_context", {});
+      date = isoDate(String(ctx?.local_time ?? "").slice(0, 10));
+    }
+    if (!date) return { content: r.content, saved: false };
     const { data } = await db.rpc("ai_save_journal", { p_date: date, p_content: r.content });
     return { content: r.content, saved: data?.action === "saved" };
   },
@@ -193,6 +200,13 @@ TASKS.next_action = {
   })),
   effort: "low",
 };
+
+/** A YYYY-MM-DD string, or null for anything else (task params come straight from the request). */
+export function isoDate(v: unknown): string | null {
+  if (typeof v !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(v)) return null;
+  const d = new Date(`${v}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === v ? v : null;
+}
 
 /** The task for a request's mode; only TASKS' own entries (not "constructor", "__proto__", ...). */
 export function taskFor(mode: string): Task | undefined {
