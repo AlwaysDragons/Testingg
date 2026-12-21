@@ -207,7 +207,8 @@ private struct SubscriptionSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         guard let v = parsed else { return }
-                        let n = name, c = cycle, r = renews
+                        let n = name.trimmingCharacters(in: .whitespacesAndNewlines), c = cycle, r = renews
+                        guard !saving, !n.isEmpty else { return }
                         saving = true
                         Task { defer { saving = false }; if await money.saveSubscription(name: n, amount: v, cycle: c, renewsOn: r) { dismiss() } }
                     }
@@ -278,13 +279,16 @@ private struct AddSavingsSheet: View {
     @State private var saving = false
     @State private var failed = false
 
+    /// The goal as it is now: the sheet's copy goes stale if realtime or another device changes it while open.
+    private var current: Item { store.items.first { $0.id == goal.id } ?? goal }
+
     var body: some View {
         NavigationStack {
             Form {
                 Section {
                     TextField("Amount to add (negative to withdraw)", text: $amount).keyboardType(.numbersAndPunctuation)
                 } footer: {
-                    Text("\(Summaries.money(Savings.saved(goal), currency)) of \(Summaries.money(Savings.target(goal), currency)) saved.")
+                    Text("\(Summaries.money(Savings.saved(current), currency)) of \(Summaries.money(Savings.target(current), currency)) saved.")
                 }
                 .listRowBackground(DS.Palette.surface)
                 if failed, let e = store.lastError {
@@ -299,8 +303,8 @@ private struct AddSavingsSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        guard let v = amount.nonZeroNumber else { return }
-                        let fields = Savings.adding(v, to: goal)
+                        guard !saving, let v = amount.nonZeroNumber else { return }
+                        let fields = Savings.adding(v, to: current)
                         saving = true   // one tap, one deposit
                         Task {
                             await store.perform { try await $0.updateItem(goal.id, fields) }
