@@ -2,6 +2,7 @@ import SwiftUI
 
 @main
 struct ForgeApp: App {
+    @UIApplicationDelegateAdaptor(ForgeAppDelegate.self) private var appDelegate
     @State private var model = AppModel()
 
     var body: some Scene {
@@ -12,6 +13,15 @@ struct ForgeApp: App {
         }
         // Prepares the daily briefing shortly before its notification (Phase 6).
         .backgroundTask(.appRefresh(BriefingService.taskId)) { await BriefingService.backgroundRefresh() }
+    }
+}
+
+/// Registers the notification delegate at launch: a reminder's Done / Snooze button can launch the app
+/// in the background with no window, and iOS only delivers the action to a delegate set by then.
+final class ForgeAppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        MainActor.assumeIsolated { NotificationScheduler.shared.install() }
+        return true
     }
 }
 

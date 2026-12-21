@@ -80,21 +80,24 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             .sorted { $0.1 < $1.1 }
             .prefix(Self.maxPending)
 
-        for (r, fire) in due {
-            let content = UNMutableNotificationContent()
-            content.title = r.title
-            if let notes = r.notes, !notes.isEmpty { content.body = notes }
-            content.sound = .default
-            content.categoryIdentifier = Self.reminderCategory
-            content.threadIdentifier = "reminders"   // grouped
-            content.userInfo = ["reminder_id": r.id.uuidString]
-            // Seconds too: a snoozed time like 10:10:45 rescheduled at 10:10:20 would otherwise match
-            // 10:10:00, already past, and the notification would never fire.
-            let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
-            let request = UNNotificationRequest(identifier: Self.prefix + r.id.uuidString,
-                                                content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
-            try? await center.add(request)
-        }
+        for (r, fire) in due { await add(r, at: fire) }
+    }
+
+    /// One reminder's notification (replaces any pending one for it).
+    private func add(_ r: Reminder, at fire: Date) async {
+        let content = UNMutableNotificationContent()
+        content.title = r.title
+        if let notes = r.notes, !notes.isEmpty { content.body = notes }
+        content.sound = .default
+        content.categoryIdentifier = Self.reminderCategory
+        content.threadIdentifier = "reminders"   // grouped
+        content.userInfo = ["reminder_id": r.id.uuidString]
+        // Seconds too: a snoozed time like 10:10:45 rescheduled at 10:10:20 would otherwise match
+        // 10:10:00, already past, and the notification would never fire.
+        let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: fire)
+        let request = UNNotificationRequest(identifier: Self.prefix + r.id.uuidString,
+                                            content: content, trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false))
+        try? await center.add(request)
     }
 
     /// Schedules (or replaces) a simple local notification for other features (check-ins, briefing, nudges).
@@ -140,17 +143,61 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func handle(action: String, reminder id: UUID) async {
-        guard let store, store.hasLoaded else { pendingActions.append((action, id)); return }
-        guard let r = store.reminders.first(where: { $0.id == id }) else { return }
-        switch action {
-        case "done": await store.completeReminder(r)
-        case "snooze10": await store.snooze(r, until: Date().addingTimeInterval(10 * 60))
-        case "snooze60": await store.snooze(r, until: Date().addingTimeInterval(3600))
-        case "tomorrow":
-            let base = r.remindAt ?? Date()
-            let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: max(base, Date())) ?? Date()
-            await store.snooze(r, until: tomorrow)
-        default: break
+        guard let store, store.hasLoaded else {
+            // Launched in the background by the action button: the dashboard may never load before
+            // iOS suspends the app again, so apply the change straight to the database.
+            if await applyDirect(action: action, reminder: id) { return }
+            pendingActions.append((action, id)); return
         }
+        guard let r = store.reminders.first(where: { $0.id == id }), let change = Self.change(for: action, reminder: r) else { return }
+        await store.updateReminder(r, change.fields())
+    }
+
+    /// What a notification action does to a reminder.
+    enum ActionChange: Equatable {
+        case complete
+        case move(Date)
+
+        func fields(now: Date = Date()) -> Row {
+            switch self {
+            case .complete: return ["completed_at": .of(now)]
+            case .move(let at): return ["remind_at": .of(at), "completed_at": .null]
+            }
+        }
+    }
+
+    /// nil = not a reminder action. A repeating reminder's "Done" moves it to its next occurrence, like Apple Reminders.
+    static func change(for action: String, reminder r: Reminder, now: Date = Date(), calendar: Calendar = .current) -> ActionChange? {
+        switch action {
+        case "done":
+            if let rule = SimpleRRule(r.repeatRule), let at = r.remindAt { return .move(rule.next(after: at)) }
+            return .complete
+        case "snooze10": return .move(now.addingTimeInterval(10 * 60))
+        case "snooze60": return .move(now.addingTimeInterval(3600))
+        case "tomorrow": return .move(calendar.date(byAdding: .day, value: 1, to: max(r.remindAt ?? now, now)) ?? now)
+        default: return nil
+        }
+    }
+
+    /// Applies an action without the dashboard (background launch). Returns false if it couldn't.
+    private func applyDirect(action: String, reminder id: UUID) async -> Bool {
+        guard let client = CloudSync().supabase else { return false }
+        let repo = LifeRepository(client: client)
+        guard let rows: [Reminder] = try? await repo.get("reminders", ["select": "*", "id": "eq.\(id.uuidString.lowercased())"]),
+              var r = rows.first else { return false }
+        let now = Date()
+        guard let change = Self.change(for: action, reminder: r, now: now) else { return true }
+        var f = change.fields(now: now)
+        f["sync_status"] = .string("pending_push")   // the next on-device sync writes it to Apple Reminders
+        f["source_modified_at"] = .of(now)
+        do { try await repo.patch("reminders", id: r.id, f) } catch { return false }
+        // A moved reminder needs its new alert now; the full reschedule runs when the app next opens.
+        if case .move(let at) = change, r.notifyMode == "app",
+           let settings = try? await repo.settings(), settings.notificationsEnabled {
+            r.remindAt = at
+            let fire = QuietHours.adjust(at, start: settings.quietHoursStart, end: settings.quietHoursEnd)
+            if fire > now { await add(r, at: fire) }
+        }
+        return true
     }
 }
