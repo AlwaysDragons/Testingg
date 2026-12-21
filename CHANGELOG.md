@@ -70,3 +70,4 @@
 - AI capture task returns 400 text_required for an empty capture instead of spending a Claude run on it.
 - Sign-out clears today's cached AI briefing so the next account doesn't see it.
 - AI check-ins can be back-filled for an earlier day (submit_checkin takes a date).
+- Widgets no longer show the previous account's data after sign-out, nor made-up sample numbers before the first sync.

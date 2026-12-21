@@ -29,4 +29,9 @@ enum WidgetBridge {
         guard snapshot != WidgetSnapshot.load().map({ var s = $0; s.updated = snapshot.updated; return s }) else { return }
         if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
     }
+
+    /// Signed out: widgets stop showing the previous account's habits and numbers.
+    static func clear() {
+        if let current = WidgetSnapshot.load(), current.line != WidgetSnapshot.empty.line, WidgetSnapshot.empty.save() { WidgetCenter.shared.reloadAllTimelines() }
+    }
 }

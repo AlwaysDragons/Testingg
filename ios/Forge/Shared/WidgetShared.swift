@@ -48,6 +48,10 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         habits: [Habit(id: "h1", title: "Stretch", doneToday: true), Habit(id: "h2", title: "Read 20 min", doneToday: false)],
         readiness: 78)
 
+    /// Nothing to show (signed out, or the app hasn't written a snapshot yet): no made-up numbers.
+    static let empty = WidgetSnapshot(updated: Date(), line: "Open Forge to get started.", dueToday: 0, overdue: 0,
+                                      remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
+
     private static var url: URL? { AppGroup.container?.appendingPathComponent("widget-snapshot.json") }
 
     static func load() -> WidgetSnapshot? {

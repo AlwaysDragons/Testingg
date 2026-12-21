@@ -57,6 +57,7 @@ final class LifeStore {
         // Signed out: the previous account's reminder notifications must not keep firing
         // (remindersChanged skips a disconnected store, so nothing else clears them).
         Task { await NotificationScheduler.shared.reschedule([], settings: nil) }
+        WidgetBridge.clear()
     }
 
     var isConnected: Bool { repo != nil }
