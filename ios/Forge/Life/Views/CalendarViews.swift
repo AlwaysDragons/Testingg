@@ -43,6 +43,7 @@ struct PlanDaySheet: View {
     @State private var selected: Set<TimeBlockPlan.Block> = []
     @State private var loading = false
     @State private var error: String?
+    @State private var addError: String?
 
     var body: some View {
         NavigationStack {
@@ -51,18 +52,26 @@ struct PlanDaySheet: View {
                     Section { ProgressView("Drafting your day").frame(maxWidth: .infinity) }.listRowBackground(DS.Palette.surface)
                 } else if let plan {
                     if let note = plan.note { Section { Text(note).font(DS.Typo.body) }.listRowBackground(DS.Palette.surface) }
-                    Section {
-                        ForEach(plan.blocks, id: \.self) { b in
-                            Button {
-                                if selected.contains(b) { selected.remove(b) } else { selected.insert(b) }
-                            } label: {
-                                ListRow(title: b.title, subtitle: range(b), symbol: selected.contains(b) ? "checkmark.circle.fill" : "circle",
-                                        accent: selected.contains(b) ? DS.Palette.accent : DS.Palette.secondary)
+                    if plan.blocks.isEmpty {
+                        Section { EmptyState(symbol: "calendar", title: "Nothing to plan", message: "No free slots or open tasks to block out today.") }
+                            .listRowBackground(DS.Palette.surface)
+                    } else {
+                        Section {
+                            ForEach(plan.blocks, id: \.self) { b in
+                                Button {
+                                    if selected.contains(b) { selected.remove(b) } else { selected.insert(b) }
+                                } label: {
+                                    ListRow(title: b.title, subtitle: range(b), symbol: selected.contains(b) ? "checkmark.circle.fill" : "circle",
+                                            accent: selected.contains(b) ? DS.Palette.accent : DS.Palette.secondary)
+                                }
+                                .buttonStyle(.plain)
                             }
-                            .buttonStyle(.plain)
-                        }
-                    } footer: { Text("Choose the blocks to add to your calendar.") }
-                    .listRowBackground(DS.Palette.surface)
+                        } footer: { Text("Choose the blocks to add to your calendar.") }
+                        .listRowBackground(DS.Palette.surface)
+                    }
+                    if let addError {
+                        Section { Text(addError).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                    }
                 } else if let error {
                     Section { Text(error).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
@@ -72,9 +81,14 @@ struct PlanDaySheet: View {
             .navigationTitle("Plan my day")
             .navigationBarTitleDisplayMode(.inline)
             .safeAreaInset(edge: .bottom) {
-                if plan != nil {
+                if let plan, !plan.blocks.isEmpty {
                     Button("Add \(selected.count) to calendar") {
-                        calendar.add(blocks: plan?.blocks.filter(selected.contains) ?? [])
+                        // Stay open with a reason when nothing was written (no access, read-only calendar).
+                        guard calendar.add(blocks: plan.blocks.filter(selected.contains)) > 0 else {
+                            addError = calendar.lastError ?? "Couldn't add to your calendar. Check Calendar access in Settings."
+                            DS.Haptics.warning()
+                            return
+                        }
                         DS.Haptics.success()
                         dismiss()
                     }

@@ -44,3 +44,4 @@
 - Person screen: a failed history delete brings the entry back instead of hiding it, and "Call back tomorrow" can't create two reminders on a double tap.
 - Focus and What now?: End session, Start focus and Mark done ignore a second tap while the first is still running.
 - Weekly review: a suggestion that fails to add is un-ticked so it can be retried, and items land at 9:00 next Monday even across a DST change; check-in ignores a whitespace-only line.
+- Plan my day: stays open with a reason when no blocks could be written to the calendar (it closed with a success tap before), and an empty draft shows "Nothing to plan" instead of a blank list.
