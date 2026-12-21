@@ -24,10 +24,11 @@ struct CheckinSheet: View {
                 }
                 Spacer()
                 Button("Save") {
+                    guard !saving else { return }
                     saving = true
                     Task {
                         // Stays open with the error if saving fails, so nothing typed is lost.
-                        if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: line, notes: nil) {
+                        if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: trimmedLine, notes: nil) {
                             DS.Haptics.success()
                             dismiss()
                         }
@@ -35,7 +36,7 @@ struct CheckinSheet: View {
                     }
                 }
                 .buttonStyle(PrimaryButtonStyle())
-                .disabled((mood == nil && energy == nil && line.isEmpty) || saving)
+                .disabled((mood == nil && energy == nil && trimmedLine.isEmpty) || saving)
             }
             .padding(DS.Space.m)
             .dsScreen()
@@ -55,6 +56,8 @@ struct CheckinSheet: View {
         }
         .presentationDetents([.medium, .large])
     }
+
+    private var trimmedLine: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     private func load() {
         let c = everyday.checkin(type: type)
@@ -162,8 +165,13 @@ struct WeeklyReviewView: View {
     private func accept(_ s: WeeklyReview.Suggestion) {
         guard !added.contains(s), let area = store.area(named: s.area) ?? store.visibleAreas.first else { return }
         added.insert(s)
-        let monday = Calendar.current.date(byAdding: .day, value: 7, to: EverydayStore.weekStart())?.addingTimeInterval(9 * 3600)
-        Task { await store.addItem(to: area, title: s.title, due: monday) }
+        let cal = Calendar.current
+        // Next Monday 9:00 wall-clock (DST-safe, unlike adding 9 hours to midnight).
+        let monday = cal.date(byAdding: .day, value: 7, to: EverydayStore.weekStart()).flatMap { cal.date(bySettingHour: 9, minute: 0, second: 0, of: $0) }
+        Task {
+            // Un-tick it if the save failed, so it can be tried again.
+            if !(await store.addItem(to: area, title: s.title, due: monday)) { added.remove(s) }
+        }
     }
 }
 
