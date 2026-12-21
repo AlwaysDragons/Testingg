@@ -44,6 +44,32 @@ struct ItemDetailView: View {
     }
     private var area: Area? { store.area(item.areaId) }
 
+    /// Job board details (data.price / client / address / phone), shown only when the item has them.
+    @ViewBuilder private var jobSection: some View {
+        let d = current.data
+        let price = d["price"]?.double
+        let client = d["client"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = d["address"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let phone = d["phone"]?.string?.filter { $0.isNumber || $0 == "+" }
+        if price != nil || client?.isEmpty == false || address?.isEmpty == false || phone?.isEmpty == false {
+            Section("Job") {
+                if let price { LabeledContent("Price", value: Summaries.number(price) + (area?.config["currency"]?.string.map { " " + $0 } ?? "")) }
+                if let client, !client.isEmpty { LabeledContent("Client", value: client) }
+                if let address, !address.isEmpty {
+                    if let url = URL(string: "maps://?q=" + (address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
+                        Link(destination: url) { Label(address, systemImage: "map") }
+                    } else {
+                        LabeledContent("Address", value: address)
+                    }
+                }
+                if let phone, !phone.isEmpty, let url = URL(string: "tel:" + phone) {
+                    Link(destination: url) { Label(phone, systemImage: "phone") }
+                }
+            }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
     var body: some View {
         Form {
             Section {
@@ -78,6 +104,8 @@ struct ItemDetailView: View {
                     .textInputAutocapitalization(.never)
             }
             .listRowBackground(DS.Palette.surface)
+
+            jobSection
 
             let children = store.children(of: current)
             Section {
