@@ -42,3 +42,4 @@
 - Savings: adding to a goal uses its latest saved amount (a sheet left open could overwrite a newer deposit), and subscription names are trimmed so " Netflix" doesn't become a second subscription.
 - Item detail: a failed milestone add puts the text back, and "Remind me at the due time" can't create two reminders on a double tap.
 - Person screen: a failed history delete brings the entry back instead of hiding it, and "Call back tomorrow" can't create two reminders on a double tap.
+- Focus and What now?: End session, Start focus and Mark done ignore a second tap while the first is still running.

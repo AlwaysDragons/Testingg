@@ -46,6 +46,7 @@ struct FocusSheet: View {
     @State private var minutes = 25
     @State private var starting = false
     @State private var startFailed = false
+    @State private var ending = false
     private let lengths = [15, 25, 45, 60]
 
     var body: some View {
@@ -58,8 +59,13 @@ struct FocusSheet: View {
                         .font(DS.Typo.hero)
                         .multilineTextAlignment(.center)
                     Spacer()
-                    Button("End session") { Task { await focus.end(store: store); DS.Haptics.success() } }
-                        .buttonStyle(PrimaryButtonStyle())
+                    Button("End session") {
+                        guard !ending else { return }   // one tap, one end
+                        ending = true
+                        Task { await focus.end(store: store); DS.Haptics.success(); ending = false }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(ending)
                 } else {
                     Picker("Area", selection: $areaId) {
                         ForEach(store.visibleAreas) { Text($0.name).tag(UUID?.some($0.id)) }
@@ -118,6 +124,7 @@ struct NextActionSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var result: NextAction?
     @State private var error: String?
+    @State private var acting = false
 
     var body: some View {
         NavigationStack {
@@ -160,11 +167,19 @@ struct NextActionSheet: View {
     private func actions(for o: NextAction.Option) -> some View {
         if let minutes = o.minutes, let area = o.area.flatMap(store.area(named:)) ?? o.itemId.flatMap({ id in store.items.first { $0.id == id } }).flatMap({ store.area($0.areaId) }) {
             Button("Start \(minutes) min focus") {
+                guard !acting else { return }
+                acting = true
                 Task { await focus.start(area: area, minutes: minutes, store: store); dismiss() }
             }
+            .disabled(acting)
         }
         if let id = o.itemId, let item = store.items.first(where: { $0.id == id }) {
-            Button("Mark done") { Task { await store.setDone(item, true); DS.Haptics.success(); dismiss() } }
+            Button("Mark done") {
+                guard !acting else { return }
+                acting = true
+                Task { await store.setDone(item, true); DS.Haptics.success(); dismiss() }
+            }
+            .disabled(acting)
         }
     }
 
