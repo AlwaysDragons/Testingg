@@ -40,3 +40,4 @@
 - Nutrition quick log: Log meal waits for the save and stays open with the error on failure (it closed instantly before), ignores unparseable numbers, and supplements can't be double-logged by a quick double tap.
 - Reminders: Return on an empty quick-add field does nothing (it asked for notification permission), and whitespace-only notes are cleared instead of saved.
 - Savings: adding to a goal uses its latest saved amount (a sheet left open could overwrite a newer deposit), and subscription names are trimmed so " Netflix" doesn't become a second subscription.
+- Item detail: a failed milestone add puts the text back, and "Remind me at the due time" can't create two reminders on a double tap.

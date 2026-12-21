@@ -19,6 +19,7 @@ struct ItemDetailView: View {
     @State private var newMilestone = ""
     @State private var loaded = false
     @State private var deleted = false
+    @State private var creatingReminder = false
 
     private var current: Item { store.items.first { $0.id == item.id } ?? item }
     /// The open reminder tied to this to-do (finishing either one finishes both).
@@ -32,8 +33,13 @@ struct ItemDetailView: View {
             Button("Remind me at the due time", systemImage: "bell") {
                 let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
                 let at = max(due, Date().addingTimeInterval(60))
-                Task { if await store.createReminder(title: t.isEmpty ? current.title : t, at: at, area: area, item: current) { DS.Haptics.success() } }
+                creatingReminder = true   // the link only shows after reload; block a second reminder meanwhile
+                Task {
+                    if await store.createReminder(title: t.isEmpty ? current.title : t, at: at, area: area, item: current) { DS.Haptics.success() }
+                    creatingReminder = false
+                }
             }
+            .disabled(creatingReminder)
         }
     }
     private var area: Area? { store.area(item.areaId) }
@@ -86,9 +92,11 @@ struct ItemDetailView: View {
                 }
                 TextField("Add milestone", text: $newMilestone)
                     .onSubmit {
-                        let t = newMilestone
+                        let t = newMilestone.trimmingCharacters(in: .whitespacesAndNewlines)
+                        guard !t.isEmpty, let area else { return }
                         newMilestone = ""
-                        if let area { Task { await store.addItem(to: area, title: t, parent: current) } }
+                        // Put the text back if the save fails (and nothing new was typed).
+                        Task { if !(await store.addItem(to: area, title: t, parent: current)), newMilestone.isEmpty { newMilestone = t } }
                     }
             } header: {
                 Text("Milestones")
