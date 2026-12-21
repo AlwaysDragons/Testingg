@@ -56,7 +56,7 @@ struct ItemDetailView: View {
                 if let price { LabeledContent("Price", value: Summaries.number(price) + (area?.config["currency"]?.string.map { " " + $0 } ?? "")) }
                 if let client, !client.isEmpty { LabeledContent("Client", value: client) }
                 if let address, !address.isEmpty {
-                    if let url = URL(string: "maps://?q=" + (address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
+                    if let url = URL(string: "https://maps.apple.com/?q=" + (address.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "")) {
                         Link(destination: url) { Label(address, systemImage: "map") }
                     } else {
                         LabeledContent("Address", value: address)
