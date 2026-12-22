@@ -80,7 +80,7 @@ Deno.serve(async (req) => {
   // A trailing user turn means the last request failed before a reply; don't send two user turns.
   if (history.length && history[history.length - 1].role === "user") history.pop();
 
-  const { error: saveError } = await db.from("ai_messages").insert({ role: "user", content: message });
+  const { data: saved, error: saveError } = await db.from("ai_messages").insert({ role: "user", content: message }).select("id").single();
   if (saveError) return json({ error: "save_failed" }, 500);
 
   // Per-request facts go in the user turn (not the system prompt) so the cached prefix stays stable.
@@ -111,6 +111,8 @@ Deno.serve(async (req) => {
   } catch (err) {
     // Log details server-side only; the app gets a generic error.
     console.error("ai-agent failed", err);
+    // The app hands the text back for a resend: drop this turn's saved copy so it isn't in the history twice.
+    if (saved?.id) await db.from("ai_messages").delete().eq("id", saved.id);
     return failure(err);
   }
 });
