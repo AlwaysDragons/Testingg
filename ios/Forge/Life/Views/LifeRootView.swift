@@ -82,6 +82,7 @@ private struct LifeTabs: View {
             TodayView().tabItem { Label("Today", systemImage: "sun.max") }
             LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
         }
+        .dsMinimizingTabBar()
         .tint(DS.Palette.primary)
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {

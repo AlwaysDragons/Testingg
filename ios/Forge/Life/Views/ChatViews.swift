@@ -17,7 +17,8 @@ struct ChatBar: View {
             .foregroundStyle(DS.Palette.secondary)
             .padding(.horizontal, DS.Space.m)
             .padding(.vertical, DS.Space.m - 2)
-            .background(.regularMaterial, in: Capsule())
+            .contentShape(Capsule())
+            .dsGlass(in: Capsule(), interactive: true)
         }
         .buttonStyle(.plain)
         .padding(.horizontal, DS.Space.m)

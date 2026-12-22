@@ -82,3 +82,6 @@
 - Fixed: a chat turn that fails on the server no longer leaves your message saved, so resending it doesn't duplicate it in the history.
 - Fixed: a habit set to "Weekends don't count" no longer shows as a habit left on weekends (Today strip, widget).
 - Fixed: a savings goal is only marked done once the full target is saved (99.6 of 100 no longer rounds to done).
+- Settings reorganized into Account, Dashboard, Training and Assistant groups, with icons and status lines (Cloud sync shows who's signed in; missing keys are pointed out).
+- New Training & health screen in the app's style replaces the old Training sheet. Sync shows progress and errors (the old screen hid them), Hevy setup links to API keys, and training-day buttons each respond on their own.
+- Liquid Glass: CI builds with the newest Xcode (iOS 26+ SDK), which brings the glass tab bar, navigation bars and sheets; the chat bar is glass and the tab bar shrinks on scroll. Older iOS versions fall back to the previous look.

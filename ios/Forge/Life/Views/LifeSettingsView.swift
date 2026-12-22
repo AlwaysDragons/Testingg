@@ -4,47 +4,66 @@ import SwiftUI
 struct LifeSettingsView: View {
     @Environment(LifeStore.self) private var store
     @Environment(CloudSync.self) private var cloud
-    @State private var showLegacySettings = false
+    @Environment(AppModel.self) private var model
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    NavigationLink("Areas") { AreasSettingsView() }
-                    NavigationLink("Features") { FeaturesSettingsView() }
-                    NavigationLink("Reminders and notifications") { RemindersSettingsView() }
-                    if store.isEnabled(.calendar) { NavigationLink("Calendar") { CalendarSettingsView() } }
-                }
+                    NavigationLink { CloudSettingsView() } label: {
+                        row("Cloud sync", "icloud", detail: cloudDetail)
+                    }
+                } header: { Text("Account") }
                 .listRowBackground(DS.Palette.surface)
+
                 Section {
-                    Button("Training, Hevy and Apple Health") { showLegacySettings = true }
-                    NavigationLink("Cloud sync") { CloudSettingsView() }
-                    NavigationLink("API keys") { APIKeysSettingsView() }
-                    NavigationLink("Connect Claude") { ConnectorSettingsView() }
-                    NavigationLink("Memory") { MemorySettingsView() }
-                } footer: {
-                    Text(cloud.isSignedIn ? "Signed in. Changes sync in real time." : "Not signed in.")
-                }
+                    NavigationLink { AreasSettingsView() } label: { row("Areas", "square.grid.2x2") }
+                    NavigationLink { FeaturesSettingsView() } label: { row("Features", "switch.2") }
+                    NavigationLink { RemindersSettingsView() } label: { row("Reminders and notifications", "bell") }
+                    if store.isEnabled(.calendar) {
+                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar") }
+                    }
+                } header: { Text("Dashboard") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    NavigationLink { TrainingSettingsView() } label: {
+                        row("Training & health", "figure.strengthtraining.traditional",
+                            detail: model.hasHevy ? "Hevy and Apple Health" : "Add your Hevy key")
+                    }
+                } header: { Text("Training") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    NavigationLink { APIKeysSettingsView() } label: {
+                        row("API keys", "key", detail: model.hasClaude ? nil : "Add your Claude key")
+                    }
+                    NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
+                    NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
+                } header: { Text("Assistant") }
                 .listRowBackground(DS.Palette.surface)
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Settings")
-            .sheet(isPresented: $showLegacySettings) { LegacySettingsSheet() }
         }
     }
-}
 
-/// The existing Forge Settings screen, presented as-is.
-private struct LegacySettingsSheet: View {
-    @Environment(AppModel.self) private var model
-    @Environment(CloudSync.self) private var cloud
-    var body: some View {
-        SettingsView()
-            .environment(model)
-            .environment(cloud)
-            .tint(Theme.accent)
-            .environment(\.colorScheme, .dark)
+    private var cloudDetail: String {
+        if case .signedIn(let email) = cloud.auth { return email.isEmpty ? "Signed in" : email }
+        return "Not signed in"
+    }
+
+    /// One settings row: monochrome symbol, title and an optional secondary line.
+    private func row(_ title: String, _ symbol: String, detail: String? = nil) -> some View {
+        Label {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(DS.Typo.body).foregroundStyle(DS.Palette.primary)
+                if let detail { Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+            }
+        } icon: {
+            Image(systemName: symbol).foregroundStyle(DS.Palette.secondary)
+        }
     }
 }
 
