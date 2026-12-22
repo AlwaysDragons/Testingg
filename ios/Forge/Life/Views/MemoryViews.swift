@@ -28,6 +28,7 @@ struct MemorySettingsView: View {
 
     var body: some View {
         Form {
+            SignInNotice()
             Section {
                 TextField("Add something to remember", text: $newText)
                     .submitLabel(.done)

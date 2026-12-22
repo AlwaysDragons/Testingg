@@ -25,6 +25,7 @@ struct ConnectorSettingsView: View {
 
     var body: some View {
         Form {
+            SignInNotice()
             if let newURL {
                 Section {
                     Text(newURL)

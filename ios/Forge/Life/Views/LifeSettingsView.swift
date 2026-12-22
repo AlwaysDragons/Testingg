@@ -75,6 +75,7 @@ struct AreasSettingsView: View {
 
     var body: some View {
         List {
+            SignInNotice()
             Section {
                 ForEach(store.areas) { area in
                     HStack(spacing: DS.Space.m) {
@@ -130,6 +131,7 @@ struct FeaturesSettingsView: View {
 
     var body: some View {
         Form {
+            SignInNotice()
             Section {
                 ForEach(Feature.allCases) { feature in
                     Toggle(feature.title, isOn: Binding(
@@ -141,10 +143,10 @@ struct FeaturesSettingsView: View {
                 Text("Features stay out of sight until you turn them on.")
             }
             .listRowBackground(DS.Palette.surface)
+            .disabled(store.settings == nil)
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Features")
-        .disabled(store.settings == nil)
     }
 }

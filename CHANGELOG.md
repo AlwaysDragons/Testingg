@@ -87,3 +87,4 @@
 - Liquid Glass: CI builds with the newest Xcode (iOS 26+ SDK), which brings the glass tab bar, navigation bars and sheets; the chat bar is glass and the tab bar shrinks on scroll. Older iOS versions fall back to the previous look.
 - Fixed: buttons and links now use the accent color, so they look tappable instead of like plain text.
 - Fixed: area icon picker responds to taps anywhere in each icon's circle, not just on the glyph.
+- Fixed: settings toggles no longer flip and snap back when you're signed out. Screens whose settings live in your account (Features, Reminders, Areas, Memory, Use Forge in Claude) show "Sign in to change these" with a link to Cloud sync, and their controls stay greyed until you're signed in.

@@ -232,6 +232,7 @@ struct RemindersSettingsView: View {
 
     var body: some View {
         Form {
+            SignInNotice()
             Section {
                 Toggle("Notifications", isOn: Binding(
                     get: { store.settings?.notificationsEnabled ?? false },
@@ -259,6 +260,7 @@ struct RemindersSettingsView: View {
                 Text("Alerts that fall in quiet hours arrive when they end. Non-essential notifications stay off until you turn them on.")
             }
             .listRowBackground(DS.Palette.surface)
+            .disabled(store.settings == nil)   // saved to your account: nothing to change until it's loaded
 
             Section {
                 if !sync.authorized {
