@@ -81,3 +81,4 @@
 - Fixed: the chat's "Still working on that" note goes away once the delayed reply arrives.
 - Fixed: a chat turn that fails on the server no longer leaves your message saved, so resending it doesn't duplicate it in the history.
 - Fixed: a habit set to "Weekends don't count" no longer shows as a habit left on weekends (Today strip, widget).
+- Fixed: a savings goal is only marked done once the full target is saved (99.6 of 100 no longer rounds to done).
