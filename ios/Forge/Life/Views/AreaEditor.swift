@@ -42,7 +42,9 @@ struct AreaEditor: View {
                                 .frame(width: 40, height: 40)
                                 .foregroundStyle(currentIcon == s ? DS.Palette.area(hex: color) : DS.Palette.secondary)
                                 .background(currentIcon == s ? DS.Palette.raised : .clear, in: Circle())
+                                .contentShape(Circle())   // the whole circle is tappable, not just the glyph
                                 .onTapGesture { icon = s }
+                                .accessibilityAddTraits(.isButton)
                                 .accessibilityLabel(s)
                                 .accessibilityAddTraits(currentIcon == s ? [.isButton, .isSelected] : .isButton)
                         }

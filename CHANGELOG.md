@@ -86,3 +86,4 @@
 - New Training & health screen in the app's style replaces the old Training sheet. Sync shows progress and errors (the old screen hid them), Hevy setup links to API keys, and training-day buttons each respond on their own.
 - Liquid Glass: CI builds with the newest Xcode (iOS 26+ SDK), which brings the glass tab bar, navigation bars and sheets; the chat bar is glass and the tab bar shrinks on scroll. Older iOS versions fall back to the previous look.
 - Fixed: buttons and links now use the accent color, so they look tappable instead of like plain text.
+- Fixed: area icon picker responds to taps anywhere in each icon's circle, not just on the glyph.
