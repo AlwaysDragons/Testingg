@@ -83,7 +83,7 @@ private struct LifeTabs: View {
             LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
         }
         .dsMinimizingTabBar()
-        .tint(DS.Palette.primary)
+        .tint(DS.Palette.accent)   // buttons and links read as tappable, not as plain text
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {
             await store.connect(cloud.supabase)

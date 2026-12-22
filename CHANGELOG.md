@@ -85,3 +85,4 @@
 - Settings reorganized into Account, Dashboard, Training and Assistant groups, with icons and status lines (Cloud sync shows who's signed in; missing keys are pointed out).
 - New Training & health screen in the app's style replaces the old Training sheet. Sync shows progress and errors (the old screen hid them), Hevy setup links to API keys, and training-day buttons each respond on their own.
 - Liquid Glass: CI builds with the newest Xcode (iOS 26+ SDK), which brings the glass tab bar, navigation bars and sheets; the chat bar is glass and the tab bar shrinks on scroll. Older iOS versions fall back to the previous look.
+- Fixed: buttons and links now use the accent color, so they look tappable instead of like plain text.
