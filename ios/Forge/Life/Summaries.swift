@@ -126,7 +126,7 @@ enum Summaries {
         var t = Today()
         for item in items where !item.isDone {
             if item.isHabit {
-                if !isLoggedToday(item, logs, now: now, calendar: calendar) { t.habitsLeft += 1 }
+                if !isLoggedToday(item, logs, now: now, calendar: calendar), !isSkipDay(item, now: now, calendar: calendar) { t.habitsLeft += 1 }
             } else if isOverdue(item, now: now, calendar: calendar) {
                 t.overdue += 1
             } else if let due = item.dueDate, calendar.isDate(due, inSameDayAs: now) {
@@ -191,6 +191,13 @@ enum Summaries {
     // MARK: Helpers
 
     /// Overdue = due before today, or due earlier today at a specific time that has passed.
+    /// A daily habit's day that doesn't count (data.skip_days, ISO weekdays: 6, 7 = weekend), like the server's streaks.
+    static func isSkipDay(_ item: Item, now: Date, calendar: Calendar) -> Bool {
+        guard let skip = item.data["skip_days"]?.array.compactMap(\.int), !skip.isEmpty else { return false }
+        let iso = (calendar.component(.weekday, from: now) + 5) % 7 + 1   // Monday = 1 ... Sunday = 7
+        return skip.contains(iso)
+    }
+
     static func isOverdue(_ item: Item, now: Date, calendar: Calendar) -> Bool {
         guard !item.isDone, let due = item.dueDate else { return false }
         if due < calendar.startOfDay(for: now) { return true }
