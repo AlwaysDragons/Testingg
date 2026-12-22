@@ -26,6 +26,8 @@ final class ChatStore {
     private var client: SupabaseClient?
     /// Overlapping reloads (realtime + after a reply) can finish out of order; only the newest applies.
     @ObservationIgnored private var reloadGeneration = 0
+    /// When the message behind each "Still working" note was sent (a reply saved after it replaces the note).
+    @ObservationIgnored private var stillWorkingSince: [UUID: Date] = [:]
     /// Called with the reply's device actions (EventKit writes happen on-device, Phase 5.5).
     /// On-device facts for the assistant (today's calendar, gym day). Calendar data never leaves the phone otherwise.
     @ObservationIgnored var deviceContext: @MainActor () -> String? = { nil }
@@ -49,7 +51,10 @@ final class ChatStore {
             // A newer reload started, or you signed out, while this one was loading.
             guard generation == reloadGeneration, self.client === client else { return }
             // Keep local-only lines (errors, pending) that the server doesn't have.
-            let local = messages.filter { m in m.isError }
+            // The "Still working" note goes once a reply newer than it has been saved.
+            let local = messages.filter { m in
+                m.isError && !(m.content == Self.stillWorking && rows.contains { $0.role == "assistant" && $0.createdAt > (stillWorkingSince[m.id] ?? m.createdAt).addingTimeInterval(-5) })
+            }
             let actionsById = Dictionary(messages.map { ($0.id, $0.actions) }, uniquingKeysWith: { a, _ in a })
             // Lines added locally have their own ids; match their action labels to the saved row by text.
             let actionsByText = Dictionary(messages.filter { !$0.actions.isEmpty }.map { ($0.content ?? "", $0.actions) }, uniquingKeysWith: { _, b in b })
@@ -71,6 +76,8 @@ final class ChatStore {
         isPresented = true
     }
 
+    nonisolated static let stillWorking = "Still working on that. The reply will show up here when it's done."
+
     /// Same limit as the ai-agent function (MAX_MESSAGE_CHARS).
     nonisolated static let maxChars = 4000
 
@@ -87,7 +94,8 @@ final class ChatStore {
             if draft.isEmpty { draft = message }
             return
         }
-        messages.append(ChatMessage(id: UUID(), role: "user", content: message, createdAt: Date()))
+        let sentAt = Date()
+        messages.append(ChatMessage(id: UUID(), role: "user", content: message, createdAt: sentAt))
         isSending = true
         defer { isSending = false }
         do {
@@ -99,7 +107,9 @@ final class ChatStore {
         } catch where Self.mayStillBeRunning(error) {
             // The server may still finish (and save) this turn: don't hand the text back for a resend
             // that would repeat its changes. The saved reply shows up on the next reloads.
-            messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Still working on that. The reply will show up here when it's done.", createdAt: Date(), isError: true))
+            let note = ChatMessage(id: UUID(), role: "assistant", content: Self.stillWorking, createdAt: Date(), isError: true)
+            stillWorkingSince[note.id] = sentAt
+            messages.append(note)
             Task { [weak self] in
                 for delay in [20, 60] {
                     try? await Task.sleep(for: .seconds(delay))

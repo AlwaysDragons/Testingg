@@ -78,3 +78,4 @@
 - Job details (price, client, address → Maps, phone → call) show on a job's detail screen.
 - Fixed: people, friends, birthdays, documents and focus totals no longer go blank when a reload fails offline.
 - Added: the dashboard is cached on the phone, so opening Forge without signal shows your last loaded day (removed on sign-out, tied to your account).
+- Fixed: the chat's "Still working on that" note goes away once the delayed reply arrives.
