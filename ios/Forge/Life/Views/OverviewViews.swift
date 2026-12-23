@@ -16,7 +16,7 @@ struct OverviewCard: View {
                         Image(systemName: "chevron.right").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(PressableCardStyle())
             }
         }
         .padding(.vertical, -DS.Space.xs)

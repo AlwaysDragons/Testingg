@@ -28,6 +28,7 @@ struct TodayView: View {
     var body: some View {
         NavigationStack {
             List {
+                SignInNotice(title: "Sign in to see your day", message: "Tasks, reminders and habits come from your account. Set up Cloud sync first.")
                 everydaySection
                 if store.isEnabled(.insights) { InsightsSection() }
                 if useTimeline {

@@ -48,7 +48,7 @@ struct HomeView: View {
                                 NavigationLink(value: area.id) {
                                     AreaCard(area: area, hero: hero(for: area))
                                 }
-                                .buttonStyle(.plain)
+                                .buttonStyle(PressableCardStyle())
                                 .contextMenu { cardMenu(area) }
                             }
                         }

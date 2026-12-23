@@ -220,6 +220,16 @@ struct PrimaryButtonStyle: ButtonStyle {
     }
 }
 
+/// Cards and tiles: shrink slightly while pressed, so a tap feels answered (short spring, no bounce).
+struct PressableCardStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(DS.Motion.quick, value: configuration.isPressed)
+    }
+}
+
 // MARK: - Gallery (Previews in light and dark)
 
 struct DesignGallery: View {
