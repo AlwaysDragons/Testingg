@@ -209,11 +209,12 @@ struct TodayStrip: View {
             cell(today.habitsLeft, "habits left", color: DS.Palette.primary)
         }
         .dsCard(padding: DS.Space.m)
+        .animation(DS.Motion.spring, value: [today.dueToday, today.overdue, today.remindersDue, today.habitsLeft])
     }
 
     private func cell(_ n: Int, _ label: String, color: Color) -> some View {
         VStack(spacing: 2) {
-            Text("\(n)").font(DS.Typo.bodyEmphasis).monospacedDigit().foregroundStyle(n == 0 ? DS.Palette.secondary : color)
+            Text("\(n)").font(DS.Typo.bodyEmphasis).monospacedDigit().contentTransition(.numericText()).foregroundStyle(n == 0 ? DS.Palette.secondary : color)
             Text(label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity)

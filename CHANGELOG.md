@@ -91,3 +91,4 @@
 - Added: a "Set up Forge" checklist on Home (Cloud sync, Claude key, Apple Health, Hevy), with each step one tap away; it goes away once sync and the Claude key are done.
 - Today shows "Sign in to see your day" with a link to Cloud sync when you're signed out.
 - Home cards and overview rows shrink slightly while pressed, so taps feel answered.
+- Today strip counts roll smoothly when they change.
