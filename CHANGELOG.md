@@ -88,3 +88,4 @@
 - Fixed: buttons and links now use the accent color, so they look tappable instead of like plain text.
 - Fixed: area icon picker responds to taps anywhere in each icon's circle, not just on the glyph.
 - Fixed: settings toggles no longer flip and snap back when you're signed out. Screens whose settings live in your account (Features, Reminders, Areas, Memory, Use Forge in Claude) show "Sign in to change these" with a link to Cloud sync, and their controls stay greyed until you're signed in.
+- Added: a "Set up Forge" checklist on Home (Cloud sync, Claude key, Apple Health, Hevy), with each step one tap away; it goes away once sync and the Claude key are done.

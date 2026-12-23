@@ -30,12 +30,9 @@ struct HomeView: View {
                     if let pr = celebrations.pr {
                         PRBanner(pr: pr) { withAnimation(DS.Motion.spring) { celebrations.pr = nil } }
                     }
+                    if SetupCard.isNeeded(cloud: cloud, model: model) { SetupCard() }
                     if !cloud.isSignedIn {
-                        DSCard {
-                            EmptyState(symbol: "icloud", title: "Connect your dashboard",
-                                       message: "Sign in to Supabase to sync areas, tasks and metrics.",
-                                       actionTitle: "Set up") { showCloud = true }
-                        }
+                        EmptyView()   // the setup card covers it
                     } else if store.hasLoaded && store.homeAreas.isEmpty {
                         DSCard {
                             EmptyState(symbol: "square.grid.2x2", title: "No areas on Home",
