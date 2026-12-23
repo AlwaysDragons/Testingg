@@ -66,22 +66,25 @@ struct ChatSheet: View {
                     TextField("Message", text: $chat.draft, axis: .vertical)
                         .lineLimit(1...5)
                         .focused($focused)
-                        .padding(.horizontal, DS.Space.m)
+                        .padding(.leading, DS.Space.m)
                         .padding(.vertical, DS.Space.s + 2)
-                        .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
                     Button {
                         let text = chat.draft
                         chat.draft = ""
+                        DS.Haptics.tap()
                         Task { await chat.send(text) }
                     } label: {
-                        Image(systemName: "arrow.up.circle.fill").font(.title2)
+                        Image(systemName: "arrow.up.circle.fill").font(.title)
+                            .symbolRenderingMode(.hierarchical)
                     }
                     .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.isSending)
+                    .padding(.trailing, DS.Space.xs)
+                    .padding(.bottom, 3)
                     .accessibilityLabel("Send")
                 }
+                .dsGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.horizontal, DS.Space.m)
-                .padding(.vertical, DS.Space.s)
-                .background(DS.Palette.background)
+                .padding(.bottom, DS.Space.s)
             }
             .dsScreen()
             .navigationTitle("Assistant")
@@ -98,7 +101,10 @@ private struct MessageRow: View {
     var body: some View {
         let isUser = message.role == "user"
         VStack(alignment: isUser ? .trailing : .leading, spacing: DS.Space.xs) {
-            Text(message.content ?? "")
+            Group {
+                // Replies can carry bold text and bullet lists; your own lines stay plain.
+                if isUser || message.isError { Text(message.content ?? "") } else { MarkdownText(text: message.content ?? "") }
+            }
                 .font(DS.Typo.body)
                 .foregroundStyle(message.isError ? DS.Palette.critical : DS.Palette.primary)
                 .padding(.horizontal, isUser ? DS.Space.m : 0)

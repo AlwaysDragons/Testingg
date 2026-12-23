@@ -92,3 +92,4 @@
 - Today shows "Sign in to see your day" with a link to Cloud sync when you're signed out.
 - Home cards and overview rows shrink slightly while pressed, so taps feel answered.
 - Today strip counts roll smoothly when they change.
+- Chat: the message field is a floating glass bar, sending taps a haptic, and replies show bold text and bullet lists properly.
