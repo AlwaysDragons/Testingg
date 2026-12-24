@@ -18,6 +18,8 @@ enum Summaries {
         var dueToday = 0
         var overdue = 0
         var remindersDue = 0
+        /// Of `remindersDue`, the ones already late (date-only reminders only after their day ends).
+        var remindersOverdue = 0
         var habitsLeft = 0
         var isClear: Bool { dueToday + overdue + remindersDue + habitsLeft == 0 }
     }
@@ -133,10 +135,10 @@ enum Summaries {
                 t.dueToday += 1
             }
         }
-        t.remindersDue = reminders.filter { r in
-            guard !r.isDone, r.syncStatus != "pending_delete", let at = r.remindAt else { return false }
-            return at < (calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now)
-        }.count
+        // Same rule as the Reminders list: due before tomorrow, including overdue. A date-only reminder
+        // counts for its day without being overdue until that day ends.
+        t.remindersDue = reminders.filter { ReminderDates.isDueByEndOfToday($0, now: now, calendar: calendar) }.count
+        t.remindersOverdue = reminders.filter { ReminderDates.isOverdue($0, now: now, calendar: calendar) }.count
         return t
     }
 

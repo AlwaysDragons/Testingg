@@ -53,16 +53,18 @@ extension LifeStore {
         await reload(["reminders"])
     }
 
-    /// Reminders grouped for the Reminders view.
-    func reminderGroups(now: Date = Date(), calendar: Calendar = .current) -> (today: [Reminder], upcoming: [Reminder], done: [Reminder]) {
+    /// Reminders grouped for the Reminders view and Today. `overdue` uses the shared date-only rule
+    /// (a reminder with no time isn't late until its day ends); `today` is the rest due before tomorrow.
+    func reminderGroups(now: Date = Date(), calendar: Calendar = .current) -> (overdue: [Reminder], today: [Reminder], upcoming: [Reminder], done: [Reminder]) {
         let visible = reminders.filter { $0.syncStatus != "pending_delete" }
-        let startOfToday = calendar.startOfDay(for: now)
-        let endOfToday = calendar.date(byAdding: .day, value: 1, to: startOfToday) ?? startOfToday.addingTimeInterval(86_400)
+        let endOfToday = ReminderDates.endOfDay(now, calendar: calendar)
         let open = visible.filter { !$0.isDone }
-        let today = open.filter { ($0.remindAt ?? .distantFuture) < endOfToday }.sorted { ($0.remindAt ?? .distantPast) < ($1.remindAt ?? .distantPast) }
-        let upcoming = open.filter { ($0.remindAt ?? .distantFuture) >= endOfToday }.sorted { ($0.remindAt ?? .distantFuture) < ($1.remindAt ?? .distantFuture) }
+        let key: (Reminder) -> Date = { ReminderDates.sortKey($0, calendar: calendar) }
+        let overdue = ReminderDates.overdue(open, now: now, calendar: calendar)
+        let today = open.filter { ReminderDates.isDueLaterToday($0, now: now, calendar: calendar) }.sorted { key($0) < key($1) }
+        let upcoming = open.filter { ($0.remindAt ?? .distantFuture) >= endOfToday }.sorted { key($0) < key($1) }
         let done = visible.filter(\.isDone).sorted { ($0.completedAt ?? .distantPast) > ($1.completedAt ?? .distantPast) }
-        return (today, upcoming, done)
+        return (overdue, today, upcoming, done)
     }
 }
 
@@ -83,9 +85,10 @@ enum ReminderContext {
     static func line(_ reminders: [Reminder], now: Date = Date(), calendar: Calendar = .current) -> String? {
         let open = reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" }
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
-        let overdue = open.filter { ($0.remindAt ?? .distantFuture) < now }.sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
-        let today = open.filter { guard let at = $0.remindAt else { return false }; return at >= now && at < endOfToday }
-            .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
+        // Shared date-only rule: a reminder with no time is due all day, not overdue until the day ends.
+        let overdue = ReminderDates.overdue(open, now: now, calendar: calendar)
+        let today = open.filter { guard let at = $0.remindAt else { return false }; return !ReminderDates.isOverdue(at, now: now, calendar: calendar) && at < endOfToday }
+            .sorted { ReminderDates.sortKey($0, calendar: calendar) < ReminderDates.sortKey($1, calendar: calendar) }
         guard !overdue.isEmpty || !today.isEmpty else { return "Dashboard reminders: none overdue or due today" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
@@ -93,7 +96,7 @@ enum ReminderContext {
         f.dateFormat = "h:mm a"
         let limit = 15
         func list(_ rs: [Reminder], time: Bool) -> String {
-            let shown = rs.prefix(limit).map { r in time ? "\(f.string(from: r.remindAt ?? now)) \(r.title)" : r.title }.joined(separator: "; ")
+            let shown = rs.prefix(limit).map { r in time && !ReminderDates.isDateOnly(r, calendar: calendar) ? "\(f.string(from: r.remindAt ?? now)) \(r.title)" : r.title }.joined(separator: "; ")
             return rs.count > limit ? shown + " (showing \(limit) of \(rs.count))" : shown
         }
         var parts: [String] = []

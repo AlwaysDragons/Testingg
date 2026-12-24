@@ -44,7 +44,8 @@ struct TodayView: View {
                 // The timeline holds today's reminders; earlier, still-open ones would otherwise vanish from Today.
                 let startOfToday = Calendar.current.startOfDay(for: Date())
                 let hiddenAreas = lockedAreaIds
-                let dueReminders = store.reminderGroups().today.filter { r in r.areaId.map { !hiddenAreas.contains($0) } ?? true }.filter { !useTimeline || ($0.remindAt ?? .distantFuture) < startOfToday }
+                let reminderGroups = store.reminderGroups()
+                let dueReminders = (reminderGroups.overdue + reminderGroups.today).filter { r in r.areaId.map { !hiddenAreas.contains($0) } ?? true }.filter { !useTimeline || ($0.remindAt ?? .distantFuture) < startOfToday }
                 Section {
                     ForEach(dueReminders.prefix(6)) { r in ReminderRow(reminder: r) { editingReminder = r } }
                     NavigationLink { RemindersView() } label: {

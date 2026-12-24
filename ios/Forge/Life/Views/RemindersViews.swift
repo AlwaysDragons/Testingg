@@ -17,7 +17,7 @@ struct RemindersView: View {
         let shown: ([Reminder]) -> [Reminder] = { list in
             locked.isEmpty ? list : list.filter { $0.areaId.map { !locked.contains($0) } ?? true }
         }
-        let today = shown(groups.today), upcoming = shown(groups.upcoming), done = shown(groups.done)
+        let overdue = shown(groups.overdue), today = shown(groups.today), upcoming = shown(groups.upcoming), done = shown(groups.done)
         List {
             Section {
                 HStack {
@@ -35,10 +35,11 @@ struct RemindersView: View {
             }
             .listRowBackground(DS.Palette.surface)
 
-            if today.isEmpty && upcoming.isEmpty && done.isEmpty {
+            if overdue.isEmpty && today.isEmpty && upcoming.isEmpty && done.isEmpty {
                 Section { EmptyState(symbol: "bell", title: "No reminders", message: "Add one above, or ask the assistant.") }
                     .listRowBackground(DS.Palette.surface)
             }
+            section("Overdue", overdue)
             section("Today", today)
             section("Upcoming", upcoming)
             section("Done", Array(done.prefix(20)))
@@ -83,13 +84,15 @@ struct ReminderRow: View {
 
     var body: some View {
         let area = store.area(reminder.areaId)
-        let overdue = !reminder.isDone && (reminder.remindAt ?? .distantFuture) < Date()
+        let overdue = ReminderDates.isOverdue(reminder)
         Button(action: onTap) {
             ListRow(title: reminder.title, subtitle: subtitle(area), symbol: reminder.isDone ? "checkmark.circle.fill" : modeSymbol,
                     accent: reminder.isDone ? DS.Palette.positive : DS.Palette.secondary, isDone: reminder.isDone) {
                 if let at = reminder.remindAt, !reminder.isDone {
-                    RowValue(text: at.formatted(date: Calendar.current.isDateInToday(at) ? .omitted : .abbreviated, time: .shortened),
-                             color: overdue ? DS.Palette.critical : DS.Palette.secondary)
+                    // "3 days late", "Today 4 PM", "Tomorrow": short, and a date-only reminder shows just its day.
+                    RowValue(text: ReminderDates.label(at), color: overdue ? DS.Palette.critical : DS.Palette.secondary)
+                        .lineLimit(1)
+                        .accessibilityLabel(ReminderDates.accessibilityLabel(at))
                 }
             }
         }
