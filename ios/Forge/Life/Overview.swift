@@ -3,7 +3,8 @@ import Foundation
 /// Home's "everything at a glance" card: at most five calm lines (calendar, reminders, to-dos, gym,
 /// someone to reach out to). Pure: built from data the stores already hold, nothing invented.
 enum Overview {
-    enum Target: Hashable, Sendable { case calendar, reminders, item(UUID), gym, person(UUID) }
+    /// `event` carries a `CalEvent.id`: that one event opens; `calendar` opens the Today tab.
+    enum Target: Hashable, Sendable { case calendar, reminders, item(UUID), gym, person(UUID), event(String) }
 
     struct Line: Identifiable, Hashable, Sendable {
         var id: String
@@ -47,12 +48,12 @@ enum Overview {
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
         let timed = events.filter { !$0.isAllDay && $0.end > now && $0.start < endOfToday }.sorted { $0.start < $1.start }
         if let current = timed.first(where: { $0.start <= now }) {
-            return Line(id: "calendar", symbol: "calendar", text: current.title, detail: "Now, until " + time(current.end), target: .calendar)
+            return Line(id: "calendar", symbol: "calendar", text: current.title, detail: "Now, until " + time(current.end), target: .event(current.id))
         }
         if let next = timed.first {
             let later = timed.count - 1
             return Line(id: "calendar", symbol: "calendar", text: next.title,
-                        detail: time(next.start) + (later > 0 ? " · \(later) more today" : ""), target: .calendar)
+                        detail: time(next.start) + (later > 0 ? " · \(later) more today" : ""), target: .event(next.id))
         }
         let allDay = events.first { $0.isAllDay && $0.start < endOfToday && $0.end > calendar.startOfDay(for: now) }
         return Line(id: "calendar", symbol: "calendar", text: "Nothing else on your calendar",

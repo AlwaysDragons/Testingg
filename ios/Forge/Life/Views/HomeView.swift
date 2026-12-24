@@ -103,6 +103,7 @@ struct HomeView: View {
                 case .reminders: RemindersView()
                 case .item(let id): if let item = store.items.first(where: { $0.id == id }) { ItemDetailView(item: item) }
                 case .person(let id): PersonDetailView(personId: id)
+                case .event(let id): EventDetailHost(eventId: id)   // the exact event, not the whole Today tab
                 case .calendar, .gym: EmptyView()
                 }
             }

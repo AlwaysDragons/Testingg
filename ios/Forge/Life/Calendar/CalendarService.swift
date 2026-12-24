@@ -95,6 +95,38 @@ final class CalendarService {
         reload()
         return added
     }
+
+    /// The EventKit event behind a Today/Home row (`CalEvent.id`), for the event detail screen.
+    /// Repeating events share an identifier, so the occurrence is matched by its start time too.
+    func ekEvent(for calEventId: String) -> EKEvent? {
+        guard authorized, let ref = CalEventRef(calEventId) else { return nil }
+        if let start = ref.start {
+            let predicate = eventStore.predicateForEvents(withStart: start.addingTimeInterval(-1), end: start.addingTimeInterval(86_400), calendars: nil)
+            if let match = eventStore.events(matching: predicate).first(where: {
+                $0.eventIdentifier == ref.identifier && abs($0.startDate.timeIntervalSince(start)) < 1
+            }) { return match }
+        }
+        return eventStore.event(withIdentifier: ref.identifier)
+    }
+}
+
+/// Splits a `CalEvent.id` ("<eventIdentifier>@<start epoch seconds>") back into its parts. Pure.
+struct CalEventRef: Equatable, Sendable {
+    let identifier: String
+    let start: Date?
+
+    init?(_ id: String) {
+        guard !id.isEmpty else { return nil }
+        if let at = id.lastIndex(of: "@"), let secs = Int(id[id.index(after: at)...]) {
+            let ident = String(id[..<at])
+            guard !ident.isEmpty else { return nil }
+            identifier = ident
+            start = Date(timeIntervalSince1970: TimeInterval(secs))
+        } else {
+            identifier = id
+            start = nil
+        }
+    }
 }
 
 /// A drafted day plan (time blocks), returned by the `plan_day` task.
