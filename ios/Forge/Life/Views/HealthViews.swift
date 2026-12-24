@@ -143,6 +143,7 @@ struct ReadinessInputsSheet: View {
 /// Water, protein, calories against targets, plus supplements. Quick-log in a couple of taps.
 struct NutritionSection: View {
     @Environment(LifeStore.self) private var store
+    @Environment(AppModel.self) private var model
     let area: Area
     @State private var showLog = false
 
@@ -152,27 +153,32 @@ struct NutritionSection: View {
         Section {
             HStack {
                 ForEach(targets) { t in
+                    // Water in fl oz when imperial is on (stored in ml).
+                    let water = t.metric == "water_ml"
+                    let today = water ? WaterAmount.number(ml: t.today, imperial: model.useLbs) : Summaries.number(t.today)
+                    let goal = water ? WaterAmount.text(ml: t.goal, imperial: model.useLbs) : "\(Summaries.number(t.goal)) \(t.unit)"
                     VStack(spacing: DS.Space.xs) {
                         ProgressRing(progress: t.progress, accent: accent, lineWidth: 5, size: 44)
-                        Text(Summaries.number(t.today)).font(DS.Typo.bodyEmphasis).monospacedDigit()
+                        Text(today).font(DS.Typo.bodyEmphasis).monospacedDigit()
                         Text(t.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
                     .frame(maxWidth: .infinity)
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("\(t.label) \(Summaries.number(t.today)) of \(Summaries.number(t.goal)) \(t.unit)")
+                    .accessibilityLabel("\(t.label) \(today) of \(goal)")
                 }
             }
             .padding(.vertical, DS.Space.s)
             Button("Quick log") { showLog = true }
                 // On one row: a sheet on the Section is attached to every row of it.
                 .sheet(isPresented: $showLog) { NutritionLogSheet(area: area) }
-        } header: { SectionHeader(title: "Today") }
+        } header: { SectionHeader(title: "Nutrition today") }
         .listRowBackground(DS.Palette.surface)
     }
 }
 
 struct NutritionLogSheet: View {
     @Environment(LifeStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let area: Area
     @State private var protein = ""
@@ -190,8 +196,8 @@ struct NutritionLogSheet: View {
                 }
                 Section("Water") {
                     HStack {
-                        ForEach([250, 500, 750], id: \.self) { ml in
-                            Button("+\(ml) ml") { log("water_ml", Double(ml), "ml") }
+                        ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
+                            Button(q.label) { log("water_ml", q.ml, "ml") }
                                 .buttonStyle(.bordered)
                                 .frame(maxWidth: .infinity)
                         }
@@ -257,7 +263,8 @@ struct NutritionLogSheet: View {
                 if store.lastError == nil { calories = "" } else { ok = false }
             }
             if !note.isEmpty {
-                if await store.addLog(to: area, note: note, data: .object(["meal": .bool(true)])) { meal = "" } else { ok = false }
+                // Protein and calories go on the meal log too, so Recent meals can repeat it exactly.
+                if await store.addLog(to: area, note: note, data: RecentMeals.logData(protein: p, calories: c)) { meal = "" } else { ok = false }
             }
             saving = false
             if ok { DS.Haptics.success(); dismiss() } else { failed = true }

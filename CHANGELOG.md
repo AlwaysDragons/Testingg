@@ -204,3 +204,5 @@
 - Weekly review: wins, misses and a next step for each area.
 - Home: YMCA pay card (next paycheck from your Calendar shifts) added once; add/remove it in Edit Home.
 - Home: an interrupted refresh no longer shows a "cancelled" sync error. Settings shows the build number (now 2).
+- Health: leads with steps today and a 7-day trend; the "No data since…" rows are one "Fix Apple Health" card. Gym shows readiness as one line that opens Health.
+- Nutrition: one page with water, protein and calories against editable goals, quick water, recent meals with one-tap Repeat; water in fl oz when imperial is on.

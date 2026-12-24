@@ -21,7 +21,13 @@ struct AreaDetailView: View {
     static func tabs(for area: Area) -> [Tab] {
         if area.kind == "gym" { return [.today, .history, .progress] }
         if Summaries.isHealthArea(area) { return [.overview, .trends, .log] }
+        if isNutritionPage(area) { return [.overview] }   // one scrolling page; sections show only with data
         return [.overview, .items, .logs, .charts]
+    }
+
+    /// A Nutrition area (one with `config.targets`): items, logs and charts merge into its single page.
+    static func isNutritionPage(_ area: Area) -> Bool {
+        area.config["targets"] != nil && area.kind != "gym" && !Summaries.isHealthArea(area)
     }
 
     @State private var tab: Tab
@@ -67,16 +73,18 @@ struct AreaDetailView: View {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     let h = hero
                     StatView(value: h.value, label: h.label, secondary: h.secondary)
-                    Picker("Section", selection: $tab) {
-                        ForEach(Self.tabs(for: current)) { Text($0.rawValue).tag($0) }
+                    if Self.tabs(for: current).count > 1 {
+                        Picker("Section", selection: $tab) {
+                            ForEach(Self.tabs(for: current)) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
                     }
-                    .pickerStyle(.segmented)
                 }
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.xs, bottom: DS.Space.s, trailing: DS.Space.xs))
             }
             switch tab {
-            case .overview: overview
+            case .overview: if Self.isNutritionPage(current) { nutritionPage } else { overview }
             case .items: itemsSection
             case .logs: logsSection
             case .charts, .trends: chartsSection
@@ -101,7 +109,7 @@ struct AreaDetailView: View {
                     Button(current.pinned ? "Unpin from Home" : "Pin to Home", systemImage: current.pinned ? "pin.slash" : "pin") {
                         Task { await store.updateArea(current, ["pinned": .bool(!current.pinned)]) }
                     }
-                    if tab == .items || tab == .log { filterMenu }
+                    if tab == .items || tab == .log || Self.isNutritionPage(current) { filterMenu }
                     Button("Delete area", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } label: {
                     Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
@@ -176,13 +184,65 @@ struct AreaDetailView: View {
         }
     }
 
+    // MARK: Nutrition (one page)
+
+    /// Goals, water, meals and supplements first; then habits, to-dos, other notes and charts only when
+    /// they have something; then a way to add an item or log a number (nothing the old tabs did is lost).
+    @ViewBuilder
+    private var nutritionPage: some View {
+        NutritionPageSections(area: current, accent: accent)
+        HabitsSection(area: current)
+        if !store.items(in: current).isEmpty {
+            let groups = Summaries.group(filteredItems)
+            ForEach(groups, id: \.0) { group, items in
+                Section {
+                    ForEach(items) { item in itemRow(item) }
+                } header: { SectionHeader(title: group.rawValue) }
+            }
+        }
+        let reminders = store.reminders(in: current).filter { !$0.isDone }
+        if !reminders.isEmpty {
+            Section {
+                ForEach(reminders.prefix(5)) { r in
+                    ListRow(title: r.title, subtitle: r.remindAt.map { ReminderDates.label($0) }, symbol: "bell")
+                }
+            } header: { SectionHeader(title: "Reminders") }
+            .listRowBackground(DS.Palette.surface)
+        }
+        // Notes that aren't meals or supplements (those already show above).
+        let notes = store.logs(in: current).filter {
+            !RecentMeals.isMeal($0) && $0.data["supplement"] == nil &&
+                (search.isEmpty || ($0.note ?? "").localizedCaseInsensitiveContains(search))
+        }
+        if !notes.isEmpty {
+            Section {
+                ForEach(Array(notes.prefix(5))) { log in logRow(log) }
+            } header: { SectionHeader(title: "Notes") }
+            .listRowBackground(DS.Palette.surface)
+        }
+        if !store.metrics(in: current).isEmpty { chartsSection }
+        Section {
+            TextField("Add item", text: $newItem, prompt: Text.dsPrompt("Add item"))
+                .autocorrectionDisabled()
+                .focused($itemFieldFocused)
+                .submitLabel(.done)
+                .onSubmit {
+                    let title = newItem
+                    newItem = ""
+                    Task { if !(await store.addItem(to: current, title: title)), newItem.isEmpty { newItem = title } }
+                }
+            Button("Log a note, number or photo", systemImage: "plus") { showLogSheet = true }
+        } header: { SectionHeader(title: "Add") }
+        .listRowBackground(DS.Palette.surface)
+    }
+
     // MARK: Gym (Today | History | Progress)
 
     @ViewBuilder
     private var gymToday: some View {
         // Next workout first, with a progression target per exercise.
         NextWorkoutFromPlan(accent: accent)
-        RecoverySection(accent: accent)
+        ReadinessLinkRow()   // one line; the full readiness explanation is on the Health page
         // Lifts, history, balance, recovery and coach in the app's own style; the original
         // training app stays one tap away ("Classic training view").
         GymLinksSection(accent: accent) { showLegacy = true }
