@@ -44,14 +44,16 @@ enum Summaries {
         // An explicit metric to feature, e.g. {"hero_metric": "sleep_hours"}.
         if let name = config["hero_metric"]?.string, let h = metricHero(name, d.metrics) { return h }
 
+        // Health keeps one fixed main metric (readiness); open items are only a secondary label.
+        if isHealthArea(d.area) { return healthHero(d, now: now, calendar: calendar) }
+
         switch d.area.kind {
         case "gym":
             let done = d.workoutsThisWeek ?? 0
             let target = max(1, config["weekly_target"]?.int ?? d.weeklyTarget ?? 3)
             let behind = done < expectedByNow(target: target, now: now, calendar: calendar)
-            let verdict = SkipOrPush.verdict(d.readiness)
-            // One caption line: "workouts this week", or "this week · push today" when readiness is known.
-            return Hero(value: "\(done)/\(target)", label: verdict.map { "this week · \($0.label.lowercased().replacingOccurrences(of: " today", with: ""))" } ?? "workouts this week",
+            // "0/3" with "workouts this week": no readiness word here, it read like the Push split.
+            return Hero(value: "\(done)/\(target)", label: "workouts this week",
                         progress: Double(done) / Double(target),
                         status: done >= target ? .good : behind ? .behind : .none)
         case "habits":
@@ -94,6 +96,24 @@ enum Summaries {
                         secondary: "last \(relative(last.loggedAt, now: now, calendar: calendar))")
         }
         return Hero(value: "–", label: "nothing yet")
+    }
+
+    /// The Apple Health area ("Health", created by HealthKitIntegration), or any area of kind "health".
+    static func isHealthArea(_ area: Area) -> Bool {
+        area.kind == "health" || area.name.caseInsensitiveCompare("Health") == .orderedSame
+    }
+
+    /// Readiness when it's known for today (passed in, or today's stored "readiness" metric, which the app
+    /// only writes when the score rests on recent body data); otherwise "–" with "Not enough data". Never a stale score.
+    static func healthHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
+        let stored = d.metrics.filter { $0.name == "readiness" && calendar.isDate($0.recordedAt, inSameDayAs: now) }
+            .max { $0.recordedAt < $1.recordedAt }.map { Int($0.value.rounded()) }
+        let open = d.items.filter { !$0.isDone }.count
+        let openLabel: String? = open == 0 ? nil : open == 1 ? "1 open item" : "\(open) open items"
+        guard let score = d.readiness ?? stored else {
+            return Hero(value: "–", label: "readiness", secondary: ["Not enough data", openLabel].compactMap { $0 }.joined(separator: " · "))
+        }
+        return Hero(value: "\(score)", label: "readiness", secondary: openLabel, progress: Double(max(0, min(100, score))) / 100)
     }
 
     /// Latest value of a metric with a 14-point trend.
@@ -245,9 +265,9 @@ enum Summaries {
         return s + (abs(v) >= 1000 || cents.rounded() == cents ? String(format: "%.0f", v) : String(format: "%.2f", cents))
     }
 
-    /// "sleep_hours" → "sleep hours"
+    /// "hrv" → "HRV", "resting_hr" → "Resting heart rate" (see MetricNames).
     static func label(forMetric name: String) -> String {
-        name.replacingOccurrences(of: "_", with: " ")
+        MetricNames.name(name)
     }
 
     static func relative(_ date: Date, now: Date, calendar: Calendar = .current) -> String {
