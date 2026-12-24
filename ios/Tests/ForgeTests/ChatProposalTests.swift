@@ -251,6 +251,20 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(ChatStore.proposalError(NSError(domain: "x", code: 1)), "That didn't work. Try again.")
     }
 
+    /// A new workout or routine that timed out may already be in Hevy: say so instead of inviting a duplicate.
+    func testTimedOutCreateWarnsBeforeRetry() {
+        let log = ProposedAction(id: "1", kind: .hevyWorkoutCreate, summary: "Log", payload: [:])
+        let newRoutine = ProposedAction(id: "2", kind: .hevyRoutineUpsert, summary: "Save", payload: ["title": .string("Push A")])
+        let editRoutine = ProposedAction(id: "3", kind: .hevyRoutineUpsert, summary: "Save", payload: ["routine": .string("Push A")])
+        let rename = ProposedAction(id: "4", kind: .hevyWorkoutUpdate, summary: "Rename", payload: ["title": .string("x")])
+        let timeout = URLError(.timedOut)
+        XCTAssertTrue(ChatStore.proposalError(timeout, for: log).hasPrefix("Hevy may have saved it"))
+        XCTAssertTrue(ChatStore.proposalError(URLError(.networkConnectionLost), for: newRoutine).hasPrefix("Hevy may have saved it"))
+        XCTAssertEqual(ChatStore.proposalError(timeout, for: editRoutine), ChatStore.proposalError(timeout))   // a PUT is safe to repeat
+        XCTAssertEqual(ChatStore.proposalError(timeout, for: rename), ChatStore.proposalError(timeout))
+        XCTAssertEqual(ChatStore.proposalError(HevyWriter.WriteError.http(401, ""), for: log), "Hevy didn't accept the API key. Check it in Settings.")
+    }
+
     func testChatLineKeepsProposalsWhenTheSavedRowReplacesIt() {
         var local = ChatMessage(id: UUID(), role: "assistant", content: "Tap Confirm to apply.", createdAt: Date())
         local.proposals = [ProposedAction(id: "1", kind: .calendarDelete, summary: "Delete", payload: [:]),
