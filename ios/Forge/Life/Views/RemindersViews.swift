@@ -814,7 +814,7 @@ struct RemindersSettingsView: View {
                         ForEach(sync.lists, id: \.calendarIdentifier) { Text($0.title).tag($0.calendarIdentifier) }
                     }
                     if let d = sync.lastSynced {
-                        LabeledContent("Last synced", value: d.formatted(date: .omitted, time: .shortened))
+                        LabeledContent("Last synced", value: ReminderDates.label(d))
                     }
                 }
             } header: { Text("Apple Reminders") } footer: {
