@@ -1,4 +1,8 @@
 # Changelog (auto-improve loop)
+- Home: Edit Home → tap any area card to choose what it shows (Automatic, open items, overdue, next due item, habits done today, a metric's latest value, logs this week, job revenue) and its size (small, or wide with a second line and a 14-day sparkline). Saved in the area's config; no data shows a dash and one calm line, never a guessed number.
+- Home: Automatic cards are smarter: habits areas show habits done today with what's left and the best streak, dev and tasks areas show open items with the next due title, custom areas show their latest metric or logs this week.
+- Home: Edit Home → Add card puts opt-in cards on Home (Today, Reminders, People to reach out to, Money this month, Habits left today, Focus time today, Lawn Bros, Inbox). They drag into the same order as area cards, can be small or wide, and are removed by swipe or long-press. Saved on this phone.
+- Home: a Lawn Bros card (today's jobs and leads waiting, or "Sign in") is added once the first time, and opens Lawn Bros. Creating the Lawn Bros area from the ••• menu now pins it instead of hiding it.
 - Home: the calendar row opens that exact event (time, place, notes, invitees, read-only) instead of the whole Today tab; "Event not found" with a way to Today if it was moved or deleted.
 - Reminders: the editor suggests "Also on your calendar" when a reminder looks like an event on its day (e.g. a "Bros:" reminder and the all-day event of the same name). You choose Link or Not the same; nothing is merged, and links stay on this device.
 - Gym Today: "Today: Push day" opens your last push session, with its date, sets, minutes and volume.
