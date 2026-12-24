@@ -181,6 +181,16 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertEqual(s.dueToday, 1)
     }
 
+    func testGymUrgencyNamesTheLongestSkippedSplit() {
+        var g = GymSnapshot(focus: .push, reason: "Legs skipped 36 days", daysSince: [.push: 7, .pull: 3, .legs: 36], weekDone: [],
+                            todayIndex: 0, thisWeek: 1, target: 4, lastTitle: nil, lastDate: nil, trainedToday: false, swapped: false)
+        XCTAssertEqual(g.urgency, .attention)
+        XCTAssertEqual(g.urgencyText, "Legs: 36 days")
+        g.daysSince = [.push: 2, .pull: 3, .legs: nil]
+        XCTAssertEqual(g.urgency, .normal)
+        XCTAssertNil(g.urgencyText)
+    }
+
     func testRightNowShiftHidesPayWhenMoneyIsLocked() {
         let shift = PayShift(id: "s1", title: "Lifeguard", start: date(11), end: date(14), jobId: "lifeguard", hours: 3, pay: 44.55)
         let open = RightNowPick.pick(events: [], shifts: [shift], overdue: [], gym: nil, isTrainingDay: false, now: date(10), calendar: cal)

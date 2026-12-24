@@ -19,7 +19,7 @@ struct GymWidgetBody: View {
 
     var body: some View {
         ForgeWidgetShell(kind: .gym, accent: accent, size: size, urgency: snapshot.urgency,
-                         urgencyText: snapshot.urgency == .normal ? nil : snapshot.reason) {
+                         urgencyText: snapshot.urgencyText) {
             switch size {
             case .small: small
             case .wide: wide

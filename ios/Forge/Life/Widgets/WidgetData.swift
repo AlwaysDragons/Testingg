@@ -350,6 +350,13 @@ struct GymSnapshot: Equatable, Sendable {
         return worst >= 10 ? .attention : .normal
     }
 
+    /// The header line when a split is overdue ("Legs: 36 days"), so it doesn't repeat the reason below.
+    var urgencyText: String? {
+        guard urgency != .normal,
+              let worst = Self.splits.compactMap({ c in (daysSince[c] ?? nil).map { (c, $0) } }).max(by: { $0.1 < $1.1 }) else { return nil }
+        return "\(worst.0.display): \(worst.1) days"
+    }
+
     /// `swap`: the split chosen with "Swap day" today (stored per instance as "yyyy-MM-dd|split").
     /// `suggestion` is the shared next-workout pick (`AppModel.nextWorkout`, from real Hevy history).
     static func build(workouts: [(title: String, start: Date)], suggestion: NextWorkout.Suggestion?, thisWeek: Int, target: Int?,
