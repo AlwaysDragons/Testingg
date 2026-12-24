@@ -95,14 +95,14 @@ extension WidgetSnapshot {
         var cal = calendar
         cal.firstWeekday = 2
         guard cal.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
-        return (g.thisWeek, g.target)
+        return (done: g.thisWeek, target: g.target)
     }
 
     /// The shift in progress at `date`, else the next one that hasn't started.
     func currentShift(at date: Date) -> (shift: ShiftWindow, inProgress: Bool)? {
         let s = (shifts ?? []).filter { $0.end > date }.sorted { $0.start < $1.start }
-        if let now = s.first(where: { $0.start <= date }) { return (now, true) }
-        return s.first.map { ($0, false) }
+        if let now = s.first(where: { $0.start <= date }) { return (shift: now, inProgress: true) }
+        return s.first.map { (shift: $0, inProgress: false) }
     }
 }
 

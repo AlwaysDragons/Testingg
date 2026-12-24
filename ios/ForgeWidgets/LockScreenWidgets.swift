@@ -46,7 +46,7 @@ struct TasksLeftView: View {
             ZStack {
                 AccessoryWidgetBackground()
                 VStack(spacing: 0) {
-                    Text(left.map(String.init) ?? "–").font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
+                    Text(left.map { "\($0)" } ?? "–").font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
                         .widgetAccentable().minimumScaleFactor(0.5)
                     Text("left").font(.system(size: 9))
                 }

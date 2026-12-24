@@ -362,3 +362,10 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
   `<TEAMID>.forge.shared`. If neither works, widgets show "Open Forge once" (`WidgetSnapshot.notShared`).
 - Not verified on a device: CI only checks that it builds. Whether the keychain fallback works depends on what your
   certificate's profile allows.
+
+## Overhaul Phase 3: iPhone widgets, Lock Screen, Live Activities, Controls, Shortcuts
+- Snapshot (`WidgetSnapshot`) gained optional `tasks`, `nutrition`, `lawnBros`, `shifts` (types in `Forge/Shared/WidgetSnapshotExtras.swift`, also compiled by the Watch target); filled in `Forge/Life/WidgetHub/WidgetBridge+Phase3.swift`. Old snapshots decode (tested).
+- Interactive widgets go through a shared queue (`Forge/Shared/WidgetActions.swift`: App Group file or shared keychain, flock-guarded): the intent queues the action with a stable id, patches the snapshot, reloads timelines; `WidgetActionSync` sends it to Supabase (now, on launch, on foreground) with idempotent writes (water/expense upserted by `external_id`, reminders skipped if modified after the tap, habits by day).
+- Widgets in `ForgeWidgets/` (TasksWidgets, AreaWidgets, LockScreenWidgets, Phase3LiveActivities, Phase3Controls, Phase3Shared), added to the bundle with one line. Controls are iOS 18 only (`#available`).
+- Deep links: `.widgetDeepLinks()` (one line in LifeRootView). Job timer: `LBJobTimerButton` (one line in LBJobSheet).
+- Manual: none beyond what SIDELOADING.md already lists. Live Activities need Settings → Forge → Live Activities on.
