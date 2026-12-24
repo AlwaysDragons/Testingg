@@ -158,3 +158,51 @@ struct ChartRangePicker: View {
         .pickerStyle(.segmented)
     }
 }
+
+/// Hevy weekly volume in the user's unit: value on tap, weeks with no training shown as a dot on zero.
+struct WeeklyVolumeChart: View {
+    @Environment(AppModel.self) private var model
+    let weeks: [WeekPoint]
+    var accent: Color = DS.Palette.accent
+    @State private var selected: Date?
+
+    private var unit: String { model.useLbs ? "lb" : "kg" }
+    private func volume(_ w: WeekPoint) -> Double { Fmt.weightValue(w.tonnageKg, lbs: model.useLbs) }
+
+    private var selectedWeek: WeekPoint? {
+        guard let selected else { return nil }
+        return weeks.min { abs($0.weekStart.addingTimeInterval(3.5 * 86_400).timeIntervalSince(selected)) < abs($1.weekStart.addingTimeInterval(3.5 * 86_400).timeIntervalSince(selected)) }
+    }
+
+    private func line(_ w: WeekPoint) -> String {
+        let label = Calendar.current.isDate(w.weekStart, equalTo: Date(), toGranularity: .weekOfYear) ? "This week" : "Week of " + w.weekStart.formatted(.dateTime.month(.abbreviated).day())
+        guard w.sessions > 0 else { return label + ": no training" }
+        return "\(label): \(Int(volume(w).rounded()).formatted()) \(unit) · \(w.sessions) workout\(w.sessions == 1 ? "" : "s")"
+    }
+
+    var body: some View {
+        let sel = selectedWeek
+        VStack(alignment: .leading, spacing: DS.Space.s) {
+            if let w = sel ?? weeks.last {
+                Text(line(w)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit()
+            }
+            Chart(weeks) { w in
+                if w.sessions == 0 {
+                    PointMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", 0))
+                        .foregroundStyle(DS.Palette.secondary.opacity(0.5))
+                        .symbolSize(20)
+                } else {
+                    BarMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", volume(w)))
+                        .foregroundStyle(accent.opacity(sel == nil || sel == w ? 1 : 0.4))
+                        .cornerRadius(4)
+                }
+            }
+            .chartXSelection(value: $selected)
+            .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in AxisGridLine().foregroundStyle(DS.Palette.secondary.opacity(0.15)); AxisValueLabel() } }
+            .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
+            .frame(height: 140)
+            .accessibilityLabel("Weekly volume in \(unit)")
+        }
+        .padding(.vertical, DS.Space.s)
+    }
+}

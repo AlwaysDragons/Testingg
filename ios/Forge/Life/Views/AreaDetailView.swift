@@ -1,7 +1,8 @@
 import SwiftUI
 import Charts
 
-/// Deep view of one area: hero stat + Overview | Items | Logs | Charts.
+/// Deep view of one area: hero stat + tabs. Gym: Today | History | Progress. Health: Overview | Trends | Log.
+/// Every other area: Overview | Items | Logs | Charts.
 struct AreaDetailView: View {
     @Environment(LifeStore.self) private var store
     @Environment(AppModel.self) private var model
@@ -10,8 +11,27 @@ struct AreaDetailView: View {
     @Environment(AreaLock.self) private var areaLock
     let area: Area
 
-    enum Tab: String, CaseIterable, Identifiable { case overview = "Overview", items = "Items", logs = "Logs", charts = "Charts"; var id: String { rawValue } }
-    @State private var tab: Tab = .overview
+    enum Tab: String, CaseIterable, Identifiable {
+        case overview = "Overview", items = "Items", logs = "Logs", charts = "Charts"
+        case today = "Today", history = "History", progress = "Progress"
+        case trends = "Trends", log = "Log"
+        var id: String { rawValue }
+    }
+
+    static func tabs(for area: Area) -> [Tab] {
+        if area.kind == "gym" { return [.today, .history, .progress] }
+        if Summaries.isHealthArea(area) { return [.overview, .trends, .log] }
+        return [.overview, .items, .logs, .charts]
+    }
+
+    @State private var tab: Tab
+    @State private var pendingDelete: Item?
+    @FocusState private var itemFieldFocused: Bool
+
+    init(area: Area) {
+        self.area = area
+        _tab = State(initialValue: Self.tabs(for: area)[0])
+    }
     @State private var showEditor = false
     @State private var showLegacy = false
     @State private var newItem = ""
@@ -48,7 +68,7 @@ struct AreaDetailView: View {
                     let h = hero
                     StatView(value: h.value, label: h.label, secondary: h.secondary)
                     Picker("Section", selection: $tab) {
-                        ForEach(Tab.allCases) { Text($0.rawValue).tag($0) }
+                        ForEach(Self.tabs(for: current)) { Text($0.rawValue).tag($0) }
                     }
                     .pickerStyle(.segmented)
                 }
@@ -59,7 +79,13 @@ struct AreaDetailView: View {
             case .overview: overview
             case .items: itemsSection
             case .logs: logsSection
-            case .charts: chartsSection
+            case .charts, .trends: chartsSection
+            case .today: gymToday
+            case .history: gymHistory
+            case .progress: gymProgress
+            case .log:
+                logsSection
+                itemsList(showEmpty: false)
             }
         }
         .scrollContentBackground(.hidden)
@@ -75,7 +101,7 @@ struct AreaDetailView: View {
                     Button(current.pinned ? "Unpin from Home" : "Pin to Home", systemImage: current.pinned ? "pin.slash" : "pin") {
                         Task { await store.updateArea(current, ["pinned": .bool(!current.pinned)]) }
                     }
-                    if tab == .items { filterMenu }
+                    if tab == .items || tab == .log { filterMenu }
                     Button("Delete area", systemImage: "trash", role: .destructive) { confirmDelete = true }
                 } label: {
                     Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
@@ -87,6 +113,13 @@ struct AreaDetailView: View {
         .sheet(isPresented: $showLegacy) { LegacyForgeView() }
         .sheet(isPresented: $showLogSheet) { LogEntrySheet(area: current) }
         .sheet(item: $editingLog) { log in LogEntrySheet(area: current, editing: log) }
+        .confirmationDialog("Delete this item?", isPresented: Binding(get: { pendingDelete != nil }, set: { if !$0 { pendingDelete = nil } }),
+                            titleVisibility: .visible, presenting: pendingDelete) { item in
+            Button("Delete \u{201C}\(item.title)\u{201D}", role: .destructive) {
+                pendingDelete = nil
+                Task { await store.delete(item) }
+            }
+        } message: { _ in Text("This can't be undone. Swipe right instead to mark it done.") }
         .confirmationDialog("Delete \(current.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete area and its items", role: .destructive) {
                 Task {
@@ -112,7 +145,6 @@ struct AreaDetailView: View {
         HabitsSection(area: current)
         if current.config["targets"] != nil { NutritionSection(area: current) }
         if current.kind == "finance" { MoneySection(area: current) }
-        if current.kind == "gym" { gymOverview }
         let upcoming = store.items(in: current).filter { !$0.isDone && !$0.isHabit && !Savings.isGoal($0) }.prefix(3)
         if !upcoming.isEmpty {
             Section {
@@ -144,46 +176,103 @@ struct AreaDetailView: View {
         }
     }
 
+    // MARK: Gym (Today | History | Progress)
+
     @ViewBuilder
-    private var gymOverview: some View {
+    private var gymToday: some View {
         RecoverySection(accent: accent)
         // Lifts, history, balance, recovery and coach in the app's own style; the original
         // training app stays one tap away ("Classic training view").
         GymLinksSection(accent: accent) { showLegacy = true }
-        let weeks = model.analysis.weeks.suffix(8)
-        if weeks.count > 1 {
+        HabitsSection(area: current)
+        itemsList(showEmpty: false)
+        let reminders = store.reminders(in: current).filter { !$0.isDone }
+        if !reminders.isEmpty {
             Section {
-                Chart(Array(weeks)) { w in
-                    BarMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", Fmt.weightValue(w.tonnageKg, lbs: model.useLbs)))
-                        .foregroundStyle(accent)
-                        .cornerRadius(4)
+                ForEach(reminders.prefix(5)) { r in
+                    ListRow(title: r.title, subtitle: r.remindAt.map { $0.formatted(date: .abbreviated, time: .shortened) }, symbol: "bell")
                 }
-                .chartYAxis(.hidden)
-                .frame(height: 120)
-            } header: { SectionHeader(title: "Weekly volume") }
+            } header: { SectionHeader(title: "Reminders") }
             .listRowBackground(DS.Palette.surface)
         }
-        let prs = model.analysis.recentPRs.prefix(3)
-        if !prs.isEmpty {
-            Section {
-                ForEach(Array(prs)) { pr in
-                    ListRow(title: pr.title, subtitle: pr.date.formatted(date: .abbreviated, time: .omitted), symbol: "trophy") {
-                        RowValue(text: Fmt.weight(pr.e1rm, lbs: model.useLbs), color: accent)
-                    }
-                }
-            } header: { SectionHeader(title: "Recent PRs") }
-            .listRowBackground(DS.Palette.surface)
-        }
-        let recent = model.workouts.sorted { $0.startTime > $1.startTime }.prefix(3)
-        if !recent.isEmpty {
+    }
+
+    @ViewBuilder
+    private var gymHistory: some View {
+        let recent = model.workouts.sorted { $0.startTime > $1.startTime }.prefix(20)
+        if recent.isEmpty {
+            Section { connectHevyRow }.listRowBackground(DS.Palette.surface)
+        } else {
             Section {
                 ForEach(Array(recent)) { w in
-                    ListRow(title: w.title, subtitle: w.startTime.formatted(date: .abbreviated, time: .omitted), symbol: "figure.strengthtraining.traditional") {
+                    ListRow(title: w.title,
+                            subtitle: w.startTime.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " · \(Int(w.durationMinutes.rounded())) min",
+                            symbol: "figure.strengthtraining.traditional") {
                         RowValue(text: "\(w.workingSetCount) sets")
                     }
                 }
-            } header: { SectionHeader(title: "Recent workouts") }
+            } header: { SectionHeader(title: "Workouts") }
             .listRowBackground(DS.Palette.surface)
+        }
+        logsSection
+    }
+
+    /// Hevy data: weekly volume, recent PRs with the previous best, and lift trends; then any gym-area metrics.
+    @ViewBuilder
+    private var gymProgress: some View {
+        let a = model.analysis
+        if a.totalWorkouts == 0 {
+            Section { connectHevyRow }.listRowBackground(DS.Palette.surface)
+        } else {
+            let weeks = Array(a.weeks.suffix(8))
+            if !weeks.isEmpty {
+                Section {
+                    WeeklyVolumeChart(weeks: weeks, accent: accent)
+                } header: { SectionHeader(title: "Weekly volume (\(model.useLbs ? "lb" : "kg"))") }
+                .listRowBackground(DS.Palette.surface)
+            }
+            let prs = a.recentPRs.sorted { $0.date > $1.date }.prefix(5)
+            if !prs.isEmpty {
+                Section {
+                    ForEach(Array(prs)) { pr in prRow(pr) }
+                } header: { SectionHeader(title: "Recent PRs") } footer: { Text("Estimated one-rep max from your best set.") }
+                .listRowBackground(DS.Palette.surface)
+            }
+            let lifts = a.lifts.sorted { $0.lastDate > $1.lastDate }.prefix(5)
+            if !lifts.isEmpty {
+                Section {
+                    ForEach(Array(lifts)) { l in
+                        ListRow(title: l.title, subtitle: "Best \(Fmt.weight(l.bestE1RM, lbs: model.useLbs)) · last " + l.lastDate.formatted(.dateTime.month(.abbreviated).day())) {
+                            if l.isStalled {
+                                RowValue(text: "Stalled")
+                            } else if let t = l.trendPct {
+                                RowValue(text: String(format: "%+.0f%%", t))
+                            }
+                        }
+                    }
+                } header: { SectionHeader(title: "Lifts") } footer: { Text("Change compares the best of the last 4 weeks with the 4 weeks before.") }
+                .listRowBackground(DS.Palette.surface)
+            }
+        }
+        if !store.metrics(in: current).isEmpty { chartsSection }
+    }
+
+    private func prRow(_ pr: PRRecord) -> some View {
+        let lbs = model.useLbs
+        let date = pr.date.formatted(.dateTime.month(.abbreviated).day())
+        let hasPrevious = pr.previousBest > 0
+        let gain = Fmt.weightValue(pr.e1rm - pr.previousBest, lbs: lbs)
+        return ListRow(title: pr.title,
+                       subtitle: hasPrevious ? "\(date) · previous best \(Fmt.weight(pr.previousBest, lbs: lbs))" : "\(date) · first record",
+                       symbol: "trophy") {
+            RowValue(text: Fmt.weight(pr.e1rm, lbs: lbs) + (hasPrevious ? String(format: " (+%.0f)", gain) : ""), color: accent)
+        }
+    }
+
+    private var connectHevyRow: some View {
+        NavigationLink { TrainingSettingsView() } label: {
+            ListRow(title: model.hasHevy ? "No workouts synced yet" : "Connect Hevy",
+                    subtitle: "Workouts, weekly volume and PRs come from Hevy", symbol: "figure.strengthtraining.traditional")
         }
     }
 
@@ -198,22 +287,37 @@ struct AreaDetailView: View {
         }
     }
 
+    private var itemsSection: some View { itemsList(showEmpty: true) }
+
+    /// Add field + items grouped by due date. Autocorrect is off so pressing return never swaps the typed text.
     @ViewBuilder
-    private var itemsSection: some View {
+    private func itemsList(showEmpty: Bool) -> some View {
         Section {
             TextField("Add item", text: $newItem)
+                .autocorrectionDisabled()
+                .focused($itemFieldFocused)
                 .submitLabel(.done)
                 .onSubmit {
                     let title = newItem
                     newItem = ""
                     Task { if !(await store.addItem(to: current, title: title)), newItem.isEmpty { newItem = title } }
                 }
+        } header: {
+            if tab == .log || tab == .today { SectionHeader(title: "To do") }
         }
         .listRowBackground(DS.Palette.surface)
         let groups = Summaries.group(filteredItems)
-        if groups.isEmpty {
-            Section { EmptyState(symbol: "checklist", title: search.isEmpty ? "No items" : "No matches") }
-                .listRowBackground(DS.Palette.surface)
+        if groups.isEmpty, showEmpty || !search.isEmpty {
+            Section {
+                if search.isEmpty {
+                    EmptyState(symbol: "checklist", title: "No items yet",
+                               message: "Things to do or track in \(current.name). Swipe right on one to finish it.",
+                               actionTitle: "Add item") { itemFieldFocused = true }
+                } else {
+                    EmptyState(symbol: "checklist", title: "No matches")
+                }
+            }
+            .listRowBackground(DS.Palette.surface)
         }
         ForEach(groups, id: \.0) { group, items in
             Section {
@@ -261,7 +365,7 @@ struct AreaDetailView: View {
             .tint(accent)
         }
         .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.delete(item) } }
+            Button("Delete", systemImage: "trash", role: .destructive) { pendingDelete = item }
         }
     }
 
@@ -275,10 +379,12 @@ struct AreaDetailView: View {
 
     // MARK: Logs
 
+    /// Quick note field, a Log button for a number with a unit (feeds Charts), then logs by day. Tap a log to edit it.
     @ViewBuilder
     private var logsSection: some View {
         Section {
             TextField("Add a note", text: $newLog)   // single line: a vertical field never calls onSubmit
+                .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit {
                     let note = newLog.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -286,12 +392,23 @@ struct AreaDetailView: View {
                     guard !note.isEmpty else { return }
                     Task { if !(await store.addLog(to: current, note: note)), newLog.isEmpty { newLog = note } }
                 }
+            Button("Log a number", systemImage: "plus") { showLogSheet = true }
+        } header: {
+            if tab == .log || tab == .history { SectionHeader(title: "Log") }
         }
         .listRowBackground(DS.Palette.surface)
         let logs = store.logs(in: current).filter { search.isEmpty || ($0.note ?? "").localizedCaseInsensitiveContains(search) }
         if logs.isEmpty {
-            Section { EmptyState(symbol: "text.alignleft", title: search.isEmpty ? "No logs yet" : "No matches") }
-                .listRowBackground(DS.Palette.surface)
+            Section {
+                if search.isEmpty {
+                    EmptyState(symbol: "text.alignleft", title: "No logs yet",
+                               message: "A diary for \(current.name): notes, and numbers like sleep quality or weight that become charts.",
+                               actionTitle: "Log something") { showLogSheet = true }
+                } else {
+                    EmptyState(symbol: "text.alignleft", title: "No matches")
+                }
+            }
+            .listRowBackground(DS.Palette.surface)
         } else {
             let byDay = Dictionary(grouping: logs) { Calendar.current.startOfDay(for: $0.loggedAt) }
             ForEach(byDay.keys.sorted(by: >), id: \.self) { day in
@@ -305,12 +422,22 @@ struct AreaDetailView: View {
 
     private func logRow(_ log: LogEntry) -> some View {
         let itemTitle = log.itemId.flatMap { id in store.items.first { $0.id == id }?.title }
-        return ListRow(title: log.note ?? itemTitle ?? "Logged", subtitle: [itemTitle, log.loggedAt.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · "))
-            .swipeActions(edge: .trailing) {
-                Button("Delete", systemImage: "trash", role: .destructive) {
-                    Task { await store.perform { try await $0.deleteLog(log.id) }; await store.reload(["logs"]) }
-                }
+        let number: String? = log.data["value"]?.double.map { v in
+            Summaries.number(v) + (log.data["unit"]?.string.map { Summaries.unitSuffix($0) } ?? "")
+        }
+        let title = log.note ?? log.data["metric"]?.string.map { MetricNames.name($0) } ?? itemTitle ?? "Logged"
+        return Button { editingLog = log } label: {
+            ListRow(title: title, subtitle: [itemTitle, log.loggedAt.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")) {
+                if let number { RowValue(text: number) }
             }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) {
+                Task { await store.perform { try await $0.deleteLog(log.id) }; await store.reload(["logs"]) }
+            }
+        }
     }
 
     // MARK: Charts
