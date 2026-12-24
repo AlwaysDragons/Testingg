@@ -34,6 +34,7 @@ struct RemindersView: View {
                     Button { notify.toggle() } label: {
                         Image(systemName: notify ? "bell" : "bell.slash").foregroundStyle(notify ? DS.Palette.primary : DS.Palette.secondary)
                             .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(notify ? "Notify on" : "Notify off")

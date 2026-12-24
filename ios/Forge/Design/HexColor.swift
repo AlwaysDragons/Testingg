@@ -31,6 +31,11 @@ struct RGB: Equatable, Sendable {
 /// The accent choices offered when creating or editing an area. Muted so they work in light and dark mode.
 enum AreaPalette {
     static let accents: [String] = ["#5B8CFF", "#34C3A0", "#F2A93B", "#E86A5C", "#A47CF3", "#4FB3D9", "#8E8E93"]
+    /// Spoken names for `accents`, in the same order (VoiceOver reads these, not hex codes).
+    static let accentNames: [String] = ["Blue", "Teal", "Amber", "Coral", "Purple", "Sky", "Gray"]
+    static func accentName(_ hex: String) -> String {
+        accents.firstIndex(of: hex).map { accentNames[$0] } ?? "Custom color"
+    }
     static let fallback = "#5B8CFF"
 
     /// The accent for an area kind when the area has no color set.

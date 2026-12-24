@@ -564,6 +564,7 @@ private struct TripView: View {
                     }
                     if !packing.isEmpty { Button("Save as reusable list", systemImage: "square.and.arrow.down") { showSaveTemplate = true } }
                 } label: { Image(systemName: "ellipsis") }
+                .accessibilityLabel("Packing list options")
             }
         }
         .alert("Name this packing list", isPresented: $showSaveTemplate) {

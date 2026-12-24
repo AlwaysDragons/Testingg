@@ -39,13 +39,12 @@ struct AreaEditor: View {
                         ForEach(symbols, id: \.self) { s in
                             Image(systemName: s)
                                 .font(.body.weight(DS.symbolWeight))
-                                .frame(width: 40, height: 40)
+                                .frame(width: 44, height: 44)   // 44pt minimum tap target
                                 .foregroundStyle(currentIcon == s ? DS.Palette.area(hex: color) : DS.Palette.secondary)
                                 .background(currentIcon == s ? DS.Palette.raised : .clear, in: Circle())
                                 .contentShape(Circle())   // the whole circle is tappable, not just the glyph
                                 .onTapGesture { icon = s }
-                                .accessibilityAddTraits(.isButton)
-                                .accessibilityLabel(s)
+                                .accessibilityLabel(s.replacingOccurrences(of: ".", with: " "))
                                 .accessibilityAddTraits(currentIcon == s ? [.isButton, .isSelected] : .isButton)
                         }
                     }
@@ -59,9 +58,10 @@ struct AreaEditor: View {
                                 .fill(DS.Palette.area(hex: hex))
                                 .frame(width: 28, height: 28)
                                 .overlay { if hex == color { Image(systemName: "checkmark").font(DS.Typo.caption).foregroundStyle(.white) } }
+                                .frame(maxWidth: .infinity, minHeight: 44)   // 44pt tap target around the 28pt swatch
+                                .contentShape(Rectangle())
                                 .onTapGesture { color = hex }
-                                .frame(maxWidth: .infinity)
-                                .accessibilityLabel(hex)
+                                .accessibilityLabel(AreaPalette.accentName(hex))
                                 .accessibilityAddTraits(hex == color ? [.isButton, .isSelected] : .isButton)
                         }
                     }
