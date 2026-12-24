@@ -260,11 +260,29 @@ enum Summaries {
         return "\(days) days ago"
     }
 
+    /// Late night is midnight to 5 AM: no "Good evening", and no training advice.
+    static func isLateNight(now: Date = Date(), calendar: Calendar = .current) -> Bool {
+        (0..<5).contains(calendar.component(.hour, from: now))
+    }
+
+    /// 12-4:59 AM "Up late", 5-11:59 AM morning, 12-4:59 PM afternoon, 5-11:59 PM evening.
     static func greeting(now: Date = Date(), calendar: Calendar = .current) -> String {
         switch calendar.component(.hour, from: now) {
+        case 0..<5: return "Up late"
         case 5..<12: return "Good morning"
-        case 12..<18: return "Good afternoon"
+        case 12..<17: return "Good afternoon"
         default: return "Good evening"
         }
+    }
+
+    /// Late at night only: the first timed event after you wake ("First up: Dentist at 9 AM"),
+    /// i.e. the rest of the current calendar day. nil outside late night or when calendar data isn't known.
+    static func lateNightLine(events: [CalEvent]?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard isLateNight(now: now, calendar: calendar), let events else { return nil }
+        let end = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now.addingTimeInterval(86_400)
+        guard let first = events.filter({ !$0.isAllDay && $0.start > now && $0.start < end }).min(by: { $0.start < $1.start }) else {
+            return "Nothing on your calendar after you wake."
+        }
+        return "First up: \(first.title) at \(ReminderDates.clock(first.start, calendar: calendar))."
     }
 }
