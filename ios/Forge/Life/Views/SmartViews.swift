@@ -119,13 +119,13 @@ struct SearchView: View {
         let subtitle = [r.snippet, r.date.flatMap(LifeCoding.parse)?.formatted(date: .abbreviated, time: .omitted)].compactMap { $0 }.joined(separator: " · ")
         if r.type == "item", let item = store.items.first(where: { $0.id == r.id }) {
             NavigationLink { ItemDetailView(item: item) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
-                .simultaneousGesture(TapGesture().onEnded { remember(query) })
+                .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
         } else if r.type == "reminder" {
             NavigationLink { RemindersView() } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
-                .simultaneousGesture(TapGesture().onEnded { remember(query) })
+                .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
         } else if r.type == "person" {
             NavigationLink { PersonDetailView(personId: r.id) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
-                .simultaneousGesture(TapGesture().onEnded { remember(query) })
+                .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
         } else {
             ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type))
         }
