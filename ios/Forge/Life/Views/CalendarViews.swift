@@ -183,7 +183,7 @@ struct BlockEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Title", text: $title)
+                TextField("Title", text: $title, prompt: Text.dsPrompt("Title"))
                 DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
                 DatePicker("Ends", selection: $end, in: start..., displayedComponents: .hourAndMinute)
             }
