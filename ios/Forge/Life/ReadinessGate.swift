@@ -42,7 +42,39 @@ enum ReadinessGate {
         guard inputs.contains(where: { $0.isFresh && $0.name != "Training load" }) else {
             return Result(readiness: nil, inputs: inputs)
         }
-        return Result(readiness: Readiness.compute(health: h, analysis: analysis, now: now), inputs: inputs)
+        // A fresh reading can still score nothing (HRV and resting HR need a 30-day baseline). Then the
+        // score would rest on training load alone (often 100 after a rest day): that's not readiness.
+        guard let r = Readiness.compute(health: h, analysis: analysis, now: now),
+              r.factors.contains(where: { bodySignals.contains($0.name) }) else {
+            return Result(readiness: nil, inputs: inputs)
+        }
+        return Result(readiness: r, inputs: inputs)
+    }
+
+    /// Factor names that are body data (training load alone isn't readiness).
+    static let bodySignals: Set<String> = ["HRV", "Resting HR", "Sleep"]
+
+    /// Stored metric names of the body signals (HealthKitIntegration writes these to the Health area).
+    static let bodySignalMetrics: Set<String> = ["hrv", "resting_hr", "sleep_hours"]
+
+    /// Saved "readiness" points that rest on body data. A point counts only when HRV, resting HR or
+    /// sleep was recorded in the same metrics within `freshDays` before its day (the gate's rule).
+    /// Older builds saved scores computed from training load or stale data (e.g. 100); those are
+    /// left in the database but never shown or charted. Every other metric passes through untouched.
+    static func supportedMetrics(_ metrics: [Metric], calendar: Calendar = .current) -> [Metric] {
+        guard metrics.contains(where: { $0.name == "readiness" }) else { return metrics }
+        var signalDays: [UUID: Set<Date>] = [:]
+        for m in metrics where bodySignalMetrics.contains(m.name) {
+            signalDays[m.areaId, default: []].insert(calendar.startOfDay(for: m.recordedAt))
+        }
+        return metrics.filter { m in
+            guard m.name == "readiness" else { return true }
+            guard let days = signalDays[m.areaId] else { return false }
+            let day = calendar.startOfDay(for: m.recordedAt)
+            return (0...freshDays).contains { back in
+                calendar.date(byAdding: .day, value: -back, to: day).map(days.contains) ?? false
+            }
+        }
     }
 }
 

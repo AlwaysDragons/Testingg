@@ -189,7 +189,9 @@ final class LifeStore {
     func area(named name: String) -> Area? { areas.first { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
     func items(in area: Area) -> [Item] { items.filter { $0.areaId == area.id } }
     func logs(in area: Area) -> [LogEntry] { logs.filter { $0.areaId == area.id } }
-    func metrics(in area: Area) -> [Metric] { metrics.filter { $0.areaId == area.id } }
+    /// An area's metrics. Saved readiness points without body data behind them are left out
+    /// (see `ReadinessGate.supportedMetrics`): they stay in the database but are never shown.
+    func metrics(in area: Area) -> [Metric] { ReadinessGate.supportedMetrics(metrics.filter { $0.areaId == area.id }) }
     func reminders(in area: Area) -> [Reminder] { reminders.filter { $0.areaId == area.id } }
     func children(of item: Item) -> [Item] { items.filter { $0.parentId == item.id } }
 

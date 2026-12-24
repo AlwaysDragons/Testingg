@@ -116,12 +116,14 @@ enum Summaries {
     /// Readiness when it's known for today (passed in, or today's stored "readiness" metric, which the app
     /// only writes when the score rests on recent body data); otherwise "–" with "Not enough data". Never a stale score.
     static func healthHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
-        let stored = d.metrics.filter { $0.name == "readiness" && calendar.isDate($0.recordedAt, inSameDayAs: now) }
+        // Only points with body data behind them (old builds saved training-load-only scores like 100).
+        let stored = ReadinessGate.supportedMetrics(d.metrics, calendar: calendar)
+            .filter { $0.name == "readiness" && calendar.isDate($0.recordedAt, inSameDayAs: now) }
             .max { $0.recordedAt < $1.recordedAt }.map { Int($0.value.rounded()) }
         let open = d.items.filter { !$0.isDone }.count
         let openLabel: String? = open == 0 ? nil : open == 1 ? "1 open item" : "\(open) open items"
         guard let score = d.readiness ?? stored else {
-            return Hero(value: "–", label: "readiness", secondary: ["Not enough data", openLabel].compactMap { $0 }.joined(separator: " · "))
+            return Hero(value: "–", label: "readiness", secondary: ["No data", openLabel].compactMap { $0 }.joined(separator: " · "))
         }
         return Hero(value: "\(score)", label: "readiness", secondary: openLabel, progress: Double(max(0, min(100, score))) / 100)
     }
