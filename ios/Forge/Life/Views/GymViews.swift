@@ -103,8 +103,13 @@ struct LiftsView: View {
             .sorted { $0.lastDate > $1.lastDate }
         List {
             if lifts.isEmpty {
-                EmptyState(symbol: "chart.line.uptrend.xyaxis", title: "No lifts yet", message: "Sync Hevy to see each exercise's progress.")
-                    .listRowBackground(DS.Palette.surface)
+                if query.isEmpty {
+                    EmptyState(symbol: "chart.line.uptrend.xyaxis", title: "No lifts yet", message: "Sync Hevy to see each exercise's progress.")
+                        .listRowBackground(DS.Palette.surface)
+                } else {
+                    EmptyState(symbol: "magnifyingglass", title: "No lifts match \"\(query)\"")
+                        .listRowBackground(DS.Palette.surface)
+                }
             }
             ForEach(lifts) { lift in
                 NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: {
