@@ -33,8 +33,8 @@ enum WidgetRoute: Equatable {
         case "pay", "ymca": self = .pay
         case "lawnbros":
             let rest = parts.dropFirst().joined(separator: "/").removingPercentEncoding ?? ""
-            switch first {
-            case nil: self = .lawnBros
+            switch first ?? "" {
+            case "": self = .lawnBros
             case "leads": self = .lawnBrosLeads
             case "lead" where !rest.isEmpty: self = .lawnBrosLead(rest)
             case "quote" where !rest.isEmpty: self = .lawnBrosQuote(rest)

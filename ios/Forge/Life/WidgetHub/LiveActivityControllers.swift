@@ -26,8 +26,8 @@ final class ShiftActivityController {
         let running = Activity<ShiftActivityAttributes>.activities
         Task {
             for a in running where a.attributes.shiftId != current?.id || a.attributes.end <= now {
-                let final = ShiftActivityAttributes.ContentState(earned: a.attributes.pay, asOf: a.attributes.end)
-                await a.end(ActivityContent(state: final, staleDate: nil), dismissalPolicy: .default)
+                let last = ShiftActivityAttributes.ContentState(earned: a.attributes.pay, asOf: a.attributes.end)
+                await a.end(ActivityContent(state: last, staleDate: nil), dismissalPolicy: .default)
             }
         }
         guard let shift = current else { return }
@@ -82,7 +82,7 @@ final class LawnJobTimer {
         UserDefaults.standard.set(now, forKey: Keys.started)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attrs = LawnJobActivityAttributes(jobId: id, customer: LawnBrosLogic.firstName(customer), service: service)
-        _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: .init(startedAt: now), staleDate: nil))
+        _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: LawnJobActivityAttributes.ContentState(startedAt: now), staleDate: nil))
     }
 
     /// Stops the timer and returns how long it ran.

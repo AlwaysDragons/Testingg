@@ -68,6 +68,12 @@ Other notes:
   - Habits, which has one-tap check-off
   - Next paycheck
   - Quick capture
+  - Tasks (small/medium/large; long-press → Edit Widget to show to-dos, reminders or both), with one-tap check-off
+  - Now and next
+  - Lawn Bros (Edit Widget: leads or today's jobs)
+  - Water and nutrition, with one-tap add water
+  - YMCA pay (current shift and pay so far, next paycheck)
+  - Gym week
 - **Lock Screen**: long-press the Lock Screen and tap **Customize → Lock Screen**. Tap the widget row (or the line above the clock), then pick Forge. You get these widgets:
   - Today
   - Overdue
@@ -75,9 +81,20 @@ Other notes:
   - Today's workout
   - Next paycheck
   - Quick capture
+  - Tasks left
+  - Water
+  - Workouts this week
+- **Live Activities**: a YMCA shift in progress appears when you open Forge during the shift; the Lawn Bros job timer starts from a job's screen. Turn them on under Settings → Forge → Live Activities if they don't show.
+- **Controls** (iOS 18+): Control Center → **+** → search Forge: Quick add, Log water, Log expense. Also available for the Action Button and the Lock Screen corners.
 - **StandBy**: put the small Today or Habits widget in a StandBy stack.
 
 Widgets refresh whenever Forge reloads its data, and at least every 30 minutes.
+
+### What works differently when sideloaded
+
+- **Widget taps** (finish a to-do, add water, check off a habit, snooze) are saved on the phone first and sent to your account by Forge. iOS normally runs them inside Forge in the background; if it can't (no App Group and no shared keychain, see below), the tap waits until you next open Forge. Either way nothing is counted twice.
+- **The shift Live Activity** only starts when Forge runs during a shift (open it, or a background refresh happens). There's no push server, so it can't start on its own while Forge is closed, and "earned so far" updates when Forge runs; the countdown and progress bar move on their own.
+- **Controls** need iOS 18. Signers that strip "unknown" extension points don't affect them: they live in the same widget extension.
 
 ## Widgets say "Open Forge once"
 
