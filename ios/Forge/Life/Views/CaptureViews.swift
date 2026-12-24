@@ -226,6 +226,7 @@ struct InboxView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Inbox")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable { await captures.reload() }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

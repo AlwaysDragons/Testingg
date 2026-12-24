@@ -90,6 +90,7 @@ struct LiftsView: View {
         .dsScreen()
         .searchable(text: $query, prompt: "Search lifts")
         .navigationTitle("Lifts")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -184,6 +185,7 @@ struct WorkoutHistoryView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("History")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -261,6 +263,7 @@ struct MuscleBalanceView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Muscle balance")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -294,6 +297,7 @@ struct RecoveryPlanView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Recovery plan")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

@@ -158,6 +158,7 @@ struct PersonDetailView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle(friend?.name ?? person?.name ?? "")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let person { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editing = person } } }
         }

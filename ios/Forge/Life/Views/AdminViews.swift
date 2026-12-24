@@ -69,6 +69,7 @@ struct PeopleView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("People")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add person") } }
         .sheet(item: $editing) { PersonEditor(person: $0) }
         .sheet(isPresented: $showNew) { PersonEditor(person: nil) }
@@ -223,6 +224,7 @@ struct DocumentsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Documents")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add document") } }
         .sheet(item: $editing) { DocumentEditor(document: $0) }
         .sheet(isPresented: $showNew) { DocumentEditor(document: nil) }
@@ -384,6 +386,7 @@ struct ShoppingListView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle(list)
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
@@ -441,6 +444,7 @@ struct TravelView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Travel")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("New trip") } }
         .sheet(isPresented: $showNew) { NewTripSheet(area: area) }
     }

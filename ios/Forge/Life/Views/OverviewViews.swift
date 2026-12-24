@@ -78,6 +78,7 @@ struct EverythingView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Everything in Forge")
+        .navigationBarTitleDisplayMode(.inline)
     }
 
     @ViewBuilder private func row(_ e: Entry) -> some View {

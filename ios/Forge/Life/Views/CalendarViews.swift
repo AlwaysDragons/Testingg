@@ -152,5 +152,6 @@ struct CalendarSettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Calendar")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

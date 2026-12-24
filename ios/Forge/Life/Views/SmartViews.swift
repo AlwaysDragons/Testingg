@@ -74,6 +74,7 @@ struct SearchView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Search")
+        .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
         .task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)   // debounce typing
