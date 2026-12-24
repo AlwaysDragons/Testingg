@@ -8,6 +8,8 @@ struct HealthOverviewSections: View {
     @Environment(LifeStore.self) private var store
     let area: Area
     let accent: Color
+    /// "Track nutrition" is running: a double tap must not create two Nutrition areas.
+    @State private var creatingNutrition = false
 
     var body: some View {
         let signals = HealthStatus.signals(health: model.health, stored: store.metrics(in: area))
@@ -30,11 +32,16 @@ struct HealthOverviewSections: View {
         } else {
             Section {
                 Button {
-                    Task { _ = await store.nutritionArea() }
+                    guard !creatingNutrition else { return }
+                    creatingNutrition = true
+                    Task { _ = await store.nutritionArea(); creatingNutrition = false }
                 } label: {
-                    ListRow(title: "Track nutrition", subtitle: "Water, protein and calories against daily targets", symbol: "drop")
+                    ListRow(title: "Track nutrition", subtitle: "Water, protein and calories against daily targets", symbol: "drop") {
+                        if creatingNutrition { ProgressView() }
+                    }
                 }
                 .buttonStyle(.plain)
+                .disabled(creatingNutrition)
             } header: { SectionHeader(title: "Nutrition today") }
             .listRowBackground(DS.Palette.surface)
         }
