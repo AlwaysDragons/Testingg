@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Today, in order: Overdue, Now / Next, the rest of today (with free gaps), all-day events in one
+/// Today, in order: Now / Next, Overdue (with one bulk-move menu), the rest of today (with free gaps), all-day events in one
 /// small strip, then tomorrow. Check-ins and the weekly review open on top of Today and return here.
 struct TodayView: View {
     @Environment(LifeStore.self) private var store
@@ -17,6 +17,8 @@ struct TodayView: View {
     @State private var showAllDay = false
     /// A Lawn Bros job tapped in the timeline.
     @State private var lawnBrosJob: LBIdBox?
+    /// A bulk move of overdue to-dos is running.
+    @State private var bulkBusy = false
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
 
     /// Items outside Face ID-locked areas (unless unlocked this session).
@@ -89,7 +91,10 @@ struct TodayView: View {
             checkinPrompt(now: now)
             if store.isEnabled(.insights) { InsightsSection() }
 
-            // 1. Overdue
+            // 1. Now / Next comes first (timeline on), then a compact Overdue section.
+            if useTimeline { nowNextSection(now: now, reminders: reminders) }
+
+            // 2. Overdue
             if !overdueReminders.isEmpty || !overdueItems.isEmpty {
                 Section {
                     ForEach(overdueReminders.prefix(5)) { r in ReminderRow(reminder: r) { editingReminder = r } }
@@ -99,6 +104,7 @@ struct TodayView: View {
                         }
                     }
                     ForEach(overdueItems) { item in itemRow(item, now: now) }
+                    if overdueItems.count > 1 { bulkMenu(overdueItems, now: now) }
                 } header: {
                     if overdueReminders.isEmpty {
                         SectionHeader(title: "Overdue")
@@ -151,12 +157,17 @@ struct TodayView: View {
 
     // MARK: Timeline
 
-    @ViewBuilder
-    private func timelineSections(now: Date, reminders: [Reminder]) -> some View {
+    /// Today's timeline split into Now/Next, Later, Anytime and All day.
+    private func timelineDay(now: Date, reminders: [Reminder]) -> TodayLayout.Day {
         let lawnBros = LawnBrosToday.events(areas: store.areas, hidden: lockedAreaIds, now: now)   // timed Lawn Bros jobs, marked "Lawn Bros"
         let entries = Timeline.build(events: calendar.today + lawnBros, items: visibleItems, reminders: reminders, day: now)
-        let day = TodayLayout.split(entries, now: now)
-        // 2. Now / Next, under a "now" line.
+        return TodayLayout.split(entries, now: now)
+    }
+
+    /// Now / Next, under a "now" line: the first section on Today.
+    @ViewBuilder
+    private func nowNextSection(now: Date, reminders: [Reminder]) -> some View {
+        let day = timelineDay(now: now, reminders: reminders)
         Section {
             nowLine(now)
             if day.nowNext.isEmpty && day.later.isEmpty && day.anytime.isEmpty {
@@ -165,7 +176,43 @@ struct TodayView: View {
             ForEach(day.nowNext) { entry in entryRow(entry, now: now) }
         } header: { SectionHeader(title: day.nowNext.contains(where: { ($0.time ?? .distantFuture) <= now }) ? "Now" : "Next", prominent: true) }
         .listRowBackground(DS.Palette.surface)
+    }
 
+    /// One menu for every overdue to-do: move them all to today or tomorrow, or drop their dates.
+    private func bulkMenu(_ items: [Item], now: Date) -> some View {
+        Menu {
+            Button("Do all today", systemImage: "sun.max") { bulkMove(items, .today) }
+            Button("Move all to tomorrow", systemImage: "sunrise") { bulkMove(items, .tomorrow) }
+            Button("Drop their due dates", systemImage: "calendar.badge.minus") { bulkMove(items, .clearDate) }
+        } label: {
+            Label(bulkBusy ? "Moving…" : "Move all \(items.count) overdue to-dos", systemImage: "arrow.forward.circle")
+                .font(DS.Typo.body)
+                .foregroundStyle(DS.Palette.accent)
+                .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .disabled(bulkBusy)
+    }
+
+    /// Runs one bulk move once (a second tap while it runs is ignored), then reloads items.
+    private func bulkMove(_ items: [Item], _ move: TodayLayout.BulkMove) {
+        guard !bulkBusy else { return }
+        let changes = TodayLayout.bulkDue(items, move)
+        guard !changes.isEmpty else { return }
+        bulkBusy = true
+        Task {
+            _ = await store.perform { repo in
+                for c in changes { try await repo.updateItem(c.id, ["due_date": .of(c.due)]) }
+            }
+            await store.reload(["items"])
+            bulkBusy = false
+            DS.Haptics.success()
+        }
+    }
+
+    @ViewBuilder
+    private func timelineSections(now: Date, reminders: [Reminder]) -> some View {
+        let day = timelineDay(now: now, reminders: reminders)
         // 3. The rest of today, with free gaps between.
         if !day.later.isEmpty || !day.anytime.isEmpty {
             Section {

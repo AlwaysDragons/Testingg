@@ -1,6 +1,6 @@
 import Foundation
 
-/// How the Today page orders the day: Overdue, Now/Next, the rest of today (with free gaps),
+/// How the Today page orders the day: Now/Next, Overdue, the rest of today (with free gaps),
 /// then all-day events in one small strip. Pure, so it can be unit-tested.
 enum TodayLayout {
     /// One row of the "rest of today" list: an entry, or a free gap between entries.
@@ -117,6 +117,25 @@ enum TodayLayout {
         if ReminderDates.isDateOnly(at, calendar: calendar) { return base }
         let c = calendar.dateComponents([.hour, .minute], from: at)
         return calendar.date(bySettingHour: c.hour ?? 9, minute: c.minute ?? 0, second: 0, of: base) ?? base
+    }
+
+    // MARK: Bulk moves for overdue to-dos
+
+    /// Today's Overdue menu: move every overdue to-do to today or tomorrow, or drop its due date.
+    enum BulkMove: String, CaseIterable, Sendable {
+        case today, tomorrow, clearDate
+    }
+
+    /// The new due date for each to-do (nil = no due date). Items without a due date are skipped. Pure.
+    static func bulkDue(_ items: [Item], _ move: BulkMove, now: Date = Date(), calendar: Calendar = .current) -> [(id: UUID, due: Date?)] {
+        items.compactMap { i -> (id: UUID, due: Date?)? in
+            guard let due = i.dueDate else { return nil }
+            switch move {
+            case .today: return (i.id, moveToToday(due, now: now, calendar: calendar))
+            case .tomorrow: return (i.id, moveToTomorrow(due, now: now, calendar: calendar))
+            case .clearDate: return (i.id, nil)
+            }
+        }
     }
 
     /// "Later today": three hours from now, on the hour (at most 11 PM), else tomorrow morning.
