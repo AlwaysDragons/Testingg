@@ -12,7 +12,7 @@ settings:
   base:
     SWIFT_VERSION: "5.9"
     MARKETING_VERSION: "1.0"
-    CURRENT_PROJECT_VERSION: "2"
+    CURRENT_PROJECT_VERSION: "3"
 targets:
   Forge:
     type: application
@@ -31,6 +31,8 @@ targets:
       path: Support/Xcode-Info.plist
       properties:
         CFBundleDisplayName: Forge
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
         LSRequiresIPhoneOS: true
         UILaunchScreen:
           UIColorName: AccentColor
