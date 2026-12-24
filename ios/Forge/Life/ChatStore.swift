@@ -439,6 +439,12 @@ final class ChatStore {
         messageIndex(messageId, proposalId).flatMap { i in messages[i].proposals.first { $0.id == proposalId } }
     }
 
+    /// True while the card can still run (waiting or failed): a second tap during a run is ignored.
+    func canConfirm(_ messageId: UUID, _ proposalId: String) -> Bool {
+        guard let p = proposal(messageId, proposalId) else { return false }
+        switch p.state { case .pending, .failed: return true; default: return false }
+    }
+
     /// You tapped Confirm: run the change on this phone and show how it went on the card. Returns true on success.
     @discardableResult
     func confirm(_ messageId: UUID, _ proposalId: String) async -> Bool {
