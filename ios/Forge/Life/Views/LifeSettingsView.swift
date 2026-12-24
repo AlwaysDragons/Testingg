@@ -30,24 +30,24 @@ struct LifeSettingsView: View {
 
                 Section {
                     NavigationLink { RemindersSettingsView() } label: {
-                        row("Reminders and notifications", "bell", detail: remindersDetail)
+                        row("Reminders and notifications", "bell", detail: remindersDetail, color: DS.Palette.area(.tasks))
                     }
                 } header: { Text("Notifications") }
                 .listRowBackground(DS.Palette.surface)
 
                 if store.isEnabled(.calendar) {
                     Section {
-                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail) }
+                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail, color: DS.Palette.area(.calendar)) }
                     } header: { Text("Calendars") }
                     .listRowBackground(DS.Palette.surface)
                 }
 
                 Section {
                     NavigationLink { TrainingSettingsView() } label: {
-                        row("Hevy", "dumbbell", detail: hevyDetail)
+                        row("Hevy", DSArea.gym.symbol, detail: hevyDetail, color: DS.Palette.area(.gym))
                     }
                     NavigationLink { TrainingSettingsView() } label: {
-                        row("Apple Health", "heart", detail: healthDetail)
+                        row("Apple Health", DSArea.health.symbol, detail: healthDetail, color: DS.Palette.area(.health))
                     }
                 } header: { Text("Health and Hevy") }
                 .listRowBackground(DS.Palette.surface)
@@ -81,7 +81,7 @@ struct LifeSettingsView: View {
                         .buttonStyle(.plain)
                     }
                     NavigationLink { JunkReviewView() } label: {
-                        row("Review junk", "trash", detail: "Stray test to-dos and test leads, deleted only after you pick them")
+                        row("Review junk", "trash", detail: "Stray test to-dos and test leads, deleted only after you pick them", color: DS.Palette.secondary)
                     }
                     Toggle(isOn: Binding(get: { AppLock.shared.enabled }, set: { on in
                         Task { lockError = await AppLock.shared.setEnabled(on) ? nil : "Face ID or your passcode is needed to change this." }
@@ -131,16 +131,23 @@ struct LifeSettingsView: View {
         return "Not signed in"
     }
 
-    /// One settings row: monochrome symbol, title and an optional secondary line.
-    private func row(_ title: String, _ symbol: String, detail: String? = nil) -> some View {
-        Label {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(DS.Typo.body).foregroundStyle(DS.Palette.primary)
-                if let detail { Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+    /// One settings row: a tinted icon badge (area color where there is one), the title, one detail line
+    /// (wraps to two) and, when something needs fixing, one "Needs attention" chip instead of a text prefix.
+    private func row(_ title: String, _ symbol: String, detail: String? = nil, color: Color = DS.Palette.accent) -> some View {
+        let prefix = "Needs attention · "
+        let attention = detail?.hasPrefix(prefix) == true || detail?.hasPrefix("Needs access") == true
+        let shown = detail.map { $0.hasPrefix(prefix) ? String($0.dropFirst(prefix.count)) : $0 }
+        return HStack(spacing: DS.Space.sm) {
+            DSIconBadge(symbol: symbol, color: color)
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                Text(title).font(DS.Typo.body).foregroundStyle(DS.Palette.primary).dsLineLimit(2)
+                if let shown { Text(shown).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2) }
             }
-        } icon: {
-            Image(systemName: symbol).foregroundStyle(DS.Palette.secondary)
+            Spacer(minLength: DS.Space.s)
+            if attention { DSChip(urgency: .attention, text: "Fix") }
         }
+        .frame(minHeight: DS.Layout.minTouch)
+        .accessibilityElement(children: .combine)
     }
 }
 
@@ -154,20 +161,32 @@ struct AreasSettingsView: View {
         List {
             SignInNotice()
             Section {
-                ForEach(store.areas) { area in
-                    HStack(spacing: DS.Space.m) {
-                        Image(systemName: area.symbol)
-                            .foregroundStyle(DS.Palette.area(for: area))
-                            .frame(width: 24)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(area.name).font(DS.Typo.body).foregroundStyle(area.hidden ? DS.Palette.secondary : DS.Palette.primary)
-                            Text(area.hidden ? "Hidden" : area.pinned ? "On Home" : "Not on Home")
-                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        }
-                        Spacer()
+                if store.areas.isEmpty {
+                    if store.hasLoaded {
+                        DSEmptyState(symbol: "square.grid.2x2", title: "No areas yet", actionTitle: "New area") { showNew = true }
+                    } else {
+                        ForEach(0..<4, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
                     }
+                }
+                ForEach(store.areas) { area in
+                    HStack(spacing: DS.Space.sm) {
+                        DSIconBadge(symbol: area.symbol, color: DS.Palette.area(for: area))
+                            .opacity(area.hidden ? 0.5 : 1)
+                        Text(area.name).font(DS.Typo.body)
+                            .foregroundStyle(area.hidden ? DS.Palette.secondary : DS.Palette.primary)
+                            .dsLineLimit(2)
+                        Spacer(minLength: DS.Space.s)
+                        // One status chip: on Home (area color), not on Home or hidden (neutral).
+                        if area.hidden { DSChip("Hidden", symbol: "eye.slash") }
+                        else if area.pinned { DSChip("On Home", color: DS.Palette.area(for: area)) }
+                        else { DSChip("Not on Home", style: .outline) }
+                    }
+                    .frame(minHeight: DS.Layout.minTouch)
                     .contentShape(Rectangle())
                     .onTapGesture { editing = area }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityHint("Edit area")
                     .swipeActions(edge: .trailing) {
                         Button(area.hidden ? "Show" : "Hide", systemImage: area.hidden ? "eye" : "eye.slash") {
                             Task { await store.updateArea(area, ["hidden": .bool(!area.hidden)]) }
