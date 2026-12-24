@@ -156,6 +156,43 @@ final class PendingActionQueueTests: XCTestCase {
         XCTAssertFalse(s.openTasks.contains { $0.id == "r1" })
         XCTAssertEqual(s.remindersDue, 0)
     }
+
+    func testCompletingAnOverdueReminderLowersOverdueNotDue() {
+        var base = snapshot()
+        base.overdue = 2            // one overdue to-do + one overdue reminder
+        base.remindersOverdue = 1
+        base.tasks?.append(.init(id: "r2", kind: .reminder, title: "Late call", due: t0.addingTimeInterval(-3600), isOverdue: true))
+        XCTAssertEqual(base.todosLeft, 2)       // 1 due today + 1 overdue to-do
+        XCTAssertEqual(base.remindersLeft, 2)   // 1 ahead + 1 overdue
+        let s = action("c", .completeReminder, target: "r2").applied(to: base, now: t0)
+        XCTAssertEqual(s.overdue, 1)
+        XCTAssertEqual(s.remindersOverdue, 0)
+        XCTAssertEqual(s.remindersDue, 1)
+        XCTAssertEqual(s.todosLeft, 2)
+        XCTAssertEqual(s.remindersLeft, 1)
+    }
+
+    func testWorkoutsThisWeekFollowsTheCalendarsWeekStart() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Chicago")!
+        cal.firstWeekday = 1   // Sunday, like a US phone (and the Hevy analysis that counts the week)
+        let saturday = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 18))!
+        var s = WidgetSnapshot(updated: saturday, line: "x", dueToday: 0, overdue: 0, remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
+        s.gym = .init(focus: nil, isTrainingDay: false, trainedToday: false, thisWeek: 4, target: 4)
+        XCTAssertEqual(s.workoutsThisWeek(at: saturday.addingTimeInterval(3600), calendar: cal)?.done, 4)
+        XCTAssertNil(s.workoutsThisWeek(at: saturday.addingTimeInterval(20 * 3600), calendar: cal),
+                     "Sunday starts a new week: Saturday's count isn't this week's")
+    }
+
+    func testSnapshotFromYesterdayIsDayStaleAfterMidnight() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Chicago")!
+        let late = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 23, minute: 50))!
+        let s = WidgetSnapshot(updated: late, line: "x", dueToday: 3, overdue: 0, remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
+        XCTAssertFalse(s.isDayStale(at: late.addingTimeInterval(5 * 60), calendar: cal))
+        XCTAssertTrue(s.isDayStale(at: late.addingTimeInterval(20 * 60), calendar: cal), "after midnight yesterday's due-today counts aren't today's")
+        XCTAssertFalse(s.isStale(at: late.addingTimeInterval(20 * 60)), "still under a day old")
+    }
 }
 
 final class WidgetSnapshotCompatTests: XCTestCase {
@@ -308,5 +345,7 @@ final class WidgetCompatPassTests: XCTestCase {
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://lawnbros/job/abc")!), .lawnBrosJob("abc"))
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://expense")!), .expense)
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://quickadd")!), .quickAdd)
+        XCTAssertEqual(DeepLinkRoute(WidgetDeepLinks.url("lawnbros", "lead", "Jo 50% off|x")!), .lawnBrosLead("Jo 50% off|x"),
+                       "a key with a literal % survives the round trip")
     }
 }

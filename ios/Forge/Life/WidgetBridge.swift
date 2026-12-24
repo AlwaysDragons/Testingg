@@ -29,10 +29,13 @@ enum WidgetBridge {
                                       areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score,
                                       events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }),
                                       paycheck: paycheckSnapshot())
+        snapshot.remindersOverdue = today.remindersOverdue
         // Phase 3: tasks, nutrition, Lawn Bros, shifts; queued widget taps stay applied until Supabase has them.
         snapshot = phase3(snapshot, store: store, model: model)
         // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
-        if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60 {
+        // A new day always re-saves, so task widgets (which treat yesterday's snapshot as stale) don't ask for a refresh.
+        if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60,
+           Calendar.current.isDate(old.updated, inSameDayAs: Date()) {
             old.updated = snapshot.updated
             if old == snapshot { return }
         }

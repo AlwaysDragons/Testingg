@@ -14,6 +14,8 @@ struct HomeWidgetGrid<AreaTile: View>: View {
     var covered: Set<String> = []
     /// Area cards set to Wide in their card options.
     var areaWide: Set<UUID> = []
+    /// The minute Home was last redrawn (passed on so widgets with times left recompute).
+    var now = Date()
     let open: (WidgetRoute) -> Void
     let configure: (ForgeWidgetSpec) -> Void
     @ViewBuilder let areaTile: (UUID) -> AreaTile
@@ -28,9 +30,12 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         WidgetSourcesReader { sources in
             let sizes = drawnSizes(sources)
             VStack(spacing: WidgetMetrics.spacing) {
-                ForEach(Array(HomeGrid.rows(sizes).enumerated()), id: \.offset) { _, row in
+                // Identity follows the entries, not their position, so a widget's in-place state (a row just
+                // checked off, an open sheet) never jumps to another widget when Smart order or a resize reflows Home.
+                ForEach(HomeGrid.rows(sizes).map { KeyedRow(row: $0, entries: entries) }) { keyed in
+                    let row = keyed.row
                     HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
-                        ForEach(row.indexes, id: \.self) { i in tile(entries[i]) }
+                        ForEach(row.indexes.map { entries[$0] }) { entry in tile(entry) }
                         if row.size == .small, row.indexes.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                     }
                     .fixedSize(horizontal: false, vertical: true)   // both smalls in a row get the same height
@@ -38,6 +43,16 @@ struct HomeWidgetGrid<AreaTile: View>: View {
             }
             .animation(DS.Motion.spring, value: entries.map(\.id))
             .animation(DS.Motion.spring, value: sizes)
+        }
+    }
+
+    /// A grid row named by the entries in it (stable across reorders, unlike its position).
+    private struct KeyedRow: Identifiable {
+        let row: HomeGrid.Row
+        let id: String
+        init(row: HomeGrid.Row, entries: [HomeEntry]) {
+            self.row = row
+            id = row.indexes.map { entries[$0].id }.joined(separator: "|")
         }
     }
 
@@ -56,7 +71,7 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         let base = Group {
             switch entry {
             case .widget(let spec):
-                WidgetHost(spec: spec, covered: covered, isPreview: editing, open: open, menu: menu(spec))
+                WidgetHost(spec: spec, covered: covered, isPreview: editing, clock: now, open: open, menu: menu(spec))
             case .area(let id):
                 areaTile(id).allowsHitTesting(!editing)
             }
@@ -151,16 +166,19 @@ struct HomeWidgetGrid<AreaTile: View>: View {
 
     /// Drops `token` before `target`, saving the full shown order. Area cards reordered among
     /// themselves also update the areas' own order (sort_order, which syncs).
-    private func move(_ token: String, before target: String) {
+    private func move(_ token: String, before target: String?) {
         guard token != target else { return }
-        var ids = entries.map(\.id)
+        // Work on the full order (every visible area's slot, like Edit Home), not just the cards drawn here:
+        // saving only the drawn ones dropped the slots of unpinned areas, and pinned cards then jumped to the end.
+        let full = layoutStore.layout.entries(areas: store.visibleAreas.map(\.id)).map(\.id)
+        var ids = full
         ids.removeAll { $0 == token }
-        if let i = ids.firstIndex(of: target) { ids.insert(token, at: i) } else { ids.append(token) }
+        if let target, let i = ids.firstIndex(of: target) { ids.insert(token, at: i) } else { ids.append(token) }
         DS.Haptics.tap()
         layoutStore.edit { $0.order = ids }
         let areaIds = ids.compactMap { t -> UUID? in t.hasPrefix("a:") ? UUID(uuidString: String(t.dropFirst(2))) : nil }
-        let shownAreas = entries.compactMap { e -> UUID? in if case .area(let id) = e { return id } else { return nil } }
-        if areaIds != shownAreas {
+        let before = full.compactMap { t -> UUID? in t.hasPrefix("a:") ? UUID(uuidString: String(t.dropFirst(2))) : nil }
+        if areaIds != before {
             let moved = areaIds.compactMap { store.area($0) }
             let rest = store.areas.filter { a in !areaIds.contains(a.id) }
             Task { await store.reorder(moved + rest) }
@@ -172,12 +190,7 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         guard let i = ids.firstIndex(of: token) else { return }
         let j = i + delta
         guard ids.indices.contains(j) else { return }
-        if delta < 0 { move(token, before: ids[j]) } else if j + 1 < ids.count { move(token, before: ids[j + 1]) } else {
-            var all = ids
-            all.removeAll { $0 == token }
-            all.append(token)
-            layoutStore.edit { $0.order = all }
-        }
+        if delta < 0 { move(token, before: ids[j]) } else { move(token, before: j + 1 < ids.count ? ids[j + 1] : nil) }
     }
 }
 

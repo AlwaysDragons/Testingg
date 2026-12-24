@@ -173,7 +173,7 @@ struct NutritionWidgetView: View {
         HStack(spacing: 8) {
             if let goal, goal > 0 {
                 Gauge(value: min(ml, goal), in: 0...goal) { EmptyView() }
-                    .gaugeStyle(.accessoryCircularCapacity).tint(water).frame(width: 36, height: 36)
+                    .gaugeStyle(.accessoryCircularCapacity).tint(water).frame(width: 36, height: 36).privacySensitive()
             }
             VStack(alignment: .leading, spacing: 0) {
                 Text(snapshot.nutrition == nil ? "–" : WaterText.amount(ml, imperial: imperial))

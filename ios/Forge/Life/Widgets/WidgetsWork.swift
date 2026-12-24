@@ -156,6 +156,9 @@ struct PayWidgetBody: View {
     let send: (WidgetIntent) -> Void
 
     private var payday: String { snapshot.payday.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) }
+    /// Shifts still ahead or running: the total is a projection, not money already earned.
+    private var isProjected: Bool { snapshot.inProgress + snapshot.scheduled > 0 }
+    private var paydayLine: String { (isProjected ? "projected · " : "on ") + payday }
 
     var body: some View {
         ForgeWidgetShell(kind: .paycheck, title: snapshot.isNextPeriod ? "YMCA pay · next period" : nil, accent: accent, size: size) {
@@ -180,7 +183,7 @@ struct PayWidgetBody: View {
     private var small: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             DSNumber(value: WidgetFormat.money(snapshot.gross), size: .large)
-            Text("on " + payday).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            Text(paydayLine.capitalizedFirst).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
             bar
         }
         // Switching periods on small is in the long-press menu (a long-press here would block that menu).
@@ -189,7 +192,7 @@ struct PayWidgetBody: View {
     private var wide: some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
             HStack(alignment: .firstTextBaseline) {
-                DSNumber(value: WidgetFormat.money(snapshot.gross), unit: "on " + payday, size: .large)
+                DSNumber(value: WidgetFormat.money(snapshot.gross), unit: paydayLine, size: .large)
                 Spacer(minLength: 0)
             }
             bar

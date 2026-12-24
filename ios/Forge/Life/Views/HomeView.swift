@@ -48,24 +48,29 @@ struct HomeView: View {
                         }
                         .accessibilityLabel("Loading your dashboard")
                     } else {
-                        let pick = rightNow
-                        RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
-                                     detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
-                        if editing {
-                            HomeEditBar(editing: $editing) { showGallery = true }
+                        // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
+                        TimelineView(.everyMinute) { context in
+                            VStack(alignment: .leading, spacing: DS.Space.l) {
+                                let pick = rightNow
+                                RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
+                                             detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
+                                if editing {
+                                    HomeEditBar(editing: $editing) { showGallery = true }
+                                }
+                                let home = homeEntries
+                                let entries = home.entries
+                                let empty = home.empty
+                                if entries.isEmpty && !editing {
+                                    DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
+                                                 message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
+                                        .dsCard()
+                                } else {
+                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide, now: context.date,
+                                                   open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
+                                }
+                                if !empty.isEmpty, !editing { emptyAreasRow(empty) }
+                            }
                         }
-                        let home = homeEntries
-                        let entries = home.entries
-                        let empty = home.empty
-                        if entries.isEmpty && !editing {
-                            DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
-                                         message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
-                                .dsCard()
-                        } else {
-                            HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide,
-                                           open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
-                        }
-                        if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                     }
                     if let error = store.lastError {
                         // Never silent: say what's shown and how old it is, with one way to retry.
@@ -265,11 +270,15 @@ struct HomeView: View {
 
     private var rightNow: RightNowPick {
         let now = Date()
-        let gym = GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
-                                    thisWeek: model.analysis.workoutsThisWeek, target: nil, swap: nil, now: now, calendar: .current)
+        // Face ID-locked Gym or Money areas stay out of the card, like their widgets.
+        let gymLocked = store.areas.first(where: { $0.kind == "gym" }).map { !areaLock.isOpen($0) } ?? false
+        let moneyLocked = store.areas.first(where: { $0.kind == "finance" }).map { !areaLock.isOpen($0) } ?? false
+        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) },
+                                                       suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
+                                                       target: nil, swap: nil, now: now, calendar: .current)
         let weekday = Calendar.current.component(.weekday, from: now)
         return RightNowPick.pick(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, overdue: overdueTasks, gym: gym,
-                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current)
+                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current, hidePay: moneyLocked)
     }
 
     private func openPick(_ pick: RightNowPick) {

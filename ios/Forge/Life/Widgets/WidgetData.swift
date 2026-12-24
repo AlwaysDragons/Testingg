@@ -191,7 +191,7 @@ struct TasksSnapshot: Equatable, Sendable {
         var all: [WidgetTask] = []
         if metric != "reminders" {
             for i in items where !i.isDone && !i.isHabit {
-                guard let due = i.dueDate, due <= endOfDay else { continue }
+                guard let due = i.dueDate, due < endOfDay else { continue }
                 all.append(WidgetTask(source: .item(i.id), title: i.title, due: due,
                                       isOverdue: Summaries.isOverdue(i, now: now, calendar: calendar), area: areaName(i.areaId)))
             }
@@ -348,6 +348,13 @@ struct GymSnapshot: Equatable, Sendable {
     var urgency: DSUrgency {
         let worst = Self.splits.compactMap { daysSince[$0] ?? nil }.max() ?? 0
         return worst >= 10 ? .attention : .normal
+    }
+
+    /// The header line when a split is overdue ("Legs: 36 days"), so it doesn't repeat the reason below.
+    var urgencyText: String? {
+        guard urgency != .normal,
+              let worst = Self.splits.compactMap({ c in (daysSince[c] ?? nil).map { (c, $0) } }).max(by: { $0.1 < $1.1 }) else { return nil }
+        return "\(worst.0.display): \(worst.1) days"
     }
 
     /// `swap`: the split chosen with "Swap day" today (stored per instance as "yyyy-MM-dd|split").
@@ -614,8 +621,9 @@ struct RightNowPick: Equatable, Sendable {
 
     /// Current event → shift within 2h → next event within 90 min → overdue task → next event today →
     /// gym when it's a training day and not trained yet → free.
+    /// `hidePay`: the Money area is locked with Face ID, so a shift shows no dollar amount.
     static func pick(events: [CalEvent]?, shifts: [PayShift], overdue: [WidgetTask], gym: GymSnapshot?, isTrainingDay: Bool,
-                     now: Date, calendar: Calendar) -> RightNowPick {
+                     now: Date, calendar: Calendar, hidePay: Bool = false) -> RightNowPick {
         let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
         let timed = (events ?? []).filter { !$0.isAllDay && $0.end > now && $0.start < endOfDay }.sorted { $0.start < $1.start }
         if let c = timed.first(where: { $0.start <= now }) {
@@ -627,7 +635,7 @@ struct RightNowPick: Equatable, Sendable {
         if let s = shifts.filter({ $0.start > now && $0.start.timeIntervalSince(now) <= 2 * 3600 }).min(by: { $0.start < $1.start }) {
             let mins = WidgetFormat.minutes(now, s.start)
             return RightNowPick(symbol: "figure.pool.swim", title: s.title,
-                                detail: "Shift in \(WidgetFormat.duration(minutes: mins)) · \(WidgetFormat.money(s.pay))",
+                                detail: "Shift in \(WidgetFormat.duration(minutes: mins))" + (hidePay ? "" : " · \(WidgetFormat.money(s.pay))"),
                                 urgency: mins <= 30 ? .attention : .normal, target: .shift, covered: ["shift:" + s.id, "event:" + s.id])
         }
         if let n = timed.first, n.start.timeIntervalSince(now) <= 90 * 60 {

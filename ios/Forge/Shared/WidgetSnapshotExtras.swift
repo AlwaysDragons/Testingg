@@ -80,6 +80,16 @@ extension WidgetSnapshot {
 
     func isAging(at date: Date) -> Bool { date.timeIntervalSince(updated) >= Self.agingInterval }
 
+    /// Written on an earlier day (or a day old): "due today" and "overdue" counts are yesterday's, so
+    /// task widgets ask for a refresh instead of showing them after midnight.
+    func isDayStale(at date: Date, calendar: Calendar = .current) -> Bool {
+        isStale(at: date) || !calendar.isDate(updated, inSameDayAs: date)
+    }
+
+    /// Open to-dos (due today + overdue) and reminders (ahead + overdue) left, for the Tasks widget filters.
+    var todosLeft: Int { dueToday + max(0, overdue - (remindersOverdue ?? 0)) }
+    var remindersLeft: Int { remindersDue + (remindersOverdue ?? 0) }
+
     /// Tasks still worth showing at `date` (reminders snoozed past today drop out once the app writes).
     var openTasks: [TodoItem] { tasks ?? [] }
 
@@ -89,12 +99,11 @@ extension WidgetSnapshot {
         return calendar.isDate(n.day, inSameDayAs: date) ? n.waterMl : 0
     }
 
-    /// Workouts this week, only while the snapshot is from this (Monday-start) week.
+    /// Workouts this week, only while the snapshot is from this week. Same week start as the count itself
+    /// (the app's Hevy analysis uses the phone's calendar); a fixed Monday start showed last week's count on Sundays.
     func workoutsThisWeek(at date: Date, calendar: Calendar = .current) -> (done: Int, target: Int?)? {
         guard let g = gym else { return nil }
-        var cal = calendar
-        cal.firstWeekday = 2
-        guard cal.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
+        guard calendar.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
         return (done: g.thisWeek, target: g.target)
     }
 

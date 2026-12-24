@@ -169,6 +169,38 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertFalse(s.hasContent)
     }
 
+    func testTasksLeaveOutTomorrowsDateOnlyItem() {
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date(10)))!
+        let mk: (String, Date) -> Item = { title, due in
+            Item(id: UUID(), areaId: UUID(), parentId: nil, title: title, status: "not_started", progress: 0, priority: 0,
+                 dueDate: due, recurrence: nil, tags: [], data: .object([:]), completedAt: nil, createdAt: Date(), updatedAt: Date())
+        }
+        let s = TasksSnapshot.build(items: [mk("Tomorrow", tomorrow), mk("Today", cal.startOfDay(for: date(10)))], reminders: [],
+                                    metric: "items", now: date(10), calendar: cal)
+        XCTAssertEqual(s.rows.map(\.title), ["Today"], "a date-only item due tomorrow (its midnight) isn't due today")
+        XCTAssertEqual(s.dueToday, 1)
+    }
+
+    func testGymUrgencyNamesTheLongestSkippedSplit() {
+        var g = GymSnapshot(focus: .push, reason: "Legs skipped 36 days", daysSince: [.push: 7, .pull: 3, .legs: 36], weekDone: [],
+                            todayIndex: 0, thisWeek: 1, target: 4, lastTitle: nil, lastDate: nil, trainedToday: false, swapped: false)
+        XCTAssertEqual(g.urgency, .attention)
+        XCTAssertEqual(g.urgencyText, "Legs: 36 days")
+        g.daysSince = [.push: 2, .pull: 3, .legs: nil]
+        XCTAssertEqual(g.urgency, .normal)
+        XCTAssertNil(g.urgencyText)
+    }
+
+    func testRightNowShiftHidesPayWhenMoneyIsLocked() {
+        let shift = PayShift(id: "s1", title: "Lifeguard", start: date(11), end: date(14), jobId: "lifeguard", hours: 3, pay: 44.55)
+        let open = RightNowPick.pick(events: [], shifts: [shift], overdue: [], gym: nil, isTrainingDay: false, now: date(10), calendar: cal)
+        XCTAssertTrue(open.detail?.contains("44.55") == true)
+        let locked = RightNowPick.pick(events: [], shifts: [shift], overdue: [], gym: nil, isTrainingDay: false, now: date(10),
+                                       calendar: cal, hidePay: true)
+        XCTAssertEqual(locked.target, .shift)
+        XCTAssertFalse(locked.detail?.contains("44") ?? true)
+    }
+
     func testNowNextLeavesOutWhatTheRightNowCardShows() {
         let e = CalEvent(id: "e1", title: "Learn and Play", start: date(9), end: date(11), isAllDay: false, calendarTitle: "Work")
         let n = CalEvent(id: "e2", title: "Shift", start: date(15), end: date(19), isAllDay: false, calendarTitle: "Work")

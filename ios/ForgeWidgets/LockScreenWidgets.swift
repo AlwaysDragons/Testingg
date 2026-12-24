@@ -24,7 +24,7 @@ struct TasksLeftView: View {
 
     /// Nil when there's nothing current to show (blank, or a day old).
     private var left: Int? {
-        snapshot.isBlank3 || snapshot.isStale(at: now) ? nil : snapshot.dueToday + snapshot.overdue + snapshot.remindersDue
+        snapshot.isBlank3 || snapshot.isDayStale(at: now) ? nil : snapshot.dueToday + snapshot.overdue + snapshot.remindersDue
     }
 
     var body: some View {
@@ -94,6 +94,7 @@ struct WaterRingView: View {
                     Text("\(Int((ml / goal * 100).rounded()))").monospacedDigit().privacySensitive()
                 }
                 .gaugeStyle(.accessoryCircular)
+                .privacySensitive()   // the ring's fill shows the amount too
                 .accessibilityLabel("Water \(Int((ml / goal * 100).rounded())) percent of goal")
             } else {
                 ZStack {
