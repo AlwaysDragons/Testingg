@@ -1,7 +1,8 @@
 import EventKit
 import SwiftUI
 
-/// One row of the unified timeline: time on the left, one line of content.
+/// One row of the unified timeline: time on the left, an area badge, the title and one detail line
+/// (both wrap to two lines so shift details and addresses aren't cut off), and a "Now" chip while it runs.
 struct TimelineRow: View {
     @Environment(LifeStore.self) private var store
     let entry: TimelineEntry
@@ -9,22 +10,45 @@ struct TimelineRow: View {
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+        HStack(alignment: .top, spacing: DS.Space.sm) {
             Text(entry.time.map { ReminderDates.clock($0) } ?? "All day")
                 .font(DS.Typo.caption).monospacedDigit()
                 .foregroundStyle(DS.Palette.secondary)
                 .frame(width: timeWidth, alignment: .leading)
+                .padding(.top, DS.Space.xs)
             switch entry.kind {
             case .event(let e):
-                ListRow(title: e.title, subtitle: duration(e) ?? e.calendarTitle, symbol: LawnBrosLogic.jobId(fromEventId: e.id) == nil ? "calendar" : "leaf")
+                let isJob = LawnBrosLogic.jobId(fromEventId: e.id) != nil
+                content(symbol: isJob ? DSArea.lawnBros.symbol : DSArea.calendar.symbol,
+                        color: DS.Palette.area(isJob ? .lawnBros : .calendar),
+                        title: e.title, detail: duration(e) ?? e.calendarTitle, isNow: isNow(e))
             case .item(let i):
                 let area = store.area(i.areaId)
-                ListRow(title: i.title, subtitle: area?.name, symbol: "circle", accent: DS.Palette.area(for: area))
+                content(symbol: area?.symbol ?? "circle", color: DS.Palette.area(for: area), title: i.title, detail: area?.name, isNow: false)
             case .reminder(let r):
-                ListRow(title: r.title, subtitle: store.area(r.areaId)?.name, symbol: "bell")
+                let area = store.area(r.areaId)
+                content(symbol: "bell", color: area.map { DS.Palette.area(for: $0) } ?? DS.Palette.area(.tasks),
+                        title: AreaPrefix.displayTitle(r.title, area: area), detail: area?.name, isNow: false)
             }
         }
+        .padding(.vertical, DS.Space.xs)
         .accessibilityElement(children: .combine)   // time + content read as one row
+    }
+
+    private func content(symbol: String, color: Color, title: String, detail: String?, isNow: Bool) -> some View {
+        HStack(alignment: .top, spacing: DS.Space.sm) {
+            DSIconBadge(symbol: symbol, color: color, size: .small)
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                Text(title).font(DS.Typo.body).dsLineLimit(2)
+                if let detail { Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2) }
+            }
+            Spacer(minLength: DS.Space.s)
+            if isNow { DSChip("Now", color: color) }
+        }
+    }
+
+    private func isNow(_ e: CalEvent) -> Bool {
+        !e.isAllDay && (e.start...max(e.start, e.end)).contains(Date())
     }
 
     private func duration(_ e: CalEvent) -> String? {
@@ -50,12 +74,19 @@ struct PlanDaySheet: View {
         NavigationStack {
             List {
                 if loading {
-                    Section { ProgressView("Drafting your day").frame(maxWidth: .infinity) }.listRowBackground(DS.Palette.surface)
+                    // Skeleton blocks while the assistant drafts, instead of a spinner on a blank sheet.
+                    Section {
+                        ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
+                    } footer: { Text("Drafting your day around your calendar.") }
+                    .listRowBackground(DS.Palette.surface)
                 } else if let plan {
                     if let note = plan.note { Section { Text(note).font(DS.Typo.body) }.listRowBackground(DS.Palette.surface) }
                     if plan.blocks.isEmpty {
-                        Section { EmptyState(symbol: "calendar", title: "Nothing to plan", message: "No free slots or open tasks to block out today.") }
-                            .listRowBackground(DS.Palette.surface)
+                        Section {
+                            DSEmptyState(symbol: "calendar", title: "Nothing to plan", message: "No free slots or open tasks to block out today.",
+                                         color: DS.Palette.area(.calendar), actionTitle: "Done") { dismiss() }
+                        }
+                        .listRowBackground(DS.Palette.surface)
                     } else {
                         Section {
                             ForEach(plan.blocks, id: \.self) { b in
@@ -63,9 +94,11 @@ struct PlanDaySheet: View {
                                     if selected.contains(b) { selected.remove(b) } else { selected.insert(b) }
                                 } label: {
                                     ListRow(title: b.title, subtitle: range(b), symbol: selected.contains(b) ? "checkmark.circle.fill" : "circle",
-                                            accent: selected.contains(b) ? DS.Palette.accent : DS.Palette.secondary)
+                                            accent: selected.contains(b) ? DS.Palette.area(.calendar) : DS.Palette.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .accessibilityAddTraits(selected.contains(b) ? .isSelected : [])
+                                .accessibilityHint(selected.contains(b) ? "Leaves it off your calendar" : "Adds it to your calendar")
                                 .swipeActions { Button("Edit", systemImage: "pencil") { editing = b }.tint(DS.Palette.accent) }
                                 .contextMenu { Button("Edit", systemImage: "pencil") { editing = b } }
                             }
@@ -76,7 +109,10 @@ struct PlanDaySheet: View {
                         Section { Text(addError).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                     }
                 } else if let error {
-                    Section { Text(error).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                    Section {
+                        DSErrorState(title: "Couldn't draft your day", message: error) { self.error = nil; await draft() }
+                    }
+                    .listRowBackground(DS.Palette.surface)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -91,7 +127,8 @@ struct PlanDaySheet: View {
                     if selected.remove(b) != nil { selected.insert(updated) }
                 }
             }
-            .safeAreaInset(edge: .bottom) {
+            // Solid bottom dock: the list never shows through behind the button.
+            .dsBottomDock(isPresented: !(plan?.blocks.isEmpty ?? true)) {
                 if let plan, !plan.blocks.isEmpty {
                     Button("Add \(selected.count) to calendar") {
                         // Stay open with a reason when nothing was written (no access, read-only calendar).
@@ -103,9 +140,10 @@ struct PlanDaySheet: View {
                         DS.Haptics.success()
                         dismiss()
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(.dsPrimary(DS.Palette.area(.calendar)))
                     .disabled(selected.isEmpty)
-                    .padding(DS.Space.m)
+                    .padding(.horizontal, DS.Space.m)
+                    .padding(.bottom, DS.Space.s)
                 }
             }
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
@@ -141,7 +179,8 @@ struct CalendarSettingsView: View {
         Form {
             if !calendar.authorized {
                 Section {
-                    Button("Connect Calendar") { Task { await calendar.requestAccess() } }
+                    DSEmptyState(symbol: "calendar", title: "Calendar isn't connected", color: DS.Palette.area(.calendar),
+                                 actionTitle: "Connect Calendar") { Task { await calendar.requestAccess() } }
                 } footer: { Text("Events stay on this device; only a short summary of today is sent to the assistant when you ask it to plan.") }
                 .listRowBackground(DS.Palette.surface)
             } else {
