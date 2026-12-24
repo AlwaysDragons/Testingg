@@ -293,6 +293,7 @@ struct HomeView: View {
         i.inboxCount = captures.inbox.count
         let pay = PaycheckStore.shared
         i.paycheck = pay.authorized ? pay.next : nil
+        i.income = MoneyIncome.current(expenses: money.status?.spent)
         return i
     }
 

@@ -41,6 +41,8 @@ enum Summaries {
         var weeklyTarget: Int?
         /// Gym only: today's readiness (0-100) for "skip or push today?".
         var readiness: Int?
+        /// Finance only: income this month (YMCA pay, Lawn Bros), see `MoneyIncome`.
+        var income: MoneyIncome.Month? = nil
     }
 
     // MARK: Hero stat
@@ -82,6 +84,14 @@ enum Summaries {
             }
         case "finance":
             let spent = monthTotal("expense", d.metrics, now: now, calendar: calendar)
+            // Income known (YMCA pay, Lawn Bros): net this month = income − expenses logged here.
+            if let income = d.income, !income.isEmpty {
+                let currency = config["currency"]?.string ?? "USD"
+                let net = income.income - spent
+                return Hero(value: money(net, currency), label: "net this month",
+                            secondary: "\(money(income.income, currency)) in · \(money(spent, currency)) out",
+                            status: net < 0 ? .overdue : .none)
+            }
             if spent > 0 || d.metrics.contains(where: { $0.name == "expense" }) {
                 let currency = config["currency"]?.string ?? "USD"
                 let budget = config["monthly_budget"]?.double

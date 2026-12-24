@@ -197,7 +197,8 @@ final class LifeStore {
 
     func data(for area: Area, gym: (workouts: Int, target: Int)? = nil, readiness: Int? = nil) -> Summaries.AreaData {
         Summaries.AreaData(area: area, items: items(in: area), logs: logs(in: area), metrics: metrics(in: area),
-                           workoutsThisWeek: gym?.workouts, weeklyTarget: gym?.target, readiness: readiness)
+                           workoutsThisWeek: gym?.workouts, weeklyTarget: gym?.target, readiness: readiness,
+                           income: area.kind == "finance" ? MoneyIncome.current(expenses: nil) : nil)
     }
 
     var today: Summaries.Today { Summaries.today(items: items, reminders: reminders, logs: logs) }
