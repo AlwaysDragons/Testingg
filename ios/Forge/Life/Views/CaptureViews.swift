@@ -181,7 +181,17 @@ struct InboxView: View {
                 Section {
                     ForEach(captures.inbox) { c in
                         ListRow(title: c.rawText, subtitle: c.createdAt.formatted(.relative(presentation: .named)), symbol: c.source == "voice" ? "mic" : "text.alignleft") {
-                            if sorting == c.id { ProgressView().controlSize(.small) }
+                            if sorting == c.id {
+                                ProgressView().controlSize(.small)
+                            } else {
+                                // One tap: the assistant files it into the right area (Undo under Sorted).
+                                Button("File") {
+                                    sorting = c.id
+                                    Task { _ = await captures.sort(c); await store.reloadAll(); sorting = nil; DS.Haptics.success() }
+                                }
+                                .buttonStyle(.bordered).controlSize(.small)
+                                .accessibilityLabel("File \(c.rawText)")
+                            }
                         }
                         .swipeActions(edge: .leading) {
                             Button("Sort", systemImage: "sparkle") {
@@ -194,7 +204,9 @@ struct InboxView: View {
                             Button("Delete", systemImage: "trash", role: .destructive) { Task { await captures.delete(c) } }
                         }
                     }
-                } header: { SectionHeader(title: "To sort") }
+                } header: { SectionHeader(title: "To sort") } footer: {
+                    Text("Quick captures the assistant couldn't place yet. Tap File and it picks the area; swipe left to delete.")
+                }
                 .listRowBackground(DS.Palette.surface)
             }
             if !captures.recent.isEmpty {

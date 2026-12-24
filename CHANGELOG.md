@@ -111,3 +111,4 @@
 - Gym: a Gaps list flags what the coach would: no workout for 5+ days, no leg session in 3 weeks, and muscles under 4 sets a week.
 - Readiness breakdown says "No sets in the last 48 hours" instead of "Fresh, 0 sets / 48h".
 - Search: recent searches, filter chips by type, reminders and people open when tapped, and a no-match state that sends the same text to the assistant.
+- Inbox: each capture has a one-tap File button (the assistant picks the area, with Undo under Sorted) and a one-line explanation.
