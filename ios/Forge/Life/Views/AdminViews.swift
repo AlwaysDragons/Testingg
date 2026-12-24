@@ -88,7 +88,13 @@ struct PeopleView: View {
     private func friendRow(_ f: Friend) -> some View {
         NavigationLink { PersonDetailView(personId: f.id) } label: { FriendRow(friend: f) }
             .swipeActions(edge: .leading) {
-                Button("Log", systemImage: "plus.bubble") { log(f) }.tint(DS.Palette.positive)
+                // Full swipe: talked today, in one gesture.
+                Button("Talked today", systemImage: "checkmark") {
+                    DS.Haptics.success()
+                    if let p = admin.people.first(where: { $0.id == f.id }) { Task { await admin.logContact(p) } }
+                }
+                .tint(DS.Palette.positive)
+                Button("Log", systemImage: "plus.bubble") { log(f) }.tint(DS.Palette.accent)
             }
             .swipeActions(edge: .trailing) {
                 if let p = admin.people.first(where: { $0.id == f.id }) {
@@ -101,6 +107,10 @@ struct PeopleView: View {
                     if let p = admin.people.first(where: { $0.id == f.id }) { Task { await admin.logContact(p) } }
                 }
                 if let p = admin.people.first(where: { $0.id == f.id }) {
+                    if let digits = p.phone?.filter({ $0.isNumber || $0 == "+" }), !digits.isEmpty {
+                        if let url = URL(string: "tel:\(digits)") { Link(destination: url) { Label("Call", systemImage: "phone") } }
+                        if let url = URL(string: "sms:\(digits)") { Link(destination: url) { Label("Text", systemImage: "message") } }
+                    }
                     Button("Edit", systemImage: "pencil") { editing = p }
                 }
             }

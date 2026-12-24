@@ -112,3 +112,4 @@
 - Readiness breakdown says "No sets in the last 48 hours" instead of "Fresh, 0 sets / 48h".
 - Search: recent searches, filter chips by type, reminders and people open when tapped, and a no-match state that sends the same text to the assistant.
 - Inbox: each capture has a one-tap File button (the assistant picks the area, with Undo under Sorted) and a one-line explanation.
+- People: swipe right for Talked today in one gesture; long-press offers Call and Text when a number is saved.
