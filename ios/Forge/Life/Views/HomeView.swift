@@ -147,6 +147,7 @@ struct HomeView: View {
                         }
                         // Lawn Bros admin: always reachable, creates the area the first time if it doesn't exist.
                         NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { Label("Lawn Bros", systemImage: "leaf") }
+                        PaycheckEntryLink()   // YMCA pay estimator (Life/Paycheck)
                         if store.isEnabled(.people) {
                             NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
                         }
