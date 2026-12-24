@@ -28,7 +28,7 @@ struct CheckinSheet: View {
                           words: Self.energyWords)
                     VStack(alignment: .leading, spacing: DS.Space.s) {
                         Text(type == "morning" ? "Top priority" : "Wins").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, axis: .vertical)
+                        TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, prompt: Text.dsPrompt(type == "morning" ? "What matters most today" : "What went well today"), axis: .vertical)
                             .lineLimit(1...3)
                             .dsField()
                         if type == "morning", !priorityChoices.isEmpty { priorityPicker }
@@ -367,13 +367,13 @@ private struct WeeklyReviewEditor: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Summary") { TextField("Summary", text: $summary, axis: .vertical).lineLimit(2...8) }
+                Section("Summary") { TextField("Summary", text: $summary, prompt: Text.dsPrompt("Summary"), axis: .vertical).lineLimit(2...8) }
                     .listRowBackground(DS.Palette.surface)
-                Section { TextField("One per line", text: $wins, axis: .vertical).lineLimit(2...10) } header: { Text("Wins") }
+                Section { TextField("One per line", text: $wins, prompt: Text.dsPrompt("One per line"), axis: .vertical).lineLimit(2...10) } header: { Text("Wins") }
                     .listRowBackground(DS.Palette.surface)
-                Section { TextField("One per line", text: $misses, axis: .vertical).lineLimit(2...10) } header: { Text("Missed") }
+                Section { TextField("One per line", text: $misses, prompt: Text.dsPrompt("One per line"), axis: .vertical).lineLimit(2...10) } header: { Text("Missed") }
                     .listRowBackground(DS.Palette.surface)
-                Section("Next step") { TextField("Next step", text: $focus, axis: .vertical).lineLimit(1...4) }
+                Section("Next step") { TextField("Next step", text: $focus, prompt: Text.dsPrompt("Next step"), axis: .vertical).lineLimit(1...4) }
                     .listRowBackground(DS.Palette.surface)
             }
             .scrollContentBackground(.hidden)
