@@ -51,6 +51,9 @@ struct ChatSheet: View {
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
     @State private var showHistory = false
+    /// The reply whose Undo is waiting for your confirmation.
+    @State private var undoTarget: ChatMessage?
+    @State private var undoError: String?
 
     private var suggestions: [String] {
         let now = Date()
@@ -85,7 +88,9 @@ struct ChatSheet: View {
                                        canRetry: !chat.isSending && chat.canRetry(m),
                                        onRetry: { DS.Haptics.tap(); chat.retry(m) },
                                        onEdit: { chat.edit(m); focused = true },
-                                       onMore: { DS.Haptics.tap(); chat.submit("More") })
+                                       onMore: { DS.Haptics.tap(); chat.submit("More") },
+                                       undoing: chat.undoingId == m.id,
+                                       onUndo: { DS.Haptics.tap(); undoError = nil; undoTarget = m })
                                 .id(m.id)
                         }
                         if chat.isSending {
@@ -161,6 +166,21 @@ struct ChatSheet: View {
                 }
             }
             .sheet(isPresented: $showHistory) { ChatHistoryView().environment(chat) }
+            .confirmationDialog("Undo this?", isPresented: Binding(get: { undoTarget != nil }, set: { if !$0 { undoTarget = nil } }),
+                                titleVisibility: .visible, presenting: undoTarget) { m in
+                Button("Undo", role: .destructive) {
+                    Task {
+                        if await chat.undo(m.id) { DS.Haptics.success() }
+                        else { undoError = "Couldn't undo everything. Check your connection and try again." }
+                    }
+                }
+                Button("Cancel", role: .cancel) {}
+            } message: { m in
+                Text(ResultCards.undoMessage(m))
+            }
+            .alert("Undo", isPresented: Binding(get: { undoError != nil }, set: { if !$0 { undoError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(undoError ?? "") }
             .onAppear { focused = chat.messages.isEmpty || !chat.draft.isEmpty }
             .onDisappear { dictation.stop() }
         }
@@ -318,6 +338,8 @@ private struct MessageRow: View {
     var onRetry: () -> Void = {}
     var onEdit: () -> Void = {}
     var onMore: () -> Void = {}
+    var undoing = false
+    var onUndo: () -> Void = {}
 
     var body: some View {
         let isUser = message.role == "user"
@@ -339,6 +361,9 @@ private struct MessageRow: View {
                     if isUser { Button("Edit", systemImage: "pencil", action: onEdit) }
                     if canRetry { Button("Retry", systemImage: "arrow.clockwise", action: onRetry) }
                 }
+            if !isUser && !message.changes.isEmpty {
+                ResultCards(message: message, undoing: undoing, onUndo: onUndo)
+            }
             if !message.actions.isEmpty {
                 Text(message.actions.joined(separator: " · "))
                     .font(DS.Typo.caption)
@@ -360,5 +385,118 @@ private struct MessageRow: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
+    }
+}
+
+/// Small cards under a reply for what it created or changed: one line each (icon, title, when),
+/// tappable where the app has a screen for it. One Undo for the whole reply, for the rows it created.
+private struct ResultCards: View {
+    @Environment(LifeStore.self) private var store
+    let message: ChatMessage
+    var undoing = false
+    var onUndo: () -> Void = {}
+
+    var body: some View {
+        DSCard(padding: DS.Space.m) {
+            ForEach(Array(message.changes.enumerated()), id: \.offset) { _, card in
+                row(card)
+            }
+            if !message.created.isEmpty && !message.undone {
+                Button(action: onUndo) {
+                    HStack(spacing: DS.Space.s) {
+                        if undoing { ProgressView().controlSize(.small) }
+                        Text("Undo")
+                    }
+                    .frame(minHeight: 44, alignment: .leading)
+                }
+                .font(DS.Typo.caption)
+                .foregroundStyle(DS.Palette.accent)
+                .disabled(undoing)
+                .accessibilityHint("Removes what this reply added")
+            }
+        }
+    }
+
+    /// A row this reply created that Undo has since removed.
+    private func isUndone(_ card: AgentClient.ChangeCard) -> Bool {
+        card.id.map { message.removed.contains($0) } ?? false
+    }
+
+    @ViewBuilder private func row(_ card: AgentClient.ChangeCard) -> some View {
+        let gone = card.action == "deleted" || isUndone(card)
+        let label = ListRow(title: card.title, subtitle: Self.subtitle(card, undone: isUndone(card)),
+                            symbol: Self.symbol(card.kind), isDone: gone)
+        if !gone, let target = destination(card) {
+            NavigationLink { target } label: { label }
+                .buttonStyle(.plain)
+        } else {
+            label
+        }
+    }
+
+    /// Where a card opens: the item, the reminders list, the person, memories. Nil when there's no screen.
+    private func destination(_ card: AgentClient.ChangeCard) -> AnyView? {
+        switch card.kind {
+        case "item":
+            guard let id = card.id.flatMap(UUID.init(uuidString:)), let item = store.items.first(where: { $0.id == id }) else { return nil }
+            return AnyView(ItemDetailView(item: item))
+        case "reminder":
+            return card.id == nil ? nil : AnyView(RemindersView())
+        case "person":
+            guard let id = card.id.flatMap(UUID.init(uuidString:)) else { return nil }
+            return AnyView(PersonDetailView(personId: id))
+        case "interaction":
+            guard let id = card.personId.flatMap(UUID.init(uuidString:)) else { return nil }
+            return AnyView(PersonDetailView(personId: id))
+        case "memory":
+            return AnyView(MemorySettingsView())
+        default:
+            return nil
+        }
+    }
+
+    static func symbol(_ kind: String) -> String {
+        switch kind {
+        case "item": return "checklist"
+        case "reminder": return "bell"
+        case "log": return "note.text"
+        case "metric": return "chart.line.uptrend.xyaxis"
+        case "person": return "person"
+        case "interaction": return "person.2"
+        case "memory": return "brain"
+        case "area": return "square.grid.2x2"
+        default: return "circle"
+        }
+    }
+
+    /// "Added · Tomorrow 6:00 PM", "Done", "Undone".
+    static func subtitle(_ card: AgentClient.ChangeCard, undone: Bool) -> String {
+        if undone { return "Undone" }
+        let verbs = ["created": "Added", "updated": "Updated", "completed": "Done", "logged": "Logged", "recorded": "Recorded",
+                     "saved": "Saved", "deleted": "Deleted", "advanced": "Next one set", "corrected": "Corrected",
+                     "started": "Started", "ended": "Ended"]
+        let verb = verbs[card.action] ?? "Changed"
+        return [verb, when(card.at)].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    /// Today / Tomorrow / Yesterday / "Dec 28", with the time unless it's a plain date.
+    static func when(_ s: String?, now: Date = Date(), calendar: Calendar = .current) -> String? {
+        guard let s, let d = LifeCoding.parse(s) else { return nil }
+        let day: String
+        if calendar.isDate(d, inSameDayAs: now) { day = "Today" }
+        else if let t = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(d, inSameDayAs: t) { day = "Tomorrow" }
+        else if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { day = "Yesterday" }
+        else { day = d.formatted(.dateTime.month(.abbreviated).day()) }
+        return s.count == 10 ? day : "\(day) \(d.formatted(date: .omitted, time: .shortened))"
+    }
+
+    /// The confirmation's text: what Undo removes, and that edits to existing things stay.
+    static func undoMessage(_ m: ChatMessage) -> String {
+        let ids = Set(m.created.map(\.id))
+        var titles: [String] = []
+        for c in m.changes where (c.id.map({ ids.contains($0) }) ?? false) && !titles.contains(c.title) { titles.append(c.title) }
+        let what = titles.isEmpty ? "what this reply added" : titles.prefix(3).joined(separator: ", ") + (titles.count > 3 ? " and \(titles.count - 3) more" : "")
+        let changedOther = m.changes.contains { c in !(c.id.map { ids.contains($0) } ?? false) && c.action != "deleted" }
+        return "Removes \(what)." + (changedOther ? " Changes to things you already had stay." : "")
     }
 }
