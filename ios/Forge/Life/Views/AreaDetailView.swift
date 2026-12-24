@@ -427,7 +427,7 @@ struct AreaDetailView: View {
         }
         let title = log.note ?? log.data["metric"]?.string.map { MetricNames.name($0) } ?? itemTitle ?? "Logged"
         return Button { editingLog = log } label: {
-            ListRow(title: title, subtitle: [itemTitle, log.loggedAt.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")) {
+            ListRow(title: title, subtitle: [itemTitle, ReminderDates.clock(log.loggedAt)].compactMap { $0 }.joined(separator: " · ")) {
                 if let number { RowValue(text: number) }
             }
             .contentShape(Rectangle())

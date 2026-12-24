@@ -10,7 +10,7 @@ struct TimelineRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
-            Text(entry.time.map { $0.formatted(date: .omitted, time: .shortened) } ?? "All day")
+            Text(entry.time.map { ReminderDates.clock($0) } ?? "All day")
                 .font(DS.Typo.caption).monospacedDigit()
                 .foregroundStyle(DS.Palette.secondary)
                 .frame(width: timeWidth, alignment: .leading)
@@ -129,7 +129,7 @@ struct PlanDaySheet: View {
 
     private func range(_ b: TimeBlockPlan.Block) -> String {
         guard let s = LifeCoding.parse(b.start), let e = LifeCoding.parse(b.end) else { return "" }
-        return "\(s.formatted(date: .omitted, time: .shortened)) – \(e.formatted(date: .omitted, time: .shortened))"
+        return "\(ReminderDates.clock(s)) – \(ReminderDates.clock(e))"
     }
 }
 

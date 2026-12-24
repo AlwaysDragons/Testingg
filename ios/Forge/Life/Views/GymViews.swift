@@ -18,8 +18,16 @@ struct GymLinksSection: View {
         if today != nil || last != nil {
             Section {
                 if let today {
-                    ListRow(title: today.isTraining ? "Today: \(today.focus?.display ?? "Training") day" : "Today: rest day",
-                            subtitle: today.completedTitle != nil ? today.headline : today.notes.first, symbol: "calendar", accent: accent)
+                    let title = today.isTraining ? "Today: \(today.focus?.display ?? "Training") day" : "Today: rest day"
+                    if today.completedTitle == nil, today.isTraining, let focus = today.focus,
+                       let prev = GymToday.lastSession(of: focus, in: model.workouts, category: model.resolver.category(of:)) {
+                        // Today's split opens your last session of it (what you lifted last time).
+                        NavigationLink { GymWorkoutDetailView(workout: prev) } label: {
+                            ListRow(title: title, subtitle: "Last \(focus.display.lowercased()) day: " + lastLine(prev), symbol: "calendar", accent: accent)
+                        }
+                    } else {
+                        ListRow(title: title, subtitle: today.completedTitle != nil ? today.headline : today.notes.first, symbol: "calendar", accent: accent)
+                    }
                 }
                 if let last {
                     NavigationLink { GymWorkoutDetailView(workout: last) } label: {
@@ -227,7 +235,7 @@ struct GymWorkoutDetailView: View {
                     StatView(value: Fmt.compact(Fmt.weightValue(workout.tonnageKg, lbs: lbs)), label: lbs ? "lb lifted" : "kg lifted")
                 }
                 .padding(.vertical, DS.Space.s)
-            } footer: { Text(workout.startTime.formatted(date: .complete, time: .shortened)) }
+            } footer: { Text(workout.startTime.formatted(date: .complete, time: .omitted) + " at " + ReminderDates.clock(workout.startTime)) }
             .listRowBackground(DS.Palette.surface)
             ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, e in
                 Section {
@@ -343,5 +351,16 @@ enum GymGaps {
             out.append("Low volume: " + low.map(\.group.display).joined(separator: ", ") + " (under 4 sets a week)")
         }
         return out
+    }
+}
+
+/// Today's planned split and your last session of that same split, so the gym page can show
+/// "Today: Push day" with last push day's numbers one tap away. Pure.
+enum GymToday {
+    /// The most recent workout before today whose dominant split is `focus`.
+    static func lastSession(of focus: TrainingCategory, in workouts: [HevyWorkout], category: (HevyWorkout) -> TrainingCategory,
+                            now: Date = Date(), calendar: Calendar = .current) -> HevyWorkout? {
+        let startOfToday = calendar.startOfDay(for: now)
+        return workouts.filter { $0.startTime < startOfToday && category($0) == focus }.max { $0.startTime < $1.startTime }
     }
 }

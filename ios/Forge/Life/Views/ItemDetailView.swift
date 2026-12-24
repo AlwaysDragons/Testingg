@@ -37,7 +37,7 @@ struct ItemDetailView: View {
 
     @ViewBuilder private var reminderRow: some View {
         if let r = linkedReminder, let at = r.remindAt {
-            Label("Reminder \(at.formatted(date: .abbreviated, time: .shortened))", systemImage: "bell")
+            Label("Reminder " + ReminderDates.label(at), systemImage: "bell")   // date-only shows just the day
                 .foregroundStyle(DS.Palette.secondary)
         } else {
             Button("Remind me at the due time", systemImage: "bell") {
@@ -195,7 +195,7 @@ struct ItemDetailView: View {
             if !history.isEmpty {
                 Section("History") {
                     ForEach(history.prefix(30)) { log in
-                        ListRow(title: log.note ?? "Done", subtitle: log.loggedAt.formatted(date: .abbreviated, time: .shortened))
+                        ListRow(title: log.note ?? "Done", subtitle: log.loggedAt.formatted(.dateTime.month(.abbreviated).day().year()) + ", " + ReminderDates.clock(log.loggedAt))
                     }
                 }
                 .listRowBackground(DS.Palette.surface)

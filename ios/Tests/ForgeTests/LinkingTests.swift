@@ -83,4 +83,23 @@ final class LinkingTests: XCTestCase {
         XCTAssertFalse(ReminderEventLinks.isDismissed("E2@1", for: id, defaults: defaults))
         defaults.removePersistentDomain(forName: "LinkingTests")
     }
+
+    // MARK: Gym today
+
+    private func workout(_ title: String, _ start: Date) -> HevyWorkout {
+        HevyWorkout(id: title + "\(start.timeIntervalSince1970)", title: title, description: nil, startTime: start,
+                    endTime: start.addingTimeInterval(3600), updatedAt: nil, exercises: [])
+    }
+
+    func testLastSessionOfTodaysSplit() {
+        let now = date(2026, 12, 24, 9)
+        let pushOld = workout("Push A", date(2026, 12, 10, 18))
+        let pushNew = workout("Push B", date(2026, 12, 17, 18))
+        let pull = workout("Pull", date(2026, 12, 20, 18))
+        let pushToday = workout("Push C", date(2026, 12, 24, 7))   // today's own session isn't "last time"
+        let category: (HevyWorkout) -> TrainingCategory = { $0.title.hasPrefix("Push") ? .push : .pull }
+        let last = GymToday.lastSession(of: .push, in: [pushOld, pull, pushNew, pushToday], category: category, now: now, calendar: cal)
+        XCTAssertEqual(last?.title, "Push B")
+        XCTAssertNil(GymToday.lastSession(of: .legs, in: [pushOld, pull], category: category, now: now, calendar: cal))
+    }
 }

@@ -488,7 +488,7 @@ private struct ResultCards: View {
         else if let t = calendar.date(byAdding: .day, value: 1, to: now), calendar.isDate(d, inSameDayAs: t) { day = "Tomorrow" }
         else if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { day = "Yesterday" }
         else { day = d.formatted(.dateTime.month(.abbreviated).day()) }
-        return s.count == 10 ? day : "\(day) \(d.formatted(date: .omitted, time: .shortened))"
+        return s.count == 10 ? day : "\(day) \(ReminderDates.clock(d, calendar: calendar))"
     }
 
     /// The confirmation's text: what Undo removes, and that edits to existing things stay.
