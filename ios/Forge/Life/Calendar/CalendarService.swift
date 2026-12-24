@@ -8,7 +8,8 @@ import Observation
 @Observable
 @MainActor
 final class CalendarService {
-    @ObservationIgnored private let eventStore = EKEventStore()
+    /// Internal (not private) so confirmed chat proposals can write events (CalendarService+Proposals.swift).
+    @ObservationIgnored let eventStore = EKEventStore()
     private(set) var authorized = EKEventStore.authorizationStatus(for: .event) == .fullAccess
     private(set) var calendars: [EKCalendar] = []
     private(set) var today: [CalEvent] = []

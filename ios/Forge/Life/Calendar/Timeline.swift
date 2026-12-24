@@ -71,19 +71,42 @@ enum Timeline {
     }
 
     /// A short plain-text summary for the assistant (calendar data stays on the device otherwise).
-    static func context(events: [CalEvent], now: Date = Date(), calendar: Calendar = .current) -> String {
+    /// `ids`: tag each event with its short id ("[ev-3fa9c1]", `CalendarShortId`) so the chat can propose changing it.
+    static func context(events: [CalEvent], now: Date = Date(), calendar: Calendar = .current, ids: Bool = false) -> String {
         let todays = events.filter { calendar.isDate($0.start, inSameDayAs: now) || ($0.start < now && $0.end > now) }.sorted { $0.start < $1.start }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = calendar.timeZone
         f.dateFormat = "h:mm a"
-        let list = todays.prefix(12).map { $0.isAllDay ? "\($0.title) (all day)" : "\(f.string(from: $0.start))-\(f.string(from: $0.end)) \($0.title)" }
+        let list = todays.prefix(12).map { e -> String in
+            let text = e.isAllDay ? "\(e.title) (all day)" : "\(f.string(from: e.start))-\(f.string(from: e.end)) \(e.title)"
+            return ids && !e.id.hasPrefix("lawnbros:") ? "\(text) [\(CalendarShortId.make(e.id))]" : text
+        }
         let endOfDay = calendar.date(bySettingHour: 23, minute: 0, second: 0, of: now) ?? now   // until 23:00
         let free = freeSlots(events: todays, from: now, until: endOfDay, minMinutes: 30).prefix(6)
             .map { "\(f.string(from: $0.start))-\(f.string(from: $0.end))" }
         var parts = ["Calendar today: " + (list.isEmpty ? "no events" : list.joined(separator: "; "))]
         if !free.isEmpty { parts.append("Free: " + free.joined(separator: ", ")) }
         return parts.joined(separator: ". ")
+    }
+
+    /// The next few days' events with their short ids, for "move Friday's dentist" (nil when there are none).
+    static func upcomingLine(events: [CalEvent], limit: Int = 8, calendar: Calendar = .current) -> String? {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "EEE MMM d h:mm a"
+        let day = DateFormatter()
+        day.locale = Locale(identifier: "en_US_POSIX")
+        day.timeZone = calendar.timeZone
+        day.dateFormat = "EEE MMM d"
+        var seen = Set<String>()
+        let list = events.sorted { $0.start < $1.start }.filter { seen.insert($0.id).inserted }.prefix(limit).map { e -> String in
+            let title = e.title.count > 40 ? String(e.title.prefix(39)) + "…" : e.title
+            let when = e.isAllDay ? "\(day.string(from: e.start)) (all day)" : f.string(from: e.start)
+            return "\(when) \(title) [\(CalendarShortId.make(e.id))]"
+        }
+        return list.isEmpty ? nil : "Calendar next 7 days: " + list.joined(separator: "; ")
     }
 
     /// Friends named in today's events ("Dinner with Jake" → Jake), so the assistant can offer to log the hangout.

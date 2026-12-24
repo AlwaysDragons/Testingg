@@ -1,0 +1,127 @@
+import Foundation
+
+/// Runs a chat proposal after you tap Confirm: Hevy through `HevyWriter` (key from the Keychain), Calendar through
+/// `CalendarService` (EventKit). After a Hevy write the existing Hevy sync runs so the change shows in the app.
+@MainActor
+struct ProposalRunner {
+    struct Outcome {
+        var message: String
+        var undo: UndoToken?
+    }
+
+    let calendar: CalendarService
+    /// The Hevy API key (Keychain, same one the Hevy sync uses).
+    let hevyKey: @MainActor () -> String
+    /// Your Hevy exercise library, to match exercise titles to template ids.
+    let templates: @MainActor () -> [HevyExerciseTemplate]
+    /// The existing Hevy sync (and anything that should refresh after it).
+    let afterHevy: @MainActor () async -> Void
+
+    func run(_ p: ProposedAction) async throws -> Outcome {
+        switch p.kind {
+        case .calendarUpsert:
+            let r = try await calendar.apply(upsert: p)
+            return Outcome(message: r.message, undo: r.undo)
+        case .calendarDelete:
+            let r = try await calendar.apply(delete: p)
+            return Outcome(message: r.message, undo: r.undo)
+        case .hevyWorkoutUpdate, .hevyWorkoutCreate, .hevyRoutineUpsert:
+            let out = try await runHevy(p)
+            await afterHevy()
+            return out
+        }
+    }
+
+    func undo(_ token: UndoToken) async throws {
+        switch token {
+        case .deleteEvent, .restoreEvent:
+            try await calendar.undo(token)
+        case .renameWorkout(let id, let title):
+            let w = writer
+            let existing = try await w.workout(id: id)
+            try await w.updateWorkout(id: id, body: HevyWriter.workoutUpdateBody(existing: existing, title: title))
+            await afterHevy()
+        case .renameRoutine(let id, let title):
+            let w = writer
+            let existing = try await w.routine(id)
+            try await w.updateRoutine(id: id, body: HevyWriter.routineUpdateBody(existing: existing, title: title))
+            await afterHevy()
+        }
+    }
+
+    private var writer: HevyWriter { HevyWriter(apiKey: hevyKey().trimmingCharacters(in: .whitespacesAndNewlines)) }
+
+    private func exercises(_ p: ProposedAction, routine: Bool) async throws -> [[String: Any]]? {
+        guard !p.exercises.isEmpty else { return nil }
+        var library = templates()
+        // Template ids only need the library when a title was given.
+        let needsLibrary = p.exercises.contains { ($0["exercise_template_id"]?.string ?? "").isEmpty }
+        if needsLibrary && library.isEmpty { library = try await HevyClient(apiKey: writer.apiKey).allTemplates() }
+        return try HevyWriter.exercises(from: p.exercises, templates: library, routine: routine)
+    }
+
+    private func runHevy(_ p: ProposedAction) async throws -> Outcome {
+        let w = writer
+        guard !w.apiKey.isEmpty else { throw HevyWriter.WriteError.missingKey }
+        switch p.kind {
+        case .hevyWorkoutUpdate:
+            let ref = p.string("workout_id") ?? "last"
+            let full: [String: Any]
+            if ref == "last" {
+                // The list endpoint may leave fields out; read the full workout before replacing it.
+                let newest = try await w.latestWorkout()
+                guard let newestId = newest["id"] as? String else { throw HevyWriter.WriteError.notFound("a workout") }
+                full = try await w.workout(id: newestId)
+            } else {
+                full = try await w.workout(id: ref)
+            }
+            guard let id = full["id"] as? String else { throw HevyWriter.WriteError.notFound("that workout") }
+            let oldTitle = (full["title"] as? String) ?? ""
+            let newExercises = try await exercises(p, routine: false)
+            let description: String?? = p.has("description") ? .some(p.string("description")) : nil
+            let body = HevyWriter.workoutUpdateBody(existing: full, title: p.string("title"), description: description,
+                                                    startTime: HevyWriter.hevyTime(p.string("start_time")),
+                                                    endTime: HevyWriter.hevyTime(p.string("end_time")), exercises: newExercises)
+            try await w.updateWorkout(id: id, body: body)
+            let renameOnly = p.string("title") != nil && newExercises == nil && description == nil
+                && !p.has("start_time") && !p.has("end_time")
+            if renameOnly, let title = p.string("title") {
+                return Outcome(message: "Renamed to \"\(title)\" in Hevy", undo: oldTitle.isEmpty ? nil : .renameWorkout(id: id, title: oldTitle))
+            }
+            return Outcome(message: "Updated in Hevy", undo: nil)
+
+        case .hevyWorkoutCreate:
+            guard let title = p.string("title"), let start = HevyWriter.hevyTime(p.string("start_time")),
+                  let end = HevyWriter.hevyTime(p.string("end_time")) else { throw HevyWriter.WriteError.badResponse }
+            let list = try await exercises(p, routine: false) ?? []
+            _ = try await w.createWorkout(body: HevyWriter.workoutCreateBody(
+                title: title, description: p.string("description"), startTime: start, endTime: end,
+                isPrivate: p.bool("is_private") ?? false, exercises: list))
+            // Hevy's API can't delete workouts, so there's no Undo; delete it in Hevy if needed.
+            return Outcome(message: "Logged in Hevy", undo: nil)
+
+        case .hevyRoutineUpsert:
+            if let ref = p.string("routine") {
+                let existing = try await w.routine(ref)
+                guard let id = existing["id"] as? String else { throw HevyWriter.WriteError.notFound("the routine \"\(ref)\"") }
+                let oldTitle = (existing["title"] as? String) ?? ""
+                let newExercises = try await exercises(p, routine: true)
+                let notes: String?? = p.has("notes") ? .some(p.string("notes")) : nil
+                try await w.updateRoutine(id: id, body: HevyWriter.routineUpdateBody(existing: existing, title: p.string("title"),
+                                                                                    notes: notes, exercises: newExercises))
+                if let title = p.string("title"), newExercises == nil, notes == nil {
+                    return Outcome(message: "Renamed to \"\(title)\" in Hevy", undo: oldTitle.isEmpty ? nil : .renameRoutine(id: id, title: oldTitle))
+                }
+                return Outcome(message: "Routine updated in Hevy", undo: nil)
+            }
+            guard let title = p.string("title") else { throw HevyWriter.WriteError.badResponse }
+            let list = try await exercises(p, routine: true) ?? []
+            _ = try await w.createRoutine(body: HevyWriter.routineCreateBody(title: title, notes: p.string("notes"),
+                                                                            folderId: p.payload["folder_id"]?.int, exercises: list))
+            return Outcome(message: "Routine saved in Hevy", undo: nil)
+
+        case .calendarUpsert, .calendarDelete:
+            throw HevyWriter.WriteError.badResponse
+        }
+    }
+}

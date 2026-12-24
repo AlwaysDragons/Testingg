@@ -17,8 +17,10 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var undone = false
     /// Ids Undo removed (their cards show "Undone").
     var removed: [String] = []
+    /// Hevy and Calendar changes waiting for Confirm (local only; they run on this phone).
+    var proposals: [ProposedAction] = []
 
-    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone }
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
 }
@@ -31,6 +33,7 @@ extension ChatMessage {
         created = old.created
         undone = old.undone
         removed = old.removed
+        proposals = old.proposals
     }
 }
 
@@ -83,6 +86,8 @@ final class ChatStore {
     /// On-device facts for the assistant (today's calendar, gym day). Calendar data never leaves the phone otherwise.
     @ObservationIgnored var deviceContext: @MainActor () -> String? = { nil }
     var onDeviceActions: [@MainActor ([AgentClient.DeviceAction]) async -> Void] = []
+    /// Runs Hevy and Calendar proposals after Confirm (set up with the calendar and Hevy key in LifeRootView).
+    @ObservationIgnored var proposalRunner: ProposalRunner?
 
     func connect(_ client: SupabaseClient?) async {
         self.client = client
@@ -352,6 +357,7 @@ final class ChatStore {
             var line = ChatMessage(id: UUID(), role: "assistant", content: reply.reply, createdAt: Date())
             line.changes = reply.changes ?? []
             line.created = reply.created ?? []
+            line.proposals = ProposedAction.from(reply.deviceActions)
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
             line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)
@@ -413,6 +419,82 @@ final class ChatStore {
         "start_focus_session", "end_focus_session", "log_expense", "add_person", "log_contact", "log_interaction",
         "update_interaction", "delete_person", "remember", "correct_metric", "delete_metric", "update_log",
     ]
+
+    // MARK: Hevy and Calendar proposals
+
+    /// Found by the proposal's own id (unique per proposal): a reload can swap the local line for the saved row,
+    /// with a new message id, while a change is still running.
+    private func messageIndex(_ messageId: UUID, _ proposalId: String) -> Int? {
+        messages.firstIndex { $0.id == messageId && $0.proposals.contains { $0.id == proposalId } }
+            ?? messages.firstIndex { $0.proposals.contains { $0.id == proposalId } }
+    }
+
+    private func updateProposal(_ messageId: UUID, _ proposalId: String, _ change: (inout ProposedAction) -> Void) {
+        guard let i = messageIndex(messageId, proposalId),
+              let j = messages[i].proposals.firstIndex(where: { $0.id == proposalId }) else { return }
+        change(&messages[i].proposals[j])
+    }
+
+    private func proposal(_ messageId: UUID, _ proposalId: String) -> ProposedAction? {
+        messageIndex(messageId, proposalId).flatMap { i in messages[i].proposals.first { $0.id == proposalId } }
+    }
+
+    /// You tapped Confirm: run the change on this phone and show how it went on the card. Returns true on success.
+    @discardableResult
+    func confirm(_ messageId: UUID, _ proposalId: String) async -> Bool {
+        guard let p = proposal(messageId, proposalId) else { return false }
+        switch p.state { case .pending, .failed: break; default: return false }   // no double runs
+        guard let runner = proposalRunner else {
+            updateProposal(messageId, proposalId) { $0.state = .failed("This change can't run here yet. Try again in a moment.") }
+            return false
+        }
+        updateProposal(messageId, proposalId) { $0.state = .running }
+        do {
+            let out = try await runner.run(p)
+            updateProposal(messageId, proposalId) { $0.state = .done(out.message); $0.undo = out.undo }
+            return true
+        } catch {
+            updateProposal(messageId, proposalId) { $0.state = .failed(Self.proposalError(error)) }
+            return false
+        }
+    }
+
+    func cancel(_ messageId: UUID, _ proposalId: String) {
+        updateProposal(messageId, proposalId) { p in
+            switch p.state { case .pending, .failed: p.state = .cancelled; default: break }
+        }
+    }
+
+    /// Reverses an applied proposal where that's cheap (a new event, a moved event, a renamed workout).
+    @discardableResult
+    func undoProposal(_ messageId: UUID, _ proposalId: String) async -> Bool {
+        guard let p = proposal(messageId, proposalId), case .done(let message) = p.state, let token = p.undo,
+              let runner = proposalRunner else { return false }
+        updateProposal(messageId, proposalId) { $0.state = .undoing }
+        do {
+            try await runner.undo(token)
+            updateProposal(messageId, proposalId) { $0.state = .undone; $0.undo = nil }
+            return true
+        } catch {
+            updateProposal(messageId, proposalId) { $0.state = .done(message + ". Couldn't undo: " + Self.proposalError(error)) }
+            return false
+        }
+    }
+
+    /// A short, safe message: Hevy and Calendar errors are written for people; anything else stays generic.
+    nonisolated static func proposalError(_ error: Error) -> String {
+        if let e = error as? LocalizedError, let d = e.errorDescription, error is HevyWriter.WriteError || error is CalendarService.ProposalError { return d }
+        if (error as? URLError)?.code == .notConnectedToInternet { return "You're offline. Try again when you're connected." }
+        // Loading the exercise library goes through the existing HevyClient.
+        if let api = error as? APIError {
+            switch api {
+            case .missingKey: return HevyWriter.WriteError.missingKey.errorDescription ?? ""
+            case .http(let code, _): return HevyWriter.WriteError.http(code, "").errorDescription ?? ""
+            default: break
+            }
+        }
+        return "That didn't work. Try again."
+    }
 
     // MARK: Undo
 

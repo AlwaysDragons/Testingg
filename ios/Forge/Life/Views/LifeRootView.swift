@@ -186,8 +186,13 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             chat.deviceContext = { [store, calendar, model, admin, areaLock] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()
-                if !actions.isEmpty { await Self.remindersChanged(store, reminderSync) }
+                // Hevy and Calendar proposals wait for Confirm on their card; only reminder actions sync now.
+                if actions.contains(where: { $0.needsConfirmation != true }) { await Self.remindersChanged(store, reminderSync) }
             }]
+            // Confirmed Hevy / Calendar changes run on this phone: Hevy key from the Keychain, EventKit via CalendarService.
+            chat.proposalRunner = ProposalRunner(calendar: calendar, hevyKey: { model.hevyKey },
+                                                 templates: { Array(model.templates.values) },
+                                                 afterHevy: { await model.refreshAll(); await store.reloadAll() })
             store.onTableChange = [{ tables in
                 WidgetBridge.update(store: store, model: model, briefing: briefing.today?.text)
                 if tables.contains("ai_messages") { Task { await chat.reload() } }
@@ -226,7 +231,8 @@ extension LifeTabs {
     static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel, admin: AdminStore? = nil, areaLock: AreaLock? = nil) -> String? {
         var parts: [String] = []
         if store.isEnabled(.calendar) && calendar.authorized {
-            parts.append(Timeline.context(events: calendar.today))
+            // Event ids (ev-…) let the assistant propose a change to a specific event; upcoming days for "move Friday's …".
+            parts.append(Timeline.context(events: calendar.today, ids: true))
             if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
         }
         if let gym = model.overviewGym(area: store.areas.first { $0.kind == "gym" }) { parts.append(Overview.gymContext(gym)) }
@@ -238,6 +244,11 @@ extension LifeTabs {
         // Lawn Bros jobs and leads (signed in only; left out while the Lawn Bros area is Face ID-locked).
         if let lb = LawnBrosContext.line(areas: store.areas, isOpen: { areaLock?.isOpen($0) ?? !AreaLock.isLocked($0) }) { parts.append(lb) }
         if let r = ReminderContext.line(store.reminders) { parts.append(r) }
+        // Last, so the 4,000-character cap trims upcoming events before the reminder counts.
+        if store.isEnabled(.calendar) && calendar.authorized {
+            let days = (1...7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Date()) }
+            if let up = Timeline.upcomingLine(events: days.flatMap { calendar.events(on: $0) }) { parts.append(up) }
+        }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
 
