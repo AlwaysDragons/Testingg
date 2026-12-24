@@ -184,8 +184,14 @@ struct CalendarSettingsView: View {
         Form {
             if !calendar.authorized {
                 Section {
-                    DSEmptyState(symbol: "calendar", title: "Calendar isn't connected", color: DS.Palette.area(.calendar),
-                                 actionTitle: "Connect Calendar") { Task { await calendar.requestAccess() } }
+                    // Once access was turned off, iOS won't ask again: the button opens Settings instead.
+                    let denied = SystemAccess.isDenied(.event)
+                    DSEmptyState(symbol: "calendar", title: denied ? "Calendar access is off" : "Calendar isn't connected",
+                                 message: denied ? "Turn on Full Access for Forge in Settings → Privacy → Calendars." : nil,
+                                 color: DS.Palette.area(.calendar),
+                                 actionTitle: denied ? "Open Settings" : "Connect Calendar") {
+                        if denied { SystemAccess.openSettings() } else { Task { await calendar.requestAccess() } }
+                    }
                 } footer: { Text("Events stay on this device; only a short summary of today is sent to the assistant when you ask it to plan.") }
                 .listRowBackground(DS.Palette.surface)
             } else {

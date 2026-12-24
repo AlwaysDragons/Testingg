@@ -888,7 +888,12 @@ struct RemindersSettingsView: View {
 
             Section {
                 if !sync.authorized {
-                    Button("Connect Apple Reminders") { Task { if await sync.requestAccess() { await sync.sync() } } }
+                    if SystemAccess.isDenied(.reminder) {
+                        // iOS won't ask again once access was turned off: only Settings can fix it.
+                        Button("Open Settings to allow Reminders") { SystemAccess.openSettings() }
+                    } else {
+                        Button("Connect Apple Reminders") { Task { if await sync.requestAccess() { await sync.sync() } } }
+                    }
                 } else {
                     ForEach(sync.lists, id: \.calendarIdentifier) { list in
                         ListSyncRow(list: list)
