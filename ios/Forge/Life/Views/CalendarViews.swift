@@ -69,6 +69,8 @@ struct PlanDaySheet: View {
     @State private var error: String?
     @State private var addError: String?
     @State private var editing: TimeBlockPlan.Block?
+    /// Set once Add is tapped, so a quick second tap can't write the blocks twice.
+    @State private var adding = false
 
     var body: some View {
         NavigationStack {
@@ -131,9 +133,12 @@ struct PlanDaySheet: View {
             .dsBottomDock(isPresented: !(plan?.blocks.isEmpty ?? true)) {
                 if let plan, !plan.blocks.isEmpty {
                     Button("Add \(selected.count) to calendar") {
+                        guard !adding else { return }
+                        adding = true
                         // Stay open with a reason when nothing was written (no access, read-only calendar).
                         guard calendar.add(blocks: plan.blocks.filter(selected.contains)) > 0 else {
                             addError = calendar.lastError ?? "Couldn't add to your calendar. Check Calendar access in Settings."
+                            adding = false
                             DS.Haptics.warning()
                             return
                         }
@@ -141,7 +146,7 @@ struct PlanDaySheet: View {
                         dismiss()
                     }
                     .buttonStyle(.dsPrimary(DS.Palette.area(.calendar)))
-                    .disabled(selected.isEmpty)
+                    .disabled(selected.isEmpty || adding)
                     .padding(.horizontal, DS.Space.m)
                     .padding(.bottom, DS.Space.s)
                 }
