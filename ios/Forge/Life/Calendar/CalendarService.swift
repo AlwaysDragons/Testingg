@@ -49,11 +49,24 @@ final class CalendarService {
         let start = Calendar.current.startOfDay(for: day)
         let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
         let predicate = eventStore.predicateForEvents(withStart: start, end: end, calendars: shown)
-        today = eventStore.events(matching: predicate).sorted { $0.startDate < $1.startDate }.map { e in
-            // Occurrences of a repeating event share an identifier; the start time keeps list ids unique.
-            CalEvent(id: (e.eventIdentifier ?? UUID().uuidString) + "@\(Int(e.startDate.timeIntervalSince1970))", title: e.title ?? "Event", start: e.startDate, end: e.endDate,
-                     isAllDay: e.isAllDay, calendarTitle: e.calendar?.title ?? "", colorHex: Self.hex(e.calendar?.cgColor))
-        }
+        today = eventStore.events(matching: predicate).sorted { $0.startDate < $1.startDate }.map(Self.calEvent)
+    }
+
+    /// Occurrences of a repeating event share an identifier; the start time keeps list ids unique.
+    private static func calEvent(_ e: EKEvent) -> CalEvent {
+        CalEvent(id: (e.eventIdentifier ?? UUID().uuidString) + "@\(Int(e.startDate.timeIntervalSince1970))", title: e.title ?? "Event", start: e.startDate, end: e.endDate,
+                 isAllDay: e.isAllDay, calendarTitle: e.calendar?.title ?? "", colorHex: hex(e.calendar?.cgColor))
+    }
+
+    /// Shown calendars' events on any one day (e.g. a reminder's day), read on demand; nothing is stored.
+    func events(on day: Date) -> [CalEvent] {
+        guard authorized else { return [] }
+        let shown = calendars.filter { !hidden.contains($0.calendarIdentifier) }
+        guard !shown.isEmpty else { return [] }
+        let start = Calendar.current.startOfDay(for: day)
+        let end = Calendar.current.date(byAdding: .day, value: 1, to: start) ?? start.addingTimeInterval(86_400)
+        return eventStore.events(matching: eventStore.predicateForEvents(withStart: start, end: end, calendars: shown))
+            .sorted { $0.startDate < $1.startDate }.map(Self.calEvent)
     }
 
     /// The calendar's own color as "#RRGGBB" (nil if it isn't plain RGB).

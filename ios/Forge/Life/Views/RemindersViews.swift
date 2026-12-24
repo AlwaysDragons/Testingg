@@ -494,8 +494,12 @@ struct OverdueReviewSheet: View {
 /// once something changed; closing with unsaved edits asks first.
 struct ReminderEditor: View {
     @Environment(LifeStore.self) private var store
+    @Environment(CalendarService.self) private var calendarService
     @Environment(\.dismiss) private var dismiss
     let reminder: Reminder
+    /// A calendar event that looks like this reminder (suggested, never merged), and a link you made.
+    @State private var similarEvent: CalEvent?
+    @State private var eventLink: ReminderEventLinks.EventLink?
 
     @State private var title = ""
     @State private var at = Date()
@@ -542,6 +546,7 @@ struct ReminderEditor: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    eventLinkRow
                 }
                 .listRowBackground(DS.Palette.surface)
 
@@ -641,7 +646,48 @@ struct ReminderEditor: View {
                 if on, ReminderDates.isDateOnly(at), let nine = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: at) { at = nine }
             }
             .onAppear(perform: load)
+            .task { loadEventLink() }
         }
+    }
+
+    /// A linked event opens; a similar one is offered (Link / Not the same). One control per row.
+    @ViewBuilder
+    private var eventLinkRow: some View {
+        if let link = eventLink {
+            NavigationLink { EventDetailHost(eventId: link.eventId) } label: {
+                ListRow(title: link.title, subtitle: "Linked calendar event", symbol: "link")
+            }
+            .contextMenu {
+                Button("Unlink", systemImage: "xmark") {
+                    ReminderEventLinks.unlink(reminder.id)
+                    eventLink = nil
+                }
+            }
+        } else if let e = similarEvent {
+            Menu {
+                Button("Link to this event", systemImage: "link") {
+                    let link = ReminderEventLinks.EventLink(eventId: e.id, title: e.title)
+                    ReminderEventLinks.save(link, for: reminder.id)
+                    eventLink = link
+                    DS.Haptics.tap()
+                }
+                Button("Not the same", systemImage: "xmark") {
+                    ReminderEventLinks.dismiss(e.id, for: reminder.id)
+                    similarEvent = nil
+                }
+            } label: {
+                ListRow(title: "Also on your calendar", subtitle: e.isAllDay ? "\(e.title) · all day" : "\(e.title) · \(ReminderDates.clock(e.start))",
+                        symbol: "calendar")
+            }
+            .accessibilityHint("Link this reminder to the event, or dismiss the suggestion")
+        }
+    }
+
+    private func loadEventLink() {
+        eventLink = ReminderEventLinks.link(for: reminder.id)
+        guard eventLink == nil, let at = reminder.remindAt else { return }
+        similarEvent = SimilarEntries.match(reminder, events: calendarService.events(on: at))
+            .flatMap { ReminderEventLinks.isDismissed($0.id, for: reminder.id) ? nil : $0 }
     }
 
     private var customRepeat: some View {
