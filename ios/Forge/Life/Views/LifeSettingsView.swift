@@ -10,6 +10,7 @@ struct LifeSettingsView: View {
     @Environment(ReminderSync.self) private var reminderSync
     @Environment(CalendarService.self) private var calendar
     @State private var exportURL: URL?
+    @State private var exportFailed = false
     @State private var lockError: String?
 
     var body: some View {
@@ -75,8 +76,13 @@ struct LifeSettingsView: View {
                     if let url = exportURL {
                         ShareLink(item: url) { row("Share export", "square.and.arrow.up", detail: url.lastPathComponent) }
                     } else {
-                        Button { exportURL = DataExport.write(store: store, everyday: everyday, admin: admin) } label: {
-                            row("Export my data", "square.and.arrow.down", detail: "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
+                        Button {
+                            exportURL = DataExport.write(store: store, everyday: everyday, admin: admin)
+                            exportFailed = exportURL == nil
+                        } label: {
+                            row("Export my data", "square.and.arrow.down",
+                                detail: exportFailed ? "Needs attention · Couldn't write the export file. Try again."
+                                    : "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
                         }
                         .buttonStyle(.plain)
                     }
@@ -97,6 +103,7 @@ struct LifeSettingsView: View {
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Settings")
+            .onDisappear { exportURL = nil }   // the next export is fresh, never a stale file from earlier
         }
     }
 
@@ -117,7 +124,7 @@ struct LifeSettingsView: View {
         let alerts = store.settings?.notificationsEnabled == true ? "Alerts on" : "Alerts off"
         guard reminderSync.authorized else { return alerts + " · Apple Reminders not connected" }
         if let e = reminderSync.lastError, !e.isEmpty { return "Needs attention · " + e }
-        return alerts + " · " + (reminderSync.lastSynced.map { "Apple Reminders synced \($0.formatted(date: .omitted, time: .shortened))" } ?? "Apple Reminders connected")
+        return alerts + " · " + (reminderSync.lastSynced.map { "Apple Reminders synced \($0.formatted(.relative(presentation: .named)))" } ?? "Apple Reminders connected")
     }
 
     private var calendarDetail: String {
