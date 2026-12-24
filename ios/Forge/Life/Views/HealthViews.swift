@@ -199,9 +199,9 @@ struct NutritionLogSheet: View {
                 }
                 .listRowBackground(DS.Palette.surface)
                 Section("Meal") {
-                    TextField("What did you eat?", text: $meal)
-                    TextField("Protein (g)", text: $protein).keyboardType(.decimalPad)
-                    TextField("Calories", text: $calories).keyboardType(.numberPad)
+                    TextField("What did you eat?", text: $meal, prompt: Text.dsPrompt("What did you eat?"))
+                    TextField("Protein (g)", text: $protein, prompt: Text.dsPrompt("Protein (g)")).keyboardType(.decimalPad)
+                    TextField("Calories", text: $calories, prompt: Text.dsPrompt("Calories")).keyboardType(.numberPad)
                     Button("Log meal") { logMeal() }
                         .disabled(saving || (mealNote.isEmpty && protein.positiveNumber == nil && calories.positiveNumber == nil))
                 }
@@ -419,7 +419,7 @@ private struct AddMeasurementSheet: View {
                         ForEach(types, id: \.self) { t in Text(Summaries.label(forMetric: t)).tag(t) }
                     }
                     HStack {
-                        TextField("Value", text: $row.value).keyboardType(.decimalPad)
+                        TextField("Value", text: $row.value, prompt: Text.dsPrompt("Value")).keyboardType(.decimalPad)
                         Picker("Unit", selection: $row.unit) {
                             ForEach(units, id: \.self) { u in Text(u).tag(u) }
                         }
