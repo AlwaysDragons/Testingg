@@ -54,9 +54,19 @@ struct HomeView: View {
                         }
                     }
                     if let error = store.lastError {
-                        Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
-                            .onTapGesture { withAnimation(DS.Motion.quick) { store.lastError = nil } }
-                            .accessibilityHint("Dismiss")
+                        // Never silent: say what's shown and how old it is, with one way to retry.
+                        HStack(spacing: DS.Space.s) {
+                            Image(systemName: "icloud.slash").foregroundStyle(DS.Palette.warning)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Couldn't sync").font(DS.Typo.bodyEmphasis)
+                                Text(store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error)
+                                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(2)
+                            }
+                            Spacer(minLength: 0)
+                            Button("Retry") { Task { await store.reloadAll() } }
+                                .buttonStyle(.bordered).controlSize(.small)
+                        }
+                        .dsCard()
                     }
                 }
                 .padding(.horizontal, DS.Space.m)

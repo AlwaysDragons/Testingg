@@ -15,6 +15,8 @@ final class LifeStore {
     private(set) var isLoading = false
     private(set) var hasLoaded = false
     var lastError: String?
+    /// When the dashboard last loaded from the server (or the saved copy's time when offline).
+    var lastSynced: Date?
 
     private(set) var repo: LifeRepository?
     private var realtime: RealtimeClient?
@@ -44,6 +46,7 @@ final class LifeStore {
            repo?.client === client, !hasLoaded {
             areas = cached.areas; items = cached.items; logs = cached.logs
             metrics = cached.metrics; reminders = cached.reminders; settings = cached.settings
+            lastSynced = cached.saved
         }
         await reloadAll()
         await syncTimezone()
@@ -95,6 +98,7 @@ final class LifeStore {
             if isFresher("user_settings", generation) { settings = loaded.5 }
             hasLoaded = true
             lastError = nil
+            lastSynced = Date()
             onReloaded.forEach { $0() }
             saveCache(repo.client)
         } catch {
