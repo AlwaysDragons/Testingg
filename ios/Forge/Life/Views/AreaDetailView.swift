@@ -205,10 +205,13 @@ struct AreaDetailView: View {
         } else {
             Section {
                 ForEach(Array(recent)) { w in
-                    ListRow(title: w.title,
-                            subtitle: w.startTime.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " · \(Int(w.durationMinutes.rounded())) min",
-                            symbol: "figure.strengthtraining.traditional") {
-                        RowValue(text: "\(w.workingSetCount) sets")
+                    // Each workout opens its sets (same Hevy data as Progress).
+                    NavigationLink { GymWorkoutDetailView(workout: w) } label: {
+                        ListRow(title: w.title,
+                                subtitle: w.startTime.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " · \(Int(w.durationMinutes.rounded())) min",
+                                symbol: "figure.strengthtraining.traditional") {
+                            RowValue(text: "\(w.workingSetCount) sets")
+                        }
                     }
                 }
             } header: { SectionHeader(title: "Workouts") }
