@@ -127,3 +127,4 @@
 - Assistant uses 12-hour times and your units without "converted from"; replies keep line breaks, show tappable links and never show raw Markdown.
 - Chat: Close button, mic for dictation, Stop while answering, day-aware suggestions, long-press to copy, edit or retry, clearer errors with Retry.
 - Chat history (new chat, saved chats, rename, delete with confirmation, search): turns on once the new chat_threads migration is applied.
+- Home: an Inbox count appears in the toolbar while captures wait to be filed.

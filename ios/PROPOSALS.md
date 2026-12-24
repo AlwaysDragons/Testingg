@@ -11,3 +11,9 @@
 100. One morning brief and one evening wrap-up: proposal is to group reminder alerts into an 8:00 AM brief
     ("3 due today, 2 overdue, Push day") and a 9:00 PM wrap-up, keeping only timed reminders as separate alerts,
     with quiet hours respected. Changes how you get notified, so it needs your OK.
+
+## Navigation (spec item 15): needs your call
+Your spec suggests 4 tabs (Home, Today, Assistant, People). CLAUDE.md says max 3 tabs. My suggestion:
+keep 3 tabs (Home, Today, Settings), with the assistant always one tap away in the floating chat bar,
+Search and an Inbox count visible on Home (done), and People, Nutrition and Measurements one tap from Home's areas.
+Say "4 tabs" and I'll switch to your layout.

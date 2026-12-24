@@ -100,6 +100,15 @@ struct HomeView: View {
                 }
             }
             .toolbar {
+                if store.isEnabled(.capture), !captures.inbox.isEmpty {
+                    // Only while something waits to be filed; the count is the badge.
+                    ToolbarItem(placement: .topBarTrailing) {
+                        NavigationLink { InboxView() } label: {
+                            Label("\(captures.inbox.count)", systemImage: "tray.full").labelStyle(.titleAndIcon).font(DS.Typo.caption)
+                        }
+                        .accessibilityLabel("Inbox, \(captures.inbox.count) to file")
+                    }
+                }
                 ToolbarItem(placement: .topBarTrailing) {
                     NavigationLink { SearchView() } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
                         .accessibilityLabel("Search")
