@@ -242,3 +242,71 @@ final class ShiftPayAndRouteTests: XCTestCase {
         XCTAssertNil(DeepLinkRoute(URL(string: "https://example.com")!))
     }
 }
+
+/// Review pass: the action queue and snapshot pieces decode across builds, and per-day button ids.
+final class WidgetCompatPassTests: XCTestCase {
+    private func decoder() -> JSONDecoder { let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970; return d }
+
+    func testQueueWrittenWithoutAttemptsDecodes() throws {
+        let json = #"{"pending":[{"id":"a","kind":"addWater","amount":250,"createdAt":1800000000}],"applied":{"z":1800000000}}"#
+        let q = try decoder().decode(PendingActionList.self, from: Data(json.utf8))
+        XCTAssertEqual(q.pending.map(\.id), ["a"])
+        XCTAssertEqual(q.pending.first?.attempts, 0)
+        XCTAssertNotNil(q.applied["z"])
+    }
+
+    /// One entry this build can't read (a kind from a newer build) drops alone; the rest and the ledger stay.
+    func testQueueKeepsReadableEntries() throws {
+        let json = #"{"pending":[{"id":"x","kind":"teleport","createdAt":1800000000},{"id":"b","kind":"completeTask","target":"t","createdAt":1800000001,"attempts":3}],"applied":{"z":1800000000}}"#
+        let q = try decoder().decode(PendingActionList.self, from: Data(json.utf8))
+        XCTAssertEqual(q.pending.map(\.id), ["b"])
+        XCTAssertEqual(q.pending.first?.attempts, 3)
+        XCTAssertNotNil(q.applied["z"])
+    }
+
+    func testEmptyQueueObjectDecodes() throws {
+        let q = try decoder().decode(PendingActionList.self, from: Data("{}".utf8))
+        XCTAssertEqual(q, PendingActionList())
+    }
+
+    func testActionRoundTripsWithAllFields() throws {
+        let a = WidgetAction(id: "e", kind: .logExpense, target: nil, amount: 12.5, until: Date(timeIntervalSince1970: 1_800_000_100),
+                             category: "food", note: "lunch", createdAt: Date(timeIntervalSince1970: 1_800_000_000), attempts: 2)
+        let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970
+        XCTAssertEqual(try decoder().decode(WidgetAction.self, from: e.encode(a)), a)
+    }
+
+    func testNutritionWithoutDefaultedKeysDecodes() throws {
+        let json = #"{"day":1800000000,"waterMl":500}"#
+        let n = try decoder().decode(WidgetSnapshot.NutritionToday.self, from: Data(json.utf8))
+        XCTAssertEqual(n.waterMl, 500)
+        XCTAssertNil(n.waterGoalMl)
+        XCTAssertFalse(n.imperial)
+    }
+
+    /// The same widget button on a snapshot that outlived midnight is a new tap the next day.
+    func testDailyActionIdChangesWithTheDayOnly() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let s = WidgetSnapshot.empty
+        let morning = cal.date(from: DateComponents(year: 2027, month: 3, day: 1, hour: 9))!
+        let evening = cal.date(from: DateComponents(year: 2027, month: 3, day: 1, hour: 22))!
+        let nextDay = cal.date(from: DateComponents(year: 2027, month: 3, day: 2, hour: 9))!
+        let id = { (d: Date) in s.dailyActionId("water", ["0"], now: d, calendar: cal) }
+        XCTAssertEqual(id(morning), id(evening))
+        XCTAssertNotEqual(id(morning), id(nextDay))
+        var q = PendingActionList()
+        XCTAssertTrue(q.enqueue(WidgetAction(id: id(morning), kind: .addWater, amount: 250, createdAt: morning)))
+        q.markApplied(id(morning), at: morning)
+        XCTAssertTrue(q.enqueue(WidgetAction(id: id(nextDay), kind: .addWater, amount: 250, createdAt: nextDay)))
+    }
+
+    func testWidgetDeepLinksResolve() {
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://pay")!), .pay)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://gym")!), .gym)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://reminders")!), .reminders)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://lawnbros/job/abc")!), .lawnBrosJob("abc"))
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://expense")!), .expense)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://quickadd")!), .quickAdd)
+    }
+}
