@@ -293,7 +293,7 @@ struct AreaDetailView: View {
     @ViewBuilder
     private func itemsList(showEmpty: Bool) -> some View {
         Section {
-            TextField("Add item", text: $newItem)
+            TextField("Add item", text: $newItem, prompt: Text.dsPrompt("Add item"))
                 .autocorrectionDisabled()
                 .focused($itemFieldFocused)
                 .submitLabel(.done)
@@ -383,7 +383,7 @@ struct AreaDetailView: View {
     @ViewBuilder
     private var logsSection: some View {
         Section {
-            TextField("Add a note", text: $newLog)   // single line: a vertical field never calls onSubmit
+            TextField("Add a note", text: $newLog, prompt: Text.dsPrompt("Add a note"))   // single line: a vertical field never calls onSubmit
                 .autocorrectionDisabled()
                 .submitLabel(.done)
                 .onSubmit {
