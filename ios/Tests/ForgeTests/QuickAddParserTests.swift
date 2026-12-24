@@ -189,4 +189,19 @@ final class QuickAddParserTests: XCTestCase {
         XCTAssertEqual(QuickAddParser.suggestedArea(for: task, areas: areas), tasks.id)
         XCTAssertNil(QuickAddParser.suggestedArea(for: parse("call mom tomorrow")!, areas: areas))
     }
+
+    func testCaptureArea() {
+        let bros = QuickAddParser.AreaRef(id: UUID(), name: "Lawn Bros", kind: "custom")
+        let gym = QuickAddParser.AreaRef(id: UUID(), name: "Gym", kind: "gym")
+        let money = QuickAddParser.AreaRef(id: UUID(), name: "Money", kind: "finance")
+        let tasks = QuickAddParser.AreaRef(id: UUID(), name: "To-dos", kind: "tasks")
+        let areas = [bros, gym, money, tasks]
+        XCTAssertEqual(QuickAddParser.captureArea(for: "Bros: quote the Smith hedge", areas: areas), bros.id)
+        XCTAssertEqual(QuickAddParser.captureArea(for: "new gym shoes", areas: areas), gym.id)
+        XCTAssertEqual(QuickAddParser.captureArea(for: "bench 185x5", areas: areas), gym.id)
+        XCTAssertEqual(QuickAddParser.captureArea(for: "spent 12 on lunch", areas: areas), money.id)
+        // No guess for plain text: no fallback to the first area.
+        XCTAssertNil(QuickAddParser.captureArea(for: "that idea from the podcast", areas: areas))
+        XCTAssertNil(QuickAddParser.captureArea(for: "bench 185x5", areas: [bros, tasks]))
+    }
 }

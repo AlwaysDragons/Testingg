@@ -87,32 +87,37 @@ struct InboxView: View {
             if !captures.inbox.isEmpty {
                 Section {
                     ForEach(captures.inbox) { c in
-                        ListRow(title: c.rawText, subtitle: c.createdAt.formatted(.relative(presentation: .named)), symbol: c.source == "voice" ? "mic" : "text.alignleft") {
+                        let suggested = suggestedArea(for: c)
+                        ListRow(title: c.rawText, subtitle: subtitle(for: c, suggested: suggested), symbol: c.source == "voice" ? "mic" : "text.alignleft") {
                             if sorting == c.id {
                                 ProgressView().controlSize(.small)
                             } else {
-                                // One tap: the assistant files it into the right area (Undo under Sorted).
-                                Button("File") {
-                                    sorting = c.id
-                                    Task { _ = await captures.sort(c); await store.reloadAll(); sorting = nil; DS.Haptics.success() }
-                                }
-                                .buttonStyle(.bordered).controlSize(.small)
-                                .accessibilityLabel("File \(c.rawText)")
+                                // One tap: files it into the suggested area, or the assistant picks one (Undo under Sorted).
+                                Button("File") { file(c, in: suggested?.name) }
+                                    .buttonStyle(.bordered).controlSize(.small)
+                                    .accessibilityLabel(suggested.map { "File \(c.rawText) in \($0.name)" } ?? "File \(c.rawText)")
                             }
                         }
-                        .swipeActions(edge: .leading) {
-                            Button("Sort", systemImage: "sparkle") {
-                                sorting = c.id
-                                Task { _ = await captures.sort(c); await store.reloadAll(); sorting = nil }
+                        .contextMenu {
+                            if !store.visibleAreas.isEmpty {
+                                Menu("File in…", systemImage: "folder") {
+                                    ForEach(store.visibleAreas) { a in
+                                        Button(a.name) { file(c, in: a.name) }
+                                    }
+                                }
                             }
-                            .tint(DS.Palette.accent)
+                            Button("Let the assistant pick", systemImage: "sparkle") { file(c, in: nil) }
+                        }
+                        .swipeActions(edge: .leading) {
+                            Button("Sort", systemImage: "sparkle") { file(c, in: nil, haptic: false) }
+                                .tint(DS.Palette.accent)
                         }
                         .swipeActions(edge: .trailing) {
                             Button("Delete", systemImage: "trash", role: .destructive) { Task { await captures.delete(c) } }
                         }
                     }
                 } header: { SectionHeader(title: "To sort · \(captures.inbox.count)") } footer: {
-                    Text("Quick captures the assistant couldn't place yet. Tap File and it picks the area; swipe left to delete.")
+                    Text("Captures waiting for an area. Tap File to use the suggestion (or let the assistant pick); press and hold to choose another.")
                 }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -139,6 +144,31 @@ struct InboxView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { captures.open() } label: { Image(systemName: "plus") }.accessibilityLabel("Capture")
             }
+        }
+    }
+
+    /// On-device guess: an area named in the text, or an obvious kind (a workout set, an expense).
+    private func suggestedArea(for c: Capture) -> Area? {
+        let areas = store.visibleAreas
+        let refs = areas.map { QuickAddParser.AreaRef(id: $0.id, name: $0.name, kind: $0.kind) }
+        guard let id = QuickAddParser.captureArea(for: c.rawText, areas: refs) else { return nil }
+        return areas.first { $0.id == id }
+    }
+
+    private func subtitle(for c: Capture, suggested: Area?) -> String {
+        let when = c.createdAt.formatted(.relative(presentation: .named))
+        return suggested.map { "\(when) · Suggested: \($0.name)" } ?? when
+    }
+
+    /// Files a capture: with an area, the assistant puts it there; without one, it picks.
+    private func file(_ c: Capture, in area: String?, haptic: Bool = true) {
+        guard sorting == nil else { return }
+        sorting = c.id
+        Task {
+            _ = await captures.sort(c, area: area)
+            await store.reloadAll()
+            sorting = nil
+            if haptic { DS.Haptics.success() }
         }
     }
 }
