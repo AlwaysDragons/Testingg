@@ -24,8 +24,13 @@ final class HomeLayoutStore {
         self.defaults = defaults
         let raw = defaults.string(forKey: Self.defaultsKey) ?? ""
         if let saved = HomeWidgetLayout.decode(raw) {
-            layout = saved
-            if !raw.contains("\"version\"") { defaults.set(saved.encoded, forKey: Self.defaultsKey) }   // migrated once
+            if raw.contains("\"version\"") {
+                layout = saved
+            } else {
+                // First Home layout: migrated once, keeping every card and its place; the new widgets go after.
+                layout = saved.addingMissingDefaults()
+                defaults.set(layout.encoded, forKey: Self.defaultsKey)
+            }
         } else {
             layout = HomeWidgetLayout.defaultLayout()
         }

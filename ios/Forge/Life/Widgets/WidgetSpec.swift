@@ -405,6 +405,16 @@ struct HomeWidgetLayout: Codable, Equatable, Sendable {
         return HomeWidgetLayout(order: specs.map(\.token), widgets: specs)
     }
 
+    /// The starting widgets this layout doesn't have yet, added after everything already there (used
+    /// once, when the first Home layout is migrated, so the new widgets show up without moving anything).
+    func addingMissingDefaults() -> HomeWidgetLayout {
+        var out = self
+        for d in HomeWidgetLayout.defaultLayout().widgets where !out.widgets.contains(where: { $0.kind == d.kind }) {
+            out.add(d.kind, size: d.size, atTop: false)
+        }
+        return out
+    }
+
     // MARK: Editing
 
     func widget(_ id: String) -> ForgeWidgetSpec? { widgets.first { $0.id == id } }
