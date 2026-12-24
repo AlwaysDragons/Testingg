@@ -9,6 +9,9 @@ import WidgetKit
 struct ForgeWidgetsBundle: WidgetBundle {
     var body: some Widget {
         TodayWidget()
+        NextEventWidget()
+        OverdueWidget()
+        WorkoutWidget()
         HabitsWidget()
         CaptureWidget()
         FocusLiveActivity()
@@ -34,7 +37,11 @@ struct SnapshotProvider: TimelineProvider {
         let snapshot = WidgetSnapshot.load() ?? .empty
         // A second entry at midnight so yesterday's checked-off habits reset even if the app isn't opened.
         let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) ?? now
-        let entries = [SnapshotEntry(date: now, snapshot: snapshot), SnapshotEntry(date: midnight, snapshot: snapshot)]
+        // Also redraw when an event starts or ends (next event moves on) and when the data turns a day old.
+        var dates: Set<Date> = [now, midnight, snapshot.updated.addingTimeInterval(24 * 60 * 60)]
+        for e in snapshot.events ?? [] { dates.insert(e.start); dates.insert(e.end) }
+        let horizon = now.addingTimeInterval(48 * 60 * 60)
+        let entries = dates.filter { $0 >= now && $0 <= horizon }.sorted().map { SnapshotEntry(date: $0, snapshot: snapshot) }
         // The app reloads timelines whenever data changes; this is only a fallback refresh.
         completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
     }
@@ -120,6 +127,196 @@ struct TodayWidgetView: View {
             Label(a.name, systemImage: a.symbol).font(.caption).foregroundStyle(accent(a.accentHex)).lineLimit(1)
             Text(a.value).font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
             Text(a.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+// Snapshot states the new widgets share: nothing written yet / signed out, or older than a day.
+private extension WidgetSnapshot {
+    var isBlank: Bool { line == WidgetSnapshot.empty.line && areas.isEmpty && habits.isEmpty }
+}
+
+private func dayWord(_ d: Date, from now: Date, calendar: Calendar = .current) -> String {
+    let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: d), to: calendar.startOfDay(for: now)).day ?? 0
+    switch days {
+    case ..<1: return "today"
+    case 1: return "yesterday"
+    default: return "\(days) days ago"
+    }
+}
+
+// MARK: - Next event (Lock Screen + small)
+
+struct NextEventWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ForgeNextEvent", provider: SnapshotProvider()) { entry in
+            NextEventView(snapshot: entry.snapshot, now: entry.date)
+                .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "forge://home"))
+        }
+        .configurationDisplayName("Next event")
+        .description("Your next calendar event.")
+        .supportedFamilies([.accessoryRectangular, .accessoryInline, .systemSmall])
+    }
+}
+
+struct NextEventView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    /// Title and detail lines; nil event = an honest status instead.
+    private var lines: (title: String, detail: String, event: WidgetSnapshot.Event?) {
+        if snapshot.isBlank { return ("Next event", "Open Forge to get started", nil) }
+        if snapshot.isStale(at: now) { return ("Next event", "Open Forge to refresh", nil) }
+        guard snapshot.events != nil else { return ("Next event", "Calendar is off in Forge", nil) }
+        guard let e = snapshot.nextEvent(at: now) else { return ("No more events", "Today and tomorrow are clear", nil) }
+        return (e.title, when(e), e)
+    }
+
+    private func when(_ e: WidgetSnapshot.Event) -> String {
+        let cal = Calendar.current
+        let time = { (d: Date) in d.formatted(date: .omitted, time: .shortened) }
+        let today = cal.isDate(e.start, inSameDayAs: now) || e.start < now
+        if e.isAllDay { return today ? "All day" : "Tomorrow · all day" }
+        if e.start <= now { return "Now · until \(time(e.end))" }
+        return today ? time(e.start) : "Tomorrow \(time(e.start))"
+    }
+
+    var body: some View {
+        let l = lines
+        switch family {
+        case .accessoryInline:
+            if let e = l.event {
+                Text(e.isAllDay ? e.title : "\(when(e)) \(e.title)")
+            } else {
+                Text(l.title == "Next event" ? l.detail : l.title)
+            }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Label(l.event.map { when($0) } ?? "Calendar", systemImage: "calendar")
+                    .font(.caption).widgetAccentable().lineLimit(1)
+                Text(l.title).font(.headline).lineLimit(2)
+                if l.event == nil { Text(l.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Next", systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text(l.title).font(.headline).lineLimit(3)
+                Text(l.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Overdue count (Lock Screen)
+
+struct OverdueWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ForgeOverdue", provider: SnapshotProvider()) { entry in
+            OverdueView(snapshot: entry.snapshot, now: entry.date)
+                .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "forge://home"))
+        }
+        .configurationDisplayName("Overdue")
+        .description("Overdue to-dos and reminders.")
+        .supportedFamilies([.accessoryCircular, .accessoryInline])
+    }
+}
+
+struct OverdueView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    /// No number when there's nothing real to show (signed out, or a day old).
+    private var count: Int? { snapshot.isBlank || snapshot.isStale(at: now) ? nil : snapshot.overdue }
+
+    var body: some View {
+        switch family {
+        case .accessoryInline:
+            if let count {
+                Text(count == 0 ? "Nothing overdue" : "\(count) overdue")
+            } else {
+                Text("Open Forge to refresh")
+            }
+        default:
+            ZStack {
+                AccessoryWidgetBackground()
+                VStack(spacing: 0) {
+                    Text(count.map { "\($0)" } ?? "–")
+                        .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
+                        .minimumScaleFactor(0.5).lineLimit(1).widgetAccentable()
+                    Text("overdue").font(.system(size: 9)).lineLimit(1).minimumScaleFactor(0.7)
+                }
+                .padding(4)
+            }
+            .accessibilityLabel(count.map { "\($0) overdue" } ?? "Overdue count not up to date")
+        }
+    }
+}
+
+// MARK: - Today's workout (small + Lock Screen)
+
+struct WorkoutWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ForgeWorkout", provider: SnapshotProvider()) { entry in
+            WorkoutView(snapshot: entry.snapshot, now: entry.date)
+                .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "forge://home"))
+        }
+        .configurationDisplayName("Today's workout")
+        .description("Today's planned split and whether it's done.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular])
+    }
+}
+
+struct WorkoutView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    /// Headline, detail and whether today's workout is done (nil = not known for today).
+    private var state: (title: String, detail: String, done: Bool?) {
+        if snapshot.isBlank { return ("Gym", "Open Forge to get started", nil) }
+        guard let written = snapshot.gym else { return ("No workouts yet", "Connect Hevy in Forge", nil) }
+        guard let g = snapshot.gymToday(at: now) else {
+            // Written on an earlier day: today's plan isn't known, only the last workout.
+            let last = written.lastWorkout.map { "Last workout \(dayWord($0, from: now))" } ?? "No workouts logged"
+            return ("Open Forge", last, nil)
+        }
+        if g.trainedToday { return ("Done", g.doneTitle ?? "Workout logged today", true) }
+        let week = g.target.map { "\(g.thisWeek) of \($0) this week" } ?? "\(g.thisWeek) this week"
+        if g.isTrainingDay { return (g.focus.map { "\($0) day" } ?? "Gym day", "Not done yet · \(week)", false) }
+        let last = g.lastWorkout.map { " · last \(dayWord($0, from: now))" } ?? ""
+        return ("Rest day", week + last, nil)
+    }
+
+    var body: some View {
+        let s = state
+        switch family {
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Label("Gym", systemImage: s.done == true ? "checkmark.circle.fill" : "dumbbell")
+                    .font(.caption).widgetAccentable()
+                Text(s.title).font(.headline).lineLimit(1)
+                Text(s.detail).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Today's workout", systemImage: "dumbbell").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                HStack(spacing: 6) {
+                    if s.done == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+                    Text(s.title).font(.system(.title3, design: .rounded, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                }
+                Text(s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 }
