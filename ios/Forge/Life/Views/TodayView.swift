@@ -145,7 +145,7 @@ struct TodayView: View {
                 Text("Nothing else scheduled today").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
             }
             ForEach(day.nowNext) { entry in entryRow(entry, now: now) }
-        } header: { SectionHeader(title: day.nowNext.contains { ($0.time ?? .distantFuture) <= now } ? "Now" : "Next") }
+        } header: { SectionHeader(title: day.nowNext.contains(where: { ($0.time ?? .distantFuture) <= now }) ? "Now" : "Next") }
         .listRowBackground(DS.Palette.surface)
 
         // 3. The rest of today, with free gaps between.

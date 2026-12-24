@@ -429,7 +429,7 @@ struct OverdueReviewSheet: View {
         .dsCard()
         if picking {
             DatePicker("New date", selection: $pickDate,
-                       displayedComponents: ReminderDates.isDateOnly(r) ? [.date] : [.date, .hourAndMinute])
+                       displayedComponents: ReminderEditor.components(hasTime: !ReminderDates.isDateOnly(r)))
                 .datePickerStyle(.graphical)
             HStack {
                 Button("Cancel") { picking = false }.buttonStyle(.bordered)
@@ -544,7 +544,7 @@ struct ReminderEditor: View {
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
-                    DatePicker("Date", selection: $at, displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
+                    DatePicker("Date", selection: $at, displayedComponents: Self.components(hasTime: hasTime))
                     Toggle("Time", isOn: $hasTime)
                     HStack(spacing: DS.Space.s) {
                         chip("Later today") { at = TodayLayout.laterToday(); hasTime = true }
@@ -672,6 +672,10 @@ struct ReminderEditor: View {
                 }
             }
         }
+    }
+
+    static func components(hasTime: Bool) -> DatePickerComponents {
+        hasTime ? [.date, .hourAndMinute] : [.date]
     }
 
     private func unitName(_ f: SimpleRRule.Freq) -> String {
