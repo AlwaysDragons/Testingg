@@ -23,6 +23,8 @@ final class CaptureStore {
     var isPresented = false
     var prefill = ""
     private var client: SupabaseClient?
+    /// Signed in to the cloud, so the assistant can sort a capture.
+    var isConnected: Bool { client != nil }
 
     struct Outcome: Decodable, Sendable {
         let kind: String
