@@ -33,6 +33,15 @@ struct HomeView: View {
                     if SetupCard.isNeeded(cloud: cloud, model: model) { SetupCard() }
                     if !cloud.isSignedIn {
                         EmptyView()   // the setup card covers it
+                    } else if !store.hasLoaded && store.areas.isEmpty && store.lastError == nil {
+                        // First load, nothing saved yet: placeholder cards instead of a blank screen.
+                        LazyVGrid(columns: columns, spacing: DS.Space.m) {
+                            ForEach(0..<4, id: \.self) { _ in
+                                AreaCard(area: Area.placeholder, hero: Summaries.Hero(value: "0/0", label: "Loading"))
+                            }
+                        }
+                        .redacted(reason: .placeholder)
+                        .accessibilityLabel("Loading your dashboard")
                     } else if store.hasLoaded && store.homeAreas.isEmpty {
                         DSCard {
                             EmptyState(symbol: "square.grid.2x2", title: "No areas on Home",

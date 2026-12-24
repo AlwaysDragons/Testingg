@@ -14,3 +14,9 @@ extension EnvironmentValues {
         set { self[SelectTabKey.self] = newValue }
     }
 }
+
+extension Area {
+    /// A stand-in for redacted loading cards (never saved).
+    static let placeholder = Area(id: UUID(), name: "Loading", icon: "circle", color: nil, kind: "custom", config: .object([:]),
+                                  sortOrder: 0, pinned: true, hidden: false, createdAt: .distantPast, updatedAt: .distantPast)
+}
