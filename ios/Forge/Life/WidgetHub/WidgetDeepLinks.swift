@@ -32,7 +32,8 @@ enum DeepLinkRoute: Equatable {
         case "expense", "money": self = .expense
         case "pay", "ymca": self = .pay
         case "lawnbros":
-            let rest = parts.dropFirst().joined(separator: "/").removingPercentEncoding ?? ""
+            // pathComponents are already percent-decoded; decoding again broke keys with a literal "%".
+            let rest = parts.dropFirst().joined(separator: "/")
             switch first ?? "" {
             case "": self = .lawnBros
             case "leads": self = .lawnBrosLeads

@@ -345,5 +345,7 @@ final class WidgetCompatPassTests: XCTestCase {
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://lawnbros/job/abc")!), .lawnBrosJob("abc"))
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://expense")!), .expense)
         XCTAssertEqual(DeepLinkRoute(URL(string: "forge://quickadd")!), .quickAdd)
+        XCTAssertEqual(DeepLinkRoute(WidgetDeepLinks.url("lawnbros", "lead", "Jo 50% off|x")!), .lawnBrosLead("Jo 50% off|x"),
+                       "a key with a literal % survives the round trip")
     }
 }
