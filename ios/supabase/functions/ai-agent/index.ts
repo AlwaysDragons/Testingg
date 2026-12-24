@@ -114,7 +114,7 @@ Deno.serve(async (req) => {
         ? [{ type: "text", text: context }, image, { type: "text", text: message }]
         : [{ type: "text", text: context }, { type: "text", text: message }],
     }, {
-      createMessage: (params) => llm.beta.messages.create(params),
+      createMessage: (params) => createWithWebFallback(llm, params),
       runTool: (name, input) => runTool(name, input, (fn, args) => db.rpc(fn, args)),
       model,
       effort,
@@ -197,4 +197,21 @@ function failure(err: unknown) {
   }
   if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) return json({ error: "no_credit" }, 400);
   return json({ error: "agent_failed" }, 502);
+}
+
+/** If the key's organization can't use web search/fetch (a 400 naming them), retry the same request without
+ *  those tools, so chat keeps working instead of failing. */
+// deno-lint-ignore no-explicit-any
+export async function createWithWebFallback(llm: { beta: { messages: { create: (p: any) => Promise<any> } } }, params: any) {
+  try {
+    return await llm.beta.messages.create(params);
+  } catch (err) {
+    const tools = Array.isArray(params?.tools) ? params.tools : [];
+    const isWeb = (t: { type?: string }) => typeof t?.type === "string" && t.type.startsWith("web_");
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!(err instanceof Anthropic.BadRequestError) || !tools.some(isWeb) || !/web_|server tool|tool/i.test(msg)) throw err;
+    console.error("ai-agent: web tools refused, retrying without them", msg);
+    const { container: _c, ...rest } = params;
+    return await llm.beta.messages.create({ ...rest, tools: tools.filter((t: { type?: string }) => !isWeb(t)) });
+  }
 }
