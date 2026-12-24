@@ -180,6 +180,8 @@ struct AreaDetailView: View {
 
     @ViewBuilder
     private var gymToday: some View {
+        // Next workout first, with a progression target per exercise.
+        NextWorkoutFromPlan(accent: accent)
         RecoverySection(accent: accent)
         // Lifts, history, balance, recovery and coach in the app's own style; the original
         // training app stays one tap away ("Classic training view").

@@ -112,4 +112,38 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(s.count, 1)
         XCTAssertEqual(s.first?.sets, [.init(weightKg: 80, reps: 6)])
     }
+
+    // MARK: Next workout plan
+
+    private func workout(_ id: String, _ d: Int, _ titles: [String]) -> HevyWorkout {
+        HevyWorkout(id: id, title: id, description: nil, startTime: day(d), endTime: day(d), updatedAt: nil,
+                    exercises: titles.enumerated().map { i, t in
+                        HevyExercise(index: i, title: t, notes: nil, exerciseTemplateId: nil, supersetId: nil,
+                                     sets: [HevySet(index: 0, type: "normal", weightKg: 50, reps: 8, distanceMeters: nil, durationSeconds: nil, rpe: nil)])
+                    })
+    }
+
+    func testPlanUsesMostRecentSessionOfThatSplit() {
+        let old = workout("push1", 1, ["Bench Press (Barbell)"])
+        let new = workout("push2", 8, ["Incline Bench Press (Dumbbell)", "Bench Press (Barbell)"])
+        let legs = workout("legs", 9, ["Squat (Barbell)"])
+        let plan = NextWorkout.plan(focus: .push, subtitle: "Today", workouts: [old, new, legs],
+                                    category: { $0.id == "legs" ? .legs : .push }, primary: { MuscleGroup.guess(fromTitle: $0.title) })
+        XCTAssertEqual(plan?.title, "Push day")
+        XCTAssertEqual(plan?.exercises.map(\.title), ["Incline Bench Press (Dumbbell)", "Bench Press (Barbell)"])
+        XCTAssertNil(NextWorkout.plan(focus: .pull, subtitle: nil, workouts: [old], category: { _ in .push }, primary: { _ in .chest }))
+    }
+
+    func testNextPlannedDaySkipsRestAndDoneDays() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        let now = day(10).addingTimeInterval(3600)
+        let plan = [
+            DayPlan(date: day(10), isTraining: true, focus: .push, completedTitle: "Push", items: [], notes: []),
+            DayPlan(date: day(11), isTraining: false, focus: nil, completedTitle: nil, items: [], notes: []),
+            DayPlan(date: day(12), isTraining: true, focus: .legs, completedTitle: nil, items: [], notes: [])
+        ]
+        let next = NextWorkout.nextPlannedDay(plan, now: now, calendar: cal)
+        XCTAssertEqual(next?.focus, .legs)
+    }
 }
