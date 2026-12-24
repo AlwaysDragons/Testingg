@@ -24,27 +24,65 @@ struct OverviewCard: View {
     }
 }
 
-/// Edit Home: which areas show as cards (pinned), in what order (drag), and bringing hidden ones back.
+/// Edit Home: which areas show as cards (pinned), what each card shows and its size, widget cards to add,
+/// all in one order (drag), and bringing hidden areas back.
 struct HomeEditor: View {
     @Environment(LifeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
+    /// Same storage as Home: added widget cards, sizes and order (this phone only).
+    @AppStorage("home.layout") private var layoutJSON = ""
+    @State private var editingArea: UUID?
+    @State private var editingWidget: HomeWidget?
+
+    private var saved: HomeLayout.Saved { HomeLayout.Saved.decode(layoutJSON) }
+    private var savedBinding: Binding<HomeLayout.Saved> {
+        Binding(get: { HomeLayout.Saved.decode(layoutJSON) }, set: { layoutJSON = $0.encoded })
+    }
+    private var entries: [HomeLayout.Entry] {
+        HomeLayout.merge(order: saved.order, areas: store.visibleAreas.map(\.id), widgets: saved.widgets)
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    ForEach(store.visibleAreas) { area in
-                        Toggle(isOn: Binding(get: { area.pinned },
-                                             set: { on in Task { await store.updateArea(area, ["pinned": .bool(on)]) } })) {
-                            ListRow(title: area.name, symbol: area.symbol, accent: DS.Palette.area(hex: area.color, kind: area.kind))
+                    ForEach(entries) { entry in
+                        switch entry {
+                        case .area(let id):
+                            if let area = store.area(id) { areaRow(area).deleteDisabled(true) }
+                        case .widget(let w):
+                            widgetRow(w)
                         }
-                        .accessibilityLabel("Show \(area.name) on Home")
                     }
                     .onMove(perform: move)
+                    .onDelete(perform: remove)
                 } header: { SectionHeader(title: "Cards") } footer: {
-                    Text("Drag to reorder. Cards with nothing in them fold into one row on Home.")
+                    Text("Tap a card to choose what it shows and its size. Drag to reorder. Automatic cards with nothing in them fold into one row on Home.")
                 }
                 .listRowBackground(DS.Palette.surface)
+
+                let available = HomeWidget.allCases.filter { !saved.widgets.contains($0) }
+                if !available.isEmpty {
+                    Section {
+                        ForEach(available) { w in
+                            Button {
+                                DS.Haptics.tap()
+                                var s = saved
+                                s.add(w)
+                                withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
+                            } label: {
+                                ListRow(title: w.title, subtitle: w.blurb, symbol: w.symbol) {
+                                    Image(systemName: "plus.circle").foregroundStyle(DS.Palette.secondary)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityLabel("Add \(w.title) card")
+                        }
+                    } header: { SectionHeader(title: "Add card") } footer: {
+                        Text("Added cards go to the top and are saved on this phone.")
+                    }
+                    .listRowBackground(DS.Palette.surface)
+                }
 
                 let hidden = store.areas.filter { $0.hidden }
                 if !hidden.isEmpty {
@@ -61,20 +99,65 @@ struct HomeEditor: View {
                     .listRowBackground(DS.Palette.surface)
                 }
             }
-            .environment(\.editMode, .constant(.active))   // drag handles always on; no delete here
+            .environment(\.editMode, .constant(.active))   // drag handles always on; only widget cards can be removed
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Edit Home")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $editingArea) { AreaCardOptions(areaId: $0) }
+            .navigationDestination(item: $editingWidget) { WidgetCardOptions(widget: $0, saved: savedBinding) }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
-    /// New order of the visible areas; hidden ones keep their place after them.
+    /// Pin toggle on the right; tapping the name opens what the card shows.
+    private func areaRow(_ area: Area) -> some View {
+        let covered = LawnBrosView.handles(area) && saved.widgets.contains(.lawnBros)
+        let subtitle = covered ? "Shown by the Lawn Bros card" : HomeCards.summary(HomeCards.choice(area.config))
+        return Toggle(isOn: Binding(get: { area.pinned },
+                                    set: { on in Task { await store.updateArea(area, ["pinned": .bool(on)]) } })) {
+            Button { editingArea = area.id } label: {
+                ListRow(title: area.name, subtitle: subtitle, symbol: area.symbol, accent: DS.Palette.area(hex: area.color, kind: area.kind))
+            }
+            .buttonStyle(.borderless)
+            .accessibilityHint("Choose what this card shows")
+        }
+        .accessibilityLabel("Show \(area.name) on Home")
+    }
+
+    private func widgetRow(_ w: HomeWidget) -> some View {
+        Button { editingWidget = w } label: {
+            ListRow(title: w.title, subtitle: (saved.wide.contains(w) ? "Wide" : "Small") + " card", symbol: w.symbol)
+        }
+        .buttonStyle(.plain)
+        .accessibilityHint("Size or remove")
+    }
+
+    /// New order for areas and widget cards together. Areas save their order to the server (sort_order);
+    /// hidden ones keep their place after them. Widget slots save on this phone.
     private func move(from source: IndexSet, to destination: Int) {
-        var list = store.visibleAreas
+        var list = entries
         list.move(fromOffsets: source, toOffset: destination)
-        Task { await store.reorder(list + store.areas.filter { $0.hidden }) }
+        var s = saved
+        s.order = list.map(\.id)
+        layoutJSON = s.encoded
+        let areas = list.compactMap { e -> Area? in
+            if case .area(let id) = e { return store.area(id) }
+            return nil
+        }
+        if areas.map(\.id) != store.visibleAreas.map(\.id) {
+            Task { await store.reorder(areas + store.areas.filter { $0.hidden }) }
+        }
+    }
+
+    /// Swipe or tap − to remove a widget card (area rows can't be deleted here).
+    private func remove(at offsets: IndexSet) {
+        let list = entries
+        var s = saved
+        for i in offsets where list.indices.contains(i) {
+            if case .widget(let w) = list[i] { s.remove(w) }
+        }
+        layoutJSON = s.encoded
     }
 }
 

@@ -20,6 +20,13 @@ struct HomeView: View {
     @State private var showEditHome = false
     @State private var showCloud = false
     @State private var briefingExpanded = false
+    @Environment(HabitsStore.self) private var habits
+    @Environment(FocusStore.self) private var focus
+    @Environment(MoneyStore.self) private var money
+    /// Added widget cards, their sizes and the card order (this phone only).
+    @AppStorage("home.layout") private var layoutJSON = ""
+    /// Lawn Bros card added to Home once, the first time, so it can be found.
+    @AppStorage("home.lawnBrosSeeded") private var lawnBrosSeeded = false
 
     private let columns = [GridItem(.flexible(), spacing: DS.Space.m), GridItem(.flexible(), spacing: DS.Space.m)]
 
@@ -43,7 +50,7 @@ struct HomeView: View {
                         }
                         .redacted(reason: .placeholder)
                         .accessibilityLabel("Loading your dashboard")
-                    } else if store.hasLoaded && store.homeAreas.isEmpty {
+                    } else if store.hasLoaded && store.homeAreas.isEmpty && saved.widgets.isEmpty {
                         DSCard {
                             EmptyState(symbol: "square.grid.2x2", title: "No areas on Home",
                                        message: "Pin an area or create one to see it here.",
@@ -53,16 +60,17 @@ struct HomeView: View {
                         // Everything at a glance: calendar, reminders, to-dos, gym, a friend to reach out to.
                         let lines = overviewLines
                         if lines.isEmpty { TodayStrip(today: store.today) } else { OverviewCard(lines: lines, open: open) }
-                        // Cards with nothing in them fold into one quiet row instead of a grid of "–".
-                        let cards = store.homeAreas.map { HomeCard(area: $0, hero: hero(for: $0)) }
-                        let empty = cards.filter { $0.hero.isEmpty }.map { $0.area }
-                        LazyVGrid(columns: columns, spacing: DS.Space.m) {
-                            ForEach(cards.filter { !$0.hero.isEmpty }) { card in
-                                NavigationLink(value: card.area.id) {
-                                    AreaCard(area: card.area, hero: card.hero)
+                        // Area cards and added widget cards, in the Edit Home order; small ones pair up, wide ones take a row.
+                        // Automatic cards with nothing in them fold into one quiet row instead of a grid of "–".
+                        let layout = homeTiles
+                        let tiles = layout.tiles
+                        let empty = layout.empty
+                        VStack(spacing: DS.Space.m) {
+                            ForEach(HomeLayout.rows(wide: tiles.map(\.wide)).map { $0.map { tiles[$0] } }, id: \.first?.id) { row in
+                                HStack(alignment: .top, spacing: DS.Space.m) {
+                                    ForEach(row) { tileView($0) }
+                                    if row.count == 1, row.first?.wide == false { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                                 }
-                                .buttonStyle(PressableCardStyle())
-                                .contextMenu { cardMenu(card.area) }
                             }
                         }
                         if !empty.isEmpty { emptyAreasRow(empty) }
@@ -168,6 +176,7 @@ struct HomeView: View {
                     .accessibilityLabel("More")
                 }
             }
+            .onChange(of: store.hasLoaded, initial: true) { _, loaded in if loaded { seedLawnBros() } }
             .sheet(isPresented: $showNewArea) { AreaEditor(area: nil) }
             .sheet(isPresented: $showEditHome) { HomeEditor() }
             .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
@@ -227,6 +236,129 @@ struct HomeView: View {
         return Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
     }
 
+    // MARK: Cards (areas + widgets)
+
+    private var saved: HomeLayout.Saved { HomeLayout.Saved.decode(layoutJSON) }
+
+    /// Home's cards in order, and the Automatic area cards with nothing to show (folded into one row).
+    private var homeTiles: (tiles: [HomeTile], empty: [Area]) {
+        let s = saved
+        let shown = Set(store.homeAreas.map(\.id))
+        // The Lawn Bros card stands in for the Lawn Bros area card, so it never shows twice.
+        let lawnBrosCard = s.widgets.contains(.lawnBros)
+        var tiles: [HomeTile] = []
+        var empty: [Area] = []
+        let inputs = widgetInputs
+        for entry in HomeLayout.merge(order: s.order, areas: store.visibleAreas.map(\.id), widgets: s.widgets) {
+            switch entry {
+            case .area(let id):
+                guard shown.contains(id), let area = store.area(id), !(lawnBrosCard && LawnBrosView.handles(area)) else { continue }
+                let choice = HomeCards.choice(area.config)
+                let card = HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock)
+                if choice.show == .auto, card.hero.isEmpty { empty.append(area); continue }
+                tiles.append(HomeTile(entry: entry, area: area, card: card, wide: choice.size == .wide))
+            case .widget(let w):
+                tiles.append(HomeTile(entry: entry, area: nil, card: widgetCard(w, inputs), wide: s.wide.contains(w)))
+            }
+        }
+        return (tiles, empty)
+    }
+
+    /// A widget card; one tied to a Face ID-locked area (Money, Lawn Bros) says "locked" instead.
+    private func widgetCard(_ w: HomeWidget, _ inputs: HomeWidget.Inputs) -> HomeCards.Card {
+        let tied: Area?
+        switch w {
+        case .money: tied = store.areas.first(where: { $0.kind == "finance" })
+        case .lawnBros: tied = store.areas.first(where: LawnBrosView.handles)
+        default: tied = nil
+        }
+        if let tied, !areaLock.isOpen(tied) { return HomeCards.Card(hero: Summaries.Hero(value: "–", label: "locked")) }
+        return w.card(inputs)
+    }
+
+    private var widgetInputs: HomeWidget.Inputs {
+        var i = HomeCardSource.lawnBrosInputs()
+        i.today = store.today
+        i.events = store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil
+        i.friends = admin.friends
+        i.budget = money.status
+        i.habitCount = store.items.filter { $0.isHabit && !$0.isDone }.count
+        i.focusMinutesToday = HomeWidget.focusMinutes(store.logs)
+        i.focusRunningArea = focus.active?.areaName
+        i.focusEndsAt = focus.active?.endsAt
+        i.inboxCount = captures.inbox.count
+        return i
+    }
+
+    @ViewBuilder
+    private func tileView(_ tile: HomeTile) -> some View {
+        if let area = tile.area {
+            NavigationLink(value: area.id) {
+                if tile.wide {
+                    HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(hex: area.color, kind: area.kind), card: tile.card, wide: true)
+                } else {
+                    AreaCard(area: area, hero: tile.card.hero)
+                }
+            }
+            .buttonStyle(PressableCardStyle())
+            .contextMenu { cardMenu(area) }
+        } else if case .widget(let w) = tile.entry {
+            widgetLink(w) {
+                HomeCardView(symbol: w.symbol, title: w.cardTitle, accent: widgetAccent(w), card: tile.card, wide: tile.wide)
+            }
+            .buttonStyle(PressableCardStyle())
+            .contextMenu {
+                Button(tile.wide ? "Make small" : "Make wide", systemImage: tile.wide ? "square.grid.2x2" : "rectangle") {
+                    var s = saved
+                    s.setWide(w, !tile.wide)
+                    withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
+                }
+                Button("Remove from Home", systemImage: "minus.circle") {
+                    var s = saved
+                    s.remove(w)
+                    withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
+                }
+                Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
+            }
+        }
+    }
+
+    /// Lawn Bros keeps its own area color; the rest use the neutral accent.
+    private func widgetAccent(_ w: HomeWidget) -> Color {
+        w == .lawnBros ? LawnBrosToday.accent(store.areas) : DS.Palette.accent
+    }
+
+    /// Where a widget card leads: one tap deeper into the matching screen.
+    @ViewBuilder
+    private func widgetLink<CardLabel: View>(_ w: HomeWidget, @ViewBuilder label: () -> CardLabel) -> some View {
+        switch w {
+        case .lawnBros:
+            NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { label() }
+        case .people:
+            NavigationLink { PeopleView() } label: { label() }
+        case .inbox:
+            NavigationLink { InboxView() } label: { label() }
+        case .today, .habits:
+            Button { DS.Haptics.tap(); selectTab(.today) } label: { label() }
+        case .reminders:
+            Button { DS.Haptics.tap(); overviewTarget = .reminders } label: { label() }
+        case .money:
+            Button { DS.Haptics.tap(); Task { if let a = await store.financeArea() { path.append(a.id) } } } label: { label() }
+        case .focus:
+            Button { DS.Haptics.tap(); focus.showSheet = true } label: { label() }
+        }
+    }
+
+    /// The first time Home loads, add the Lawn Bros card (unless its area is already pinned) so it can be found.
+    private func seedLawnBros() {
+        guard !lawnBrosSeeded else { return }
+        lawnBrosSeeded = true
+        guard !store.homeAreas.contains(where: LawnBrosView.handles) else { return }
+        var s = saved
+        s.add(.lawnBros)
+        layoutJSON = s.encoded
+    }
+
     /// Pinned areas with nothing to show yet: one row naming them; tap to open one or edit Home.
     private func emptyAreasRow(_ areas: [Area]) -> some View {
         Menu {
@@ -258,11 +390,13 @@ struct HomeView: View {
     }
 }
 
-/// One pinned area and its hero stat, as Home shows it.
-private struct HomeCard: Identifiable {
-    let area: Area
-    let hero: Summaries.Hero
-    var id: UUID { area.id }
+/// One card on Home: an area (with its stat) or an added widget card.
+private struct HomeTile: Identifiable {
+    let entry: HomeLayout.Entry
+    let area: Area?
+    let card: HomeCards.Card
+    let wide: Bool
+    var id: String { entry.id }
 }
 
 /// What's due, overdue, reminders and habits left, in one quiet line of numbers.
