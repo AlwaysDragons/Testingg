@@ -150,3 +150,4 @@
 - Weekly review: wins and misses are labeled by area ("Gym: 3 of 4 workouts"). Needs the ai-agent redeploy.
 - Daily briefing: one line under about 90 characters with the takeaway, not a repeat of Home's rows; exact reminder counts, 12-hour times, no workout push late at night. Needs the ai-agent redeploy.
 - Plan my day: swipe or long-press a proposed block to change its title and times before adding it to your calendar.
+- Home's overdue number now counts overdue reminders too (the same number widgets, Siri and the assistant use); the reminders cell shows only ones still ahead today.

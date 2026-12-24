@@ -233,12 +233,12 @@ struct TodayStrip: View {
     var body: some View {
         HStack(spacing: 0) {
             cell(today.dueToday, "due", color: DS.Palette.primary)
-            cell(today.overdue, "overdue", color: today.overdue > 0 ? DS.Palette.critical : DS.Palette.primary)
-            cell(today.remindersDue, "reminders", color: DS.Palette.primary)
+            cell(today.allOverdue, "overdue", color: today.allOverdue > 0 ? DS.Palette.critical : DS.Palette.primary)
+            cell(today.remindersAhead, "reminders", color: DS.Palette.primary)
             cell(today.habitsLeft, "habits left", color: DS.Palette.primary)
         }
         .dsCard(padding: DS.Space.m)
-        .animation(DS.Motion.spring, value: [today.dueToday, today.overdue, today.remindersDue, today.habitsLeft])
+        .animation(DS.Motion.spring, value: [today.dueToday, today.allOverdue, today.remindersAhead, today.habitsLeft])
     }
 
     private func cell(_ n: Int, _ label: String, color: Color) -> some View {

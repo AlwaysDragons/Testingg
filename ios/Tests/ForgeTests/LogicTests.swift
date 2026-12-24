@@ -75,6 +75,8 @@ final class LogicTests: XCTestCase {
         XCTAssertFalse(line.contains("Done"), line)
         let today = Summaries.today(items: [], reminders: rs, logs: [], now: now, calendar: cal)
         XCTAssertEqual(today.remindersOverdue, 20)
+        XCTAssertEqual(today.allOverdue, 20)          // Home's overdue number matches the assistant's
+        XCTAssertEqual(today.remindersAhead, 0)
     }
 
     func testReminderContextWhenEmpty() {

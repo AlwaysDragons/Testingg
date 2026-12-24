@@ -22,6 +22,10 @@ enum Summaries {
         var remindersOverdue = 0
         var habitsLeft = 0
         var isClear: Bool { dueToday + overdue + remindersDue + habitsLeft == 0 }
+        /// Everything late (to-dos and reminders): the one overdue number Home, widgets, Siri and the assistant share.
+        var allOverdue: Int { overdue + remindersOverdue }
+        /// Reminders still ahead today (not yet late).
+        var remindersAhead: Int { max(0, remindersDue - remindersOverdue) }
     }
 
     /// Inputs for one area (pre-filtered by the store).

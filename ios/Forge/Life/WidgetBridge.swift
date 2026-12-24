@@ -24,7 +24,7 @@ enum WidgetBridge {
                                      : item.recurrence?.uppercased().contains("FREQ=WEEKLY") == true ? "week" : nil)
         }
         let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
-                                      overdue: today.overdue, remindersDue: today.remindersDue, habitsLeft: today.habitsLeft,
+                                      overdue: today.allOverdue, remindersDue: today.remindersAhead, habitsLeft: today.habitsLeft,
                                       areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score)
         guard snapshot != WidgetSnapshot.load().map({ var s = $0; s.updated = snapshot.updated; return s }) else { return }
         if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
