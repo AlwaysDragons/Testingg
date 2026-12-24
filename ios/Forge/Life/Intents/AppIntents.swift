@@ -161,5 +161,10 @@ struct ForgeShortcuts: AppShortcutsProvider {
                     shortTitle: "What's next", systemImageName: "list.bullet")
         AppShortcut(intent: AskAssistantIntent(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)"],
                     shortTitle: "Ask Forge", systemImageName: "sparkle")
+        // Phase 3: quick logs that work without opening the app (queued, synced by WidgetActionSync).
+        AppShortcut(intent: AddWaterIntent(), phrases: ["Log water in \(.applicationName)", "Add water in \(.applicationName)"],
+                    shortTitle: "Log water", systemImageName: "drop")
+        AppShortcut(intent: LogExpenseIntent(), phrases: ["Log an expense in \(.applicationName)", "Log spending in \(.applicationName)"],
+                    shortTitle: "Log expense", systemImageName: "dollarsign.circle")
     }
 }

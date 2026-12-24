@@ -126,6 +126,7 @@ struct LBJobSheet: View {
                     }
                     .listRowBackground(DS.Palette.surface)
                     Section {
+                        LBJobTimerButton(job: j)   // Lawn job timer + Live Activity (WidgetHub)
                         Button("Edit job") { editing = j }
                         Button("Repeat…") { showRepeat = true }
                         Button("Delete job", role: .destructive) { confirmDelete = true }

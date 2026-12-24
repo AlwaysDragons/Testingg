@@ -90,6 +90,7 @@ private struct LifeTabs: View {
         .dsMinimizingTabBar()
         .dsAccentTint()   // buttons and links read as tappable, in the accent from Settings → Appearance
         .lawnBrosRefresh()   // Lawn Bros data + lead alerts (only when signed in)
+        .widgetDeepLinks()   // forge:// links from widgets, Live Activities, Controls, Shortcuts (WidgetHub)
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {
             await store.connect(cloud.supabase)

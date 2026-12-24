@@ -1,0 +1,127 @@
+import Foundation
+
+// Phase 3 additions to `WidgetSnapshot` (Home Screen, Lock Screen, Live Activities, Controls).
+// Foundation only: the app, the widget extension and the Watch app all compile this file.
+// Every field is optional or defaulted so snapshots written by older builds still decode.
+
+extension WidgetSnapshot {
+    /// One open to-do or reminder for the Tasks widget.
+    struct TodoItem: Codable, Equatable, Sendable, Identifiable {
+        enum Kind: String, Codable, Sendable { case item, reminder }
+        /// The row's UUID (lowercased string).
+        var id: String
+        var kind: Kind
+        var title: String
+        var due: Date?
+        /// Counted in `overdue` (items) or as an overdue reminder; otherwise due today.
+        var isOverdue: Bool
+        var areaName: String? = nil
+        var accentHex: String? = nil
+        /// Repeating reminders: completing moves `remind_at` on, so the sync checks it hasn't moved already.
+        var repeats: Bool = false
+    }
+
+    /// Today's nutrition totals from the Nutrition area. Amounts are what was logged; goals come from
+    /// the area's config (the same numbers the Nutrition page shows).
+    struct NutritionToday: Codable, Equatable, Sendable {
+        /// Start of the day these totals are for; a widget showing it on a later day shows 0 logged.
+        var day: Date
+        var waterMl: Double
+        var waterGoalMl: Double?
+        var proteinG: Double? = nil
+        var proteinGoalG: Double? = nil
+        var calories: Double? = nil
+        var caloriesGoal: Double? = nil
+        /// Show fl oz instead of ml (the app's units setting).
+        var imperial: Bool = false
+    }
+
+    /// Lawn Bros at a glance: open leads, new website quotes and today's jobs.
+    struct LawnBrosGlance: Codable, Equatable, Sendable {
+        struct Lead: Codable, Equatable, Sendable, Identifiable {
+            /// Nextdoor lead key (opens that lead) or website quote id.
+            var id: String
+            var isQuote: Bool
+            /// First name only.
+            var name: String
+            var detail: String
+        }
+        struct Job: Codable, Equatable, Sendable, Identifiable {
+            var id: String
+            /// "9:30 AM", or nil for "any time".
+            var time: String?
+            /// First name only.
+            var customer: String
+            var service: String
+            var done: Bool
+        }
+        var openLeads: Int
+        var newQuotes: Int
+        var leads: [Lead]
+        var jobsToday: [Job]
+    }
+
+    /// A YMCA shift window, for the pay widget and the shift Live Activity. Pay is the app's estimate
+    /// (hours × the job's rate, minus the unpaid break), never a guess.
+    struct ShiftWindow: Codable, Equatable, Sendable, Identifiable {
+        var id: String
+        var jobName: String
+        var start: Date
+        var end: Date
+        /// Estimated gross pay for the whole shift.
+        var pay: Double
+        var paidHours: Double
+    }
+
+    // MARK: Derived values (pure, shared by widgets, Live Activities and tests)
+
+    /// The snapshot is this old or older: widgets add "Updated 2h ago".
+    static let agingInterval: TimeInterval = 60 * 60
+
+    func isAging(at date: Date) -> Bool { date.timeIntervalSince(updated) >= Self.agingInterval }
+
+    /// Tasks still worth showing at `date` (reminders snoozed past today drop out once the app writes).
+    var openTasks: [TodoItem] { tasks ?? [] }
+
+    /// Water logged on `date`'s day (0 if the totals are from an earlier day).
+    func waterToday(at date: Date, calendar: Calendar = .current) -> Double? {
+        guard let n = nutrition else { return nil }
+        return calendar.isDate(n.day, inSameDayAs: date) ? n.waterMl : 0
+    }
+
+    /// Workouts this week, only while the snapshot is from this (Monday-start) week.
+    func workoutsThisWeek(at date: Date, calendar: Calendar = .current) -> (done: Int, target: Int?)? {
+        guard let g = gym else { return nil }
+        var cal = calendar
+        cal.firstWeekday = 2
+        guard cal.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
+        return (g.thisWeek, g.target)
+    }
+
+    /// The shift in progress at `date`, else the next one that hasn't started.
+    func currentShift(at date: Date) -> (shift: ShiftWindow, inProgress: Bool)? {
+        let s = (shifts ?? []).filter { $0.end > date }.sorted { $0.start < $1.start }
+        if let now = s.first(where: { $0.start <= date }) { return (now, true) }
+        return s.first.map { ($0, false) }
+    }
+}
+
+/// Pay earned so far in a shift: the shift's estimated pay spread evenly over its length.
+/// Before the start it's 0; after the end it's the whole estimate. Never more than the estimate.
+enum ShiftPay {
+    static func earned(pay: Double, start: Date, end: Date, at date: Date) -> Double {
+        let length = end.timeIntervalSince(start)
+        guard length > 0, pay.isFinite, pay > 0 else { return 0 }
+        let fraction = min(1, max(0, date.timeIntervalSince(start) / length))
+        return (pay * fraction * 100).rounded(.down) / 100
+    }
+
+    /// Times at which a widget should redraw so "earned so far" moves on: every 15 minutes in the shift.
+    static func checkpoints(start: Date, end: Date, from now: Date, every step: TimeInterval = 15 * 60) -> [Date] {
+        guard end > now, step > 0 else { return [] }
+        var out: [Date] = [start, end].filter { $0 > now }
+        var t = max(start, now)
+        while t < end && out.count < 60 { t += step; if t < end { out.append(t) } }
+        return out.sorted()
+    }
+}

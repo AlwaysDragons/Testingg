@@ -220,6 +220,15 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var gym: Gym? = nil
     /// Nil without Calendar access (or from an older build).
     var paycheck: Paycheck? = nil
+    // Phase 3 widgets (types in WidgetSnapshotExtras.swift). Optional: older snapshots still decode.
+    /// Open to-dos and reminders due today or overdue, overdue first (at most 8).
+    var tasks: [TodoItem]? = nil
+    /// Today's water / protein / calories. Nil without a Nutrition area or while it's Face ID-locked.
+    var nutrition: NutritionToday? = nil
+    /// Lawn Bros leads and today's jobs. Nil unless signed in, or while the area is locked.
+    var lawnBros: LawnBrosGlance? = nil
+    /// YMCA shifts in progress or starting in the next day (from the YMCA pay settings + Calendar).
+    var shifts: [ShiftWindow]? = nil
 
     /// Older than a day: widgets mark it instead of showing it as current.
     func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }

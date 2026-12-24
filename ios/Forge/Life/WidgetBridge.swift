@@ -24,11 +24,13 @@ enum WidgetBridge {
                                  period: item.recurrence?.uppercased().contains("FREQ=MONTHLY") == true ? "month"
                                      : item.recurrence?.uppercased().contains("FREQ=WEEKLY") == true ? "week" : nil)
         }
-        let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
+        var snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
                                       overdue: today.allOverdue, remindersDue: today.remindersAhead, habitsLeft: today.habitsLeft,
                                       areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score,
                                       events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }),
                                       paycheck: paycheckSnapshot())
+        // Phase 3: tasks, nutrition, Lawn Bros, shifts; queued widget taps stay applied until Supabase has them.
+        snapshot = phase3(snapshot, store: store, model: model)
         // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
         if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60 {
             old.updated = snapshot.updated
