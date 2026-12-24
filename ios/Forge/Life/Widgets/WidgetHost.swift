@@ -151,7 +151,7 @@ struct WidgetHost: View {
     }
 
     /// Body when there's content, else the one-tap setup or the small calm card.
-    @ViewBuilder private func choose<Body: View>(_ choice: WidgetEmptyChoice, @ViewBuilder body: () -> Body) -> some View {
+    @ViewBuilder private func choose<Inner: View>(_ choice: WidgetEmptyChoice, @ViewBuilder body: () -> Inner) -> some View {
         if case .content = choice { body() } else { WidgetEmptyCard(kind: spec.kind, accent: accent, choice: choice, send: handle) }
     }
 
@@ -435,7 +435,7 @@ struct WidgetHost: View {
                 sheet = .logTime(LogTarget(person: f.id.uuidString.lowercased(), title: f.name))
             }
         case .addExpense: captures.open(prefill: "Spent ")
-        case .mood, .energy: if let value { checkin(a, Int(value)) }
+        case .mood, .energy: if let value { saveCheckin(a, Int(value)) }
         case .doIt: doSuggestion()
         case .dismiss: dismissSuggestion()
         case .askMore:
@@ -629,7 +629,7 @@ struct WidgetHost: View {
 
     // Check-in
 
-    private func checkin(_ a: ForgeWidgetAction, _ value: Int) {
+    private func saveCheckin(_ a: ForgeWidgetAction, _ value: Int) {
         let s = CheckinSnapshot.build(checkins: everyday.checkins, now: now, calendar: cal)
         let mood = a == .mood ? value : s.mood
         let energy = a == .energy ? value : s.energy
