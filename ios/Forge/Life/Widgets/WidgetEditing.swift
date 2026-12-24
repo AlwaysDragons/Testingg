@@ -28,9 +28,12 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         WidgetSourcesReader { sources in
             let sizes = drawnSizes(sources)
             VStack(spacing: WidgetMetrics.spacing) {
-                ForEach(Array(HomeGrid.rows(sizes).enumerated()), id: \.offset) { _, row in
+                // Identity follows the entries, not their position, so a widget's in-place state (a row just
+                // checked off, an open sheet) never jumps to another widget when Smart order or a resize reflows Home.
+                ForEach(HomeGrid.rows(sizes).map { KeyedRow(row: $0, entries: entries) }) { keyed in
+                    let row = keyed.row
                     HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
-                        ForEach(row.indexes, id: \.self) { i in tile(entries[i]) }
+                        ForEach(row.indexes.map { entries[$0] }) { entry in tile(entry) }
                         if row.size == .small, row.indexes.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
                     }
                     .fixedSize(horizontal: false, vertical: true)   // both smalls in a row get the same height
@@ -38,6 +41,16 @@ struct HomeWidgetGrid<AreaTile: View>: View {
             }
             .animation(DS.Motion.spring, value: entries.map(\.id))
             .animation(DS.Motion.spring, value: sizes)
+        }
+    }
+
+    /// A grid row named by the entries in it (stable across reorders, unlike its position).
+    private struct KeyedRow: Identifiable {
+        let row: HomeGrid.Row
+        let id: String
+        init(row: HomeGrid.Row, entries: [HomeEntry]) {
+            self.row = row
+            id = row.indexes.map { entries[$0].id }.joined(separator: "|")
         }
     }
 
