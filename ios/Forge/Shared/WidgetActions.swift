@@ -151,6 +151,16 @@ extension WidgetAction {
     }
 }
 
+extension WidgetSnapshot {
+    /// Id for a widget button whose tap should count once per rendering *and day*: the snapshot plus the
+    /// day of `now`. A snapshot the app hasn't rewritten can still be on screen the next day, and the same
+    /// button there (the first glass, today's habit) is a new tap, not a repeat the ledger should swallow.
+    func dailyActionId(_ kind: String, _ parts: [String], now: Date, calendar: Calendar = .current) -> String {
+        ([kind] + parts + [String(Int(calendar.startOfDay(for: now).timeIntervalSince1970)),
+                           String(Int(updated.timeIntervalSince1970))]).joined(separator: ":")
+    }
+}
+
 // Tolerant decoding: a queue written by another build (older without `attempts`, or newer with a kind
 // this build doesn't know) must not fail as a whole. A failed decode reads as an empty queue, and the next
 // save would then wipe the pending taps and the sent-ids ledger that stops double-applies.

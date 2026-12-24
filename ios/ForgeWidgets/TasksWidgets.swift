@@ -64,6 +64,14 @@ struct TasksWidgetView: View {
     var body: some View {
         if snapshot.isBlank3 {
             BlankState(title: "Tasks", snapshot: snapshot)
+        } else if snapshot.isStale(at: now) {
+            // A day-old list isn't today's: don't show its counts or rows as current.
+            VStack(alignment: .leading, spacing: 4) {
+                Text(filter == .reminders ? "Reminders" : "Today").font(.caption).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                Text("Open Forge to refresh").font(.subheadline).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: family == .systemSmall ? 4 : 6) {
                 HStack(alignment: .firstTextBaseline) {
@@ -85,7 +93,9 @@ struct TasksWidgetView: View {
     }
 
     private func intentButton(_ t: WidgetSnapshot.TodoItem) -> some View {
-        let id = snapshot.actionId(t.kind == .item ? "task" : "reminder", t.id)
+        // Reminders: the due time is part of the id, so the next occurrence of a repeating one is a new tap.
+        let id = t.kind == .item ? snapshot.actionId("task", t.id)
+            : snapshot.actionId("reminder", t.id, String(Int(t.due?.timeIntervalSince1970 ?? 0)))
         return Group {
             if t.kind == .item {
                 Button(intent: CompleteTaskIntent(itemId: t.id, actionId: id)) { Image(systemName: "circle") }
@@ -104,7 +114,7 @@ struct TasksWidgetView: View {
             intentButton(t).font(.body)
             Link(destination: URL(string: t.kind == .item ? "forge://task/\(t.id)" : "forge://reminders") ?? URL(string: "forge://home")!) {
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(t.title).font(.subheadline).lineLimit(1)
+                    Text(t.title).font(family == .systemSmall ? .caption : .subheadline).lineLimit(1)
                     if family != .systemSmall, let detail = detail(t) {
                         Text(detail).font(.caption2).foregroundStyle(t.isOverdue ? Color.red : .secondary).lineLimit(1)
                     }

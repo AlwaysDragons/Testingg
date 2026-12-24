@@ -141,14 +141,14 @@ struct NutritionWidgetView: View {
         } else {
             let n = snapshot.nutrition
             let imperial = n?.imperial ?? false
-            let ml = snapshot.waterToday(at: now) ?? 0
+            let ml = snapshot.waterToday(at: now) ?? 0   // nil = no Nutrition area yet (or locked): the ring shows "–"
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Label("Water", systemImage: "drop").font(.caption).foregroundStyle(water)
                     Spacer(minLength: 0)
                     ring(ml: ml, goal: n?.waterGoalMl)
                     Button(intent: AddWaterIntent(amountMl: WaterText.glassMl(imperial: imperial),
-                                                  actionId: snapshot.actionId("water", String(Int(ml))))) {
+                                                  actionId: snapshot.dailyActionId("water", [String(Int(ml))], now: now))) {
                         Label(WaterText.glassLabel(imperial: imperial), systemImage: "plus").font(.caption.weight(.semibold))
                     }
                     .tint(water)
@@ -176,7 +176,8 @@ struct NutritionWidgetView: View {
                     .gaugeStyle(.accessoryCircularCapacity).tint(water).frame(width: 36, height: 36)
             }
             VStack(alignment: .leading, spacing: 0) {
-                Text(WaterText.amount(ml, imperial: imperial)).font(.system(.headline, design: .rounded)).monospacedDigit().privacySensitive()
+                Text(snapshot.nutrition == nil ? "–" : WaterText.amount(ml, imperial: imperial))
+                    .font(.system(.headline, design: .rounded)).monospacedDigit().privacySensitive().lineLimit(1).minimumScaleFactor(0.7)
                 if let goal, goal > 0 { Text("of \(WaterText.amount(goal, imperial: imperial))").font(.caption2).foregroundStyle(.secondary) }
             }
         }
@@ -244,7 +245,8 @@ struct PayWidgetView: View {
                     Text("\(money3(s.pay)) est.").font(.caption).foregroundStyle(.secondary).privacySensitive()
                 }
             } else {
-                Text(snapshot.shifts == nil ? "Allow Calendar in Forge → YMCA pay" : "No shift in the next day")
+                Text(snapshot.shifts == nil ? "Allow Calendar in Forge → YMCA pay"
+                     : snapshot.isStale(at: now) ? "Open Forge to refresh" : "No shift in the next day")
                     .font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
         }

@@ -50,8 +50,8 @@ struct SnapshotProvider: TimelineProvider {
         }
         let horizon = now.addingTimeInterval(48 * 60 * 60)
         let entries = dates.filter { $0 >= now && $0 <= horizon }.sorted().map { SnapshotEntry(date: $0, snapshot: snapshot) }
-        // The app reloads timelines whenever data changes; this is only a fallback refresh.
-        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60))))
+        // The app reloads timelines whenever data changes; this is only a fallback refresh (see Phase3Timeline).
+        completion(Timeline(entries: entries, policy: .after(now.addingTimeInterval(Phase3Timeline.fallbackRefresh))))
     }
 }
 
@@ -65,7 +65,7 @@ private func accent(_ hex: String) -> Color {
 struct TodayWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "ForgeToday", provider: SnapshotProvider()) { entry in
-            TodayWidgetView(snapshot: entry.snapshot)
+            TodayWidgetView(snapshot: entry.snapshot, now: entry.date)
                 .containerBackground(.fill.tertiary, for: .widget)
                 .widgetURL(URL(string: "forge://home"))
         }
@@ -78,41 +78,45 @@ struct TodayWidget: Widget {
 struct TodayWidgetView: View {
     @Environment(\.widgetFamily) private var family
     let snapshot: WidgetSnapshot
+    var now = Date()
+
+    /// A day-old snapshot's counts and briefing aren't today's: say so instead of showing them as current.
+    private var stale: Bool { !snapshot.isBlank && snapshot.isStale(at: now) }
 
     var body: some View {
         switch family {
         case .accessoryInline:
-            Text(snapshot.isBlank ? snapshot.blankStatus : counts)
+            Text(snapshot.isBlank ? snapshot.blankStatus : stale ? "Open Forge to refresh" : counts)
         case .accessoryCircular:
-            if let r = snapshot.readiness {
+            if let r = snapshot.readiness, !stale {
                 Gauge(value: Double(r), in: 0...100) { Image(systemName: "heart") } currentValueLabel: { Text("\(r)") }
                     .gaugeStyle(.accessoryCircular)
             } else {
                 VStack(spacing: 0) {
-                    Text(snapshot.isBlank ? "–" : "\(snapshot.dueToday + snapshot.overdue)").font(.title3.weight(.semibold))
+                    Text(snapshot.isBlank || stale ? "–" : "\(snapshot.dueToday + snapshot.overdue)").font(.title3.weight(.semibold))
                     Text("due").font(.caption2)
                 }
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Text(snapshot.isBlank ? "Forge" : counts).font(.headline).widgetAccentable()
-                Text(snapshot.line).font(.caption).lineLimit(2)
+                Text(snapshot.isBlank || stale ? "Forge" : counts).font(.headline).widgetAccentable().lineLimit(1)
+                Text(stale ? "Open Forge to refresh" : snapshot.line).font(.caption).lineLimit(2)
             }
         case .systemMedium:
             HStack(alignment: .top, spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("Today").font(.caption).foregroundStyle(.secondary)
-                    Text(snapshot.line).font(.subheadline).lineLimit(4)
+                    Text(stale ? "Open Forge to refresh" : snapshot.line).font(.subheadline).lineLimit(4)
                     Spacer(minLength: 0)
-                    Text(counts).font(.caption).foregroundStyle(.secondary)
+                    if !stale { Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 VStack(alignment: .leading, spacing: 10) {
-                    ForEach(snapshot.areas.prefix(2)) { tile($0) }
+                    ForEach(snapshot.areas.prefix(stale ? 0 : 2)) { tile($0) }
                 }
             }
         default:
             VStack(alignment: .leading, spacing: 6) {
-                if let first = snapshot.areas.first {
+                if let first = snapshot.areas.first, !stale {
                     tile(first)
                 } else {
                     Text("Today").font(.caption).foregroundStyle(.secondary)
@@ -120,6 +124,8 @@ struct TodayWidgetView: View {
                 Spacer(minLength: 0)
                 if snapshot.isBlank {
                     Text(snapshot.line).font(.subheadline).lineLimit(3)
+                } else if stale {
+                    Text("Open Forge to refresh").font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
@@ -138,6 +144,7 @@ struct TodayWidgetView: View {
         VStack(alignment: .leading, spacing: 2) {
             Label(a.name, systemImage: a.symbol).font(.caption).foregroundStyle(accent(a.accentHex)).lineLimit(1)
             Text(a.value).font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
+                .privacySensitive()   // can be money (Money area) or health numbers
             Text(a.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
     }
@@ -283,7 +290,7 @@ struct WorkoutWidget: Widget {
         StaticConfiguration(kind: "ForgeWorkout", provider: SnapshotProvider()) { entry in
             WorkoutView(snapshot: entry.snapshot, now: entry.date)
                 .containerBackground(.fill.tertiary, for: .widget)
-                .widgetURL(URL(string: "forge://home"))
+                .widgetURL(URL(string: "forge://gym"))
         }
         .configurationDisplayName("Today's workout")
         .description("Today's planned split and whether it's done.")
@@ -345,7 +352,7 @@ struct NextPaycheckWidget: Widget {
         StaticConfiguration(kind: "ForgeNextPaycheck", provider: SnapshotProvider()) { entry in
             NextPaycheckView(snapshot: entry.snapshot, now: entry.date)
                 .containerBackground(.fill.tertiary, for: .widget)
-                .widgetURL(URL(string: "forge://home"))
+                .widgetURL(URL(string: "forge://pay"))
         }
         .configurationDisplayName("Next paycheck")
         .description("Estimated gross pay from your YMCA shifts in Calendar.")
@@ -432,6 +439,7 @@ struct HabitsWidget: Widget {
         StaticConfiguration(kind: "ForgeHabits", provider: SnapshotProvider()) { entry in
             HabitsWidgetView(snapshot: entry.snapshot, day: entry.date)
                 .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "forge://home"))
         }
         .configurationDisplayName("Habits")
         .description("Check off today's habits.")
@@ -460,7 +468,7 @@ struct HabitsWidgetView: View {
             }
             ForEach(snapshot.habits.prefix(4)) { h in
                 let done = isDone(h)
-                Button(intent: LogHabitIntent(habitId: h.id)) {
+                Button(intent: CompleteHabitIntent(habitId: h.id, actionId: snapshot.dailyActionId("habit", [h.id.lowercased()], now: day))) {
                     HStack(spacing: 6) {
                         Image(systemName: done ? "checkmark.circle.fill" : "circle")
                         Text(h.title).lineLimit(1).strikethrough(done)

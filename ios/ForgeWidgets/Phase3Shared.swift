@@ -21,9 +21,13 @@ enum Phase3Timeline {
     static func timeline(now: Date = Date()) -> Timeline<SnapshotEntry> {
         let snapshot = WidgetSnapshot.load() ?? .notShared
         let entries = dates(for: snapshot, now: now).map { SnapshotEntry(date: $0, snapshot: snapshot) }
-        // The app reloads timelines after every change; this is only a fallback refresh.
-        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(30 * 60)))
+        return Timeline(entries: entries, policy: .after(now.addingTimeInterval(fallbackRefresh)))
     }
+
+    /// The app reloads timelines after every change and the entries above cover every boundary, so this is
+    /// only a fallback. Every 30 minutes (48 a day per widget) ran past WidgetKit's daily budget, after which
+    /// iOS also drops the reloads the app asks for from the background.
+    static let fallbackRefresh: TimeInterval = 2 * 60 * 60
 
     static func current(_ isPreview: Bool) -> SnapshotEntry {
         SnapshotEntry(date: Date(), snapshot: isPreview ? .placeholder3 : (WidgetSnapshot.load() ?? .notShared))
@@ -55,7 +59,7 @@ struct Phase3IntentProvider<Config: WidgetConfigurationIntent>: AppIntentTimelin
     func timeline(for configuration: Config, in context: Context) async -> Timeline<Entry> {
         let t = Phase3Timeline.timeline()
         return Timeline(entries: t.entries.map { Entry(date: $0.date, snapshot: $0.snapshot, config: configuration) },
-                        policy: .after(Date().addingTimeInterval(30 * 60)))
+                        policy: t.policy)
     }
 }
 
