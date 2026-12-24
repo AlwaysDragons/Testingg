@@ -31,6 +31,7 @@ struct MemorySettingsView: View {
             SignInNotice()
             Section {
                 TextField("Add something to remember", text: $newText, prompt: Text.dsPrompt("Add something to remember"))
+                    .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                     .submitLabel(.done)
                     .onSubmit { Task { await add() } }
             } footer: {

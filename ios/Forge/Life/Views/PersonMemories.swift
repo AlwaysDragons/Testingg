@@ -32,9 +32,10 @@ struct PersonMemoriesSection: View {
             ForEach(rows) { m in
                 Text(m.text).font(DS.Typo.body)
             }
+            // Single line: a vertical field never calls onSubmit. Autocorrect off so Return keeps the typed text.
             TextField("Add something to remember", text: $newText,
-                      prompt: Text.dsPrompt("How you know each other, likes, kids' names…"), axis: .vertical)
-                .lineLimit(1...4)
+                      prompt: Text.dsPrompt("How you know each other, likes, kids' names…"))
+                .autocorrectionDisabled()
                 .submitLabel(.done)
                 .disabled(saving)
                 .onSubmit { Task { await add() } }
