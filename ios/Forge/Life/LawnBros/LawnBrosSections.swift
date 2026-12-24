@@ -118,8 +118,15 @@ struct LBTodaySections: View {
         let nd = Array(lb.prioritizedOpenLeads.prefix(max(0, 3 - min(3, web.count))))
         if !web.isEmpty || !nd.isEmpty {
             Section {
-                ForEach(web) { q in Button { open(.quote(q.id)) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain) }
-                ForEach(nd) { l in Button { open(.nextdoor(l.key)) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain) }
+                // One visible control per row: call / text live in the long-press menu and a leading swipe.
+                ForEach(web) { q in
+                    Button { open(.quote(q.id)) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain)
+                        .lbContactActions(phone: q.phone, text: LBLeadLogic.leadText(q))
+                }
+                ForEach(nd) { l in
+                    Button { open(.nextdoor(l.key)) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain)
+                        .lbContactActions(phone: l.phone, text: LBLeadLogic.leadText(l))
+                }
             } header: {
                 SectionHeader(title: "Waiting on you", actionTitle: "All leads (\(lb.newQuotes.count + lb.openLeads.count))") { tab = .leads }
             }
