@@ -113,4 +113,24 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(MetricNames.name("hrv"), "HRV")
         XCTAssertEqual(MetricNames.name("resting_hr"), "Resting heart rate")
     }
+
+    // MARK: Home cards
+
+    func testNutritionHeroShowsTodayAgainstTarget() {
+        let now = date(2026, 12, 24, 12)
+        let area = Area(id: UUID(), name: "Nutrition", icon: nil, color: nil, kind: "custom",
+                        config: .object(["targets": .object(["protein_g": .number(140)])]),
+                        sortOrder: 0, pinned: true, hidden: false, createdAt: now, updatedAt: now)
+        let m = Metric(id: UUID(), areaId: area.id, name: "protein_g", value: 80, unit: "g", recordedAt: now, data: .object([:]), source: "app")
+        let h = Summaries.hero(Summaries.AreaData(area: area, metrics: [m]), now: now, calendar: cal)
+        XCTAssertEqual(h.value, "80")
+        XCTAssertEqual(h.secondary, "of 140 g protein")
+        XCTAssertFalse(h.isEmpty)
+    }
+
+    func testEmptyAreaHeroIsEmpty() {
+        let area = Area(id: UUID(), name: "School", icon: nil, color: nil, kind: "custom", config: .object([:]),
+                        sortOrder: 0, pinned: true, hidden: false, createdAt: Date(), updatedAt: Date())
+        XCTAssertTrue(Summaries.hero(Summaries.AreaData(area: area)).isEmpty)
+    }
 }

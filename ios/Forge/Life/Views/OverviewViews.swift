@@ -1,6 +1,6 @@
 import SwiftUI
 
-// Home's overview card and the "Everything in Forge" screen (what the app can do, in one place).
+// Home's overview card, the Edit Home sheet and the "Everything in Forge" screen (what the app can do, in one place).
 
 /// Up to five quiet lines: calendar, reminders, to-dos, gym, someone to reach out to. Each opens its detail.
 struct OverviewCard: View {
@@ -24,6 +24,60 @@ struct OverviewCard: View {
     }
 }
 
+/// Edit Home: which areas show as cards (pinned), in what order (drag), and bringing hidden ones back.
+struct HomeEditor: View {
+    @Environment(LifeStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(store.visibleAreas) { area in
+                        Toggle(isOn: Binding(get: { area.pinned },
+                                             set: { on in Task { await store.updateArea(area, ["pinned": .bool(on)]) } })) {
+                            ListRow(title: area.name, symbol: area.symbol, accent: DS.Palette.area(hex: area.color, kind: area.kind))
+                        }
+                        .accessibilityLabel("Show \(area.name) on Home")
+                    }
+                    .onMove(perform: move)
+                } header: { SectionHeader(title: "Cards") } footer: {
+                    Text("Drag to reorder. Cards with nothing in them fold into one row on Home.")
+                }
+                .listRowBackground(DS.Palette.surface)
+
+                let hidden = store.areas.filter { $0.hidden }
+                if !hidden.isEmpty {
+                    Section {
+                        ForEach(hidden) { area in
+                            Toggle(isOn: Binding(get: { false }, set: { on in
+                                if on { Task { await store.updateArea(area, ["hidden": .bool(false)]) } }
+                            })) {
+                                ListRow(title: area.name, symbol: area.symbol)
+                            }
+                            .accessibilityLabel("Unhide \(area.name)")
+                        }
+                    } header: { SectionHeader(title: "Hidden") }
+                    .listRowBackground(DS.Palette.surface)
+                }
+            }
+            .environment(\.editMode, .constant(.active))   // drag handles always on; no delete here
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Edit Home")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+    }
+
+    /// New order of the visible areas; hidden ones keep their place after them.
+    private func move(from source: IndexSet, to destination: Int) {
+        var list = store.visibleAreas
+        list.move(fromOffsets: source, toOffset: destination)
+        Task { await store.reorder(list + store.areas.filter { $0.hidden }) }
+    }
+}
+
 /// Every feature with one line on what it does and how to use it. Toggles turn hidden features on.
 struct EverythingView: View {
     @Environment(LifeStore.self) private var store
@@ -38,7 +92,7 @@ struct EverythingView: View {
 
     private let core: [Entry] = [
         .init(id: "chat", symbol: "sparkles", title: "Ask the assistant", how: "Chat bar at the bottom of Home. \"Remind me Friday 9am to call mom\", \"spent 12 on lunch\", \"start tracking sleep\"."),
-        .init(id: "areas", symbol: "square.grid.2x2", title: "Areas", how: "Each part of your life (gym, tasks, goals…). Long-press a card to pin, hide or reorder."),
+        .init(id: "areas", symbol: "square.grid.2x2", title: "Areas", how: "Each part of your life (gym, tasks, goals…). Long-press a card to unpin or hide it; ••• → Edit Home to reorder."),
         .init(id: "reminders", symbol: "bell", title: "Reminders", how: "Two-way sync with Apple Reminders. Today tab → Reminders."),
         .init(id: "gym", symbol: "figure.strengthtraining.traditional", title: "Gym (Hevy + Apple Health)", how: "Open the Gym card. Workouts, PRs, recovery and the original Forge screens."),
         .init(id: "search", symbol: "magnifyingglass", title: "Search everything", how: "Home → ••• → Search. \"When did I last deadlift?\""),

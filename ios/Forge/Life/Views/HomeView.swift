@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var nutritionArea: Area?
     @State private var path: [UUID] = []
     @State private var showNewArea = false
+    @State private var showEditHome = false
     @State private var showCloud = false
     @State private var briefingExpanded = false
 
@@ -52,15 +53,19 @@ struct HomeView: View {
                         // Everything at a glance: calendar, reminders, to-dos, gym, a friend to reach out to.
                         let lines = overviewLines
                         if lines.isEmpty { TodayStrip(today: store.today) } else { OverviewCard(lines: lines, open: open) }
+                        // Cards with nothing in them fold into one quiet row instead of a grid of "–".
+                        let cards = store.homeAreas.map { HomeCard(area: $0, hero: hero(for: $0)) }
+                        let empty = cards.filter { $0.hero.isEmpty }.map { $0.area }
                         LazyVGrid(columns: columns, spacing: DS.Space.m) {
-                            ForEach(store.homeAreas) { area in
-                                NavigationLink(value: area.id) {
-                                    AreaCard(area: area, hero: hero(for: area))
+                            ForEach(cards.filter { !$0.hero.isEmpty }) { card in
+                                NavigationLink(value: card.area.id) {
+                                    AreaCard(area: card.area, hero: card.hero)
                                 }
                                 .buttonStyle(PressableCardStyle())
-                                .contextMenu { cardMenu(area) }
+                                .contextMenu { cardMenu(card.area) }
                             }
                         }
+                        if !empty.isEmpty { emptyAreasRow(empty) }
                     }
                     if let error = store.lastError {
                         // Never silent: say what's shown and how old it is, with one way to retry.
@@ -150,6 +155,7 @@ struct HomeView: View {
                             NavigationLink { AdminAreaHost(name: "Travel", icon: "airplane") { TravelView(area: $0) } } label: { Label("Travel", systemImage: "airplane") }
                         }
                         NavigationLink { EverythingView() } label: { Label("Everything in Forge", systemImage: "square.stack") }
+                        Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
                         Button("New area", systemImage: "plus") { showNewArea = true }
                     } label: {
                         Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
@@ -158,6 +164,7 @@ struct HomeView: View {
                 }
             }
             .sheet(isPresented: $showNewArea) { AreaEditor(area: nil) }
+            .sheet(isPresented: $showEditHome) { HomeEditor() }
             .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
             .sheet(isPresented: $showCloud) { NavigationStack { CloudSettingsView() } }
         }
@@ -215,6 +222,25 @@ struct HomeView: View {
         return Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
     }
 
+    /// Pinned areas with nothing to show yet: one row naming them; tap to open one or edit Home.
+    private func emptyAreasRow(_ areas: [Area]) -> some View {
+        Menu {
+            ForEach(areas) { area in
+                Button(area.name, systemImage: area.symbol) { path.append(area.id) }
+            }
+            Divider()
+            Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
+        } label: {
+            ListRow(title: ListFormatter.localizedString(byJoining: areas.map(\.name)),
+                    subtitle: "Nothing yet", symbol: "square.dashed") {
+                Image(systemName: "chevron.right").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            .dsCard()
+        }
+        .buttonStyle(PressableCardStyle())
+        .accessibilityLabel("\(ListFormatter.localizedString(byJoining: areas.map(\.name))), nothing yet")
+    }
+
     @ViewBuilder
     private func cardMenu(_ area: Area) -> some View {
         Button("Unpin from Home", systemImage: "pin.slash") {
@@ -223,7 +249,15 @@ struct HomeView: View {
         Button("Hide", systemImage: "eye.slash") {
             Task { await store.updateArea(area, ["hidden": .bool(true)]) }
         }
+        Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
     }
+}
+
+/// One pinned area and its hero stat, as Home shows it.
+private struct HomeCard: Identifiable {
+    let area: Area
+    let hero: Summaries.Hero
+    var id: UUID { area.id }
 }
 
 /// What's due, overdue, reminders and habits left, in one quiet line of numbers.
