@@ -146,4 +146,15 @@ final class ProgressionTests: XCTestCase {
         let next = NextWorkout.nextPlannedDay(plan, now: now, calendar: cal)
         XCTAssertEqual(next?.focus, .legs)
     }
+
+    // MARK: Lift chart PRs
+
+    func testWeightPRsAreHeavierThanEveryEarlierTopSet() {
+        func pt(_ d: Int, _ kg: Double) -> LiftPoint {
+            LiftPoint(date: day(d), e1rm: kg, topSet: HevySet(index: 0, type: "normal", weightKg: kg, reps: 5, distanceMeters: nil, durationSeconds: nil, rpe: nil))
+        }
+        let s = LiftWeightSeries.points([pt(3, 105), pt(1, 100), pt(2, 100), pt(4, 0), pt(5, 102.5)], lbs: false)
+        XCTAssertEqual(s.map(\.weight), [100, 100, 105, 102.5])   // unweighted session dropped
+        XCTAssertEqual(s.map(\.isPR), [false, false, true, false])
+    }
 }

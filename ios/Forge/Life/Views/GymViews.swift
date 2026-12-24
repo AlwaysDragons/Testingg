@@ -130,42 +130,19 @@ struct GymLiftDetailView: View {
     @Environment(AppModel.self) private var model
     let lift: LiftStat
     let accent: Color
-    @State private var selected: LiftPoint?
 
     var body: some View {
         let lbs = model.useLbs
+        let series = LiftWeightSeries.points(lift.points, lbs: lbs)
+        let prDates = Set(series.filter(\.isPR).map(\.date))
         List {
             Section {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
-                    StatView(value: Fmt.weight(selected?.e1rm ?? lift.bestE1RM, lbs: lbs),
-                             label: selected == nil ? "Best estimated 1RM" : "Estimated 1RM",
-                             secondary: selected.map { $0.date.formatted(date: .abbreviated, time: .omitted) }
-                                ?? lift.trendPct.map { String(format: "%+.0f%% vs the 4 weeks before", $0) })
-                    if lift.points.count > 1 {
-                        Chart(lift.points) { p in
-                            LineMark(x: .value("Date", p.date), y: .value("1RM", Fmt.weightValue(p.e1rm, lbs: lbs)))
-                                .foregroundStyle(accent)
-                                .interpolationMethod(.monotone)
-                            if p == selected {
-                                PointMark(x: .value("Date", p.date), y: .value("1RM", Fmt.weightValue(p.e1rm, lbs: lbs)))
-                                    .foregroundStyle(accent)
-                            }
-                        }
-                        .chartYScale(domain: .automatic(includesZero: false))
-                        .chartXAxis(.hidden)
-                        .frame(height: 160)
-                        .chartOverlay { proxy in
-                            GeometryReader { _ in
-                                Rectangle().fill(.clear).contentShape(Rectangle())
-                                    .gesture(DragGesture(minimumDistance: 0)
-                                        .onChanged { v in
-                                            if let d: Date = proxy.value(atX: v.location.x) {
-                                                selected = lift.points.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) }
-                                            }
-                                        }
-                                        .onEnded { _ in selected = nil })
-                            }
-                        }
+                    StatView(value: Fmt.weight(lift.bestE1RM, lbs: lbs), label: "Best estimated 1RM",
+                             secondary: lift.trendPct.map { String(format: "%+.0f%% vs the 4 weeks before", $0) })
+                    // Top set weight per session; PR sessions in green. Tap to inspect.
+                    if series.count > 1 {
+                        LiftWeightChart(points: series, unit: lbs ? "lb" : "kg", accent: accent)
                     }
                 }
                 .padding(.vertical, DS.Space.s)
@@ -174,10 +151,14 @@ struct GymLiftDetailView: View {
             Section {
                 ForEach(lift.points.reversed().prefix(20)) { p in
                     ListRow(title: Fmt.set(p.topSet, lbs: lbs), subtitle: p.date.formatted(date: .abbreviated, time: .omitted)) {
-                        RowValue(text: Fmt.weight(p.e1rm, lbs: lbs))
+                        if prDates.contains(p.date) {
+                            RowValue(text: "PR · " + Fmt.weight(p.e1rm, lbs: lbs), color: DS.Palette.positive)
+                        } else {
+                            RowValue(text: Fmt.weight(p.e1rm, lbs: lbs))
+                        }
                     }
                 }
-            } header: { SectionHeader(title: "Top set per session") }
+            } header: { SectionHeader(title: "Top set per session") } footer: { Text("Right: estimated 1RM. PR: heaviest top set so far.") }
             .listRowBackground(DS.Palette.surface)
         }
         .scrollContentBackground(.hidden)
