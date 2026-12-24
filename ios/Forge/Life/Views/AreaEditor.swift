@@ -26,7 +26,7 @@ struct AreaEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name, prompt: Text.dsPrompt("Name"))
                     Picker("Kind", selection: $kind) {
                         ForEach(kinds, id: \.0) { Text($0.1).tag($0.0) }
                     }
