@@ -64,7 +64,7 @@ struct WidgetSources {
 
     func habitsSnapshot() -> HabitsSnapshot {
         // Habits in an area locked with Face ID stay out, like tasks.
-        let items = store.items.filter { i in i.areaId.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
+        let items = store.items.filter { i in store.area(i.areaId).map(areaLock.isOpen) ?? true }
         return HabitsSnapshot.build(items: items, logs: store.logs, streaks: habits.streaks, now: now, calendar: cal)
     }
 
