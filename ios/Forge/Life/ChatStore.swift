@@ -9,8 +9,29 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var createdAt: Date
     var isError = false
     var actions: [String] = []   // short confirmations of what the agent changed
+    /// Result cards: one per row this turn created or changed (local only, like `actions`).
+    var changes: [AgentClient.ChangeCard] = []
+    /// Rows this turn created, for Undo. Emptied as they're removed.
+    var created: [AgentClient.CreatedRow] = []
+    /// Undo removed everything this turn created.
+    var undone = false
+    /// Ids Undo removed (their cards show "Undone").
+    var removed: [String] = []
+
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
+}
+
+extension ChatMessage {
+    /// Keeps a local line's labels, cards and undo state when the saved row replaces it.
+    mutating func carryExtras(from old: ChatMessage) {
+        actions = old.actions
+        changes = old.changes
+        created = old.created
+        undone = old.undone
+        removed = old.removed
+    }
 }
 
 /// One conversation (`chat_threads`). Messages saved before chat history existed have no thread and
@@ -117,12 +138,22 @@ final class ChatStore {
             let local = messages.filter { m in
                 m.isError && !((m.content == Self.stillWorking || m.content == Self.stopped) && rows.contains { $0.role == "assistant" && $0.createdAt > (stillWorkingSince[m.id] ?? m.createdAt).addingTimeInterval(-5) })
             }
-            let actionsById = Dictionary(messages.map { ($0.id, $0.actions) }, uniquingKeysWith: { a, _ in a })
-            // Lines added locally have their own ids; match their action labels to the saved row by text.
-            let actionsByText = Dictionary(messages.filter { !$0.actions.isEmpty }.map { ($0.content ?? "", $0.actions) }, uniquingKeysWith: { _, b in b })
+            let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            // Lines added locally have their own ids; match their labels and cards to the saved row by text.
+            // Each local line goes to one saved row only (the closest in time), so two "Done." replies
+            // never share one turn's Undo.
+            let serverIds = Set(rows.map(\.id))
+            var unmatched = messages.filter { $0.role == "assistant" && !$0.isError && $0.hasExtras && !serverIds.contains($0.id) }
             var merged = rows.reversed().map { row -> ChatMessage in
                 var r = row
-                r.actions = actionsById[row.id] ?? (row.role == "assistant" ? actionsByText[row.content ?? ""] : nil) ?? []
+                if let old = byId[row.id] {
+                    r.carryExtras(from: old)
+                } else if row.role == "assistant",
+                          let i = unmatched.indices.filter({ unmatched[$0].content == row.content && abs(unmatched[$0].createdAt.timeIntervalSince(row.createdAt)) < 300 })
+                              .min(by: { abs(unmatched[$0].createdAt.timeIntervalSince(row.createdAt)) < abs(unmatched[$1].createdAt.timeIntervalSince(row.createdAt)) }) {
+                    r.carryExtras(from: unmatched[i])
+                    unmatched.remove(at: i)
+                }
                 return r
             }
             merged.append(contentsOf: local)
@@ -305,7 +336,10 @@ final class ChatStore {
             // You switched chats while waiting: the reply is saved in its own chat.
             guard thread == threadId else { return }
             var line = ChatMessage(id: UUID(), role: "assistant", content: reply.reply, createdAt: Date())
-            line.actions = Self.describe(reply.toolCalls)
+            line.changes = reply.changes ?? []
+            line.created = reply.created ?? []
+            // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
+            line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)
             if let thread, let i = threads.firstIndex(where: { $0.id == thread }) {
                 var moved = threads.remove(at: i)
@@ -336,7 +370,7 @@ final class ChatStore {
     }
 
     /// "Created 1 item", "Updated reminder" … from the tool calls that succeeded and wrote something.
-    static func describe(_ calls: [AgentClient.ToolCall]) -> [String] {
+    static func describe(_ calls: [AgentClient.ToolCall], excluding: Set<String> = []) -> [String] {
         let labels: [String: String] = [
             "create_area": "Created area", "upsert_item": "Saved item", "complete_item": "Completed item", "delete_item": "Deleted item",
             "log_entry": "Logged", "record_metric": "Recorded", "create_reminder": "Created reminder", "update_reminder": "Updated reminder",
@@ -349,11 +383,105 @@ final class ChatStore {
             "remember": "Saved to memory", "forget": "Forgot", "update_area": "Updated area", "update_interaction": "Updated hangout", "delete_interaction": "Deleted hangout", "delete_person": "Removed person", "correct_metric": "Corrected", "delete_metric": "Deleted entry", "update_log": "Updated log", "delete_log": "Deleted log",
         ]
         var counts: [(String, Int)] = []
-        for call in calls where call.ok {
+        for call in calls where call.ok && !excluding.contains(call.name) {
             guard let label = labels[call.name] else { continue }
             if let i = counts.firstIndex(where: { $0.0 == label }) { counts[i].1 += 1 } else { counts.append((label, 1)) }
         }
         return counts.map { $0.1 > 1 ? "\($0.0) ×\($0.1)" : $0.0 }
+    }
+
+    /// Tools whose results come back as cards (ai-agent results.ts), so the caption doesn't repeat them.
+    nonisolated static let cardTools: Set<String> = [
+        "create_area", "update_area", "upsert_item", "complete_item", "delete_item", "log_entry", "record_metric",
+        "create_reminder", "update_reminder", "complete_reminder", "delete_reminder", "log_habit",
+        "start_focus_session", "end_focus_session", "log_expense", "add_person", "log_contact", "log_interaction",
+        "update_interaction", "delete_person", "remember", "correct_metric", "delete_metric", "update_log",
+    ]
+
+    // MARK: Undo
+
+    /// The reply whose Undo is running.
+    private(set) var undoingId: UUID?
+
+    /// Removes the rows one reply created (and only those), after you confirm in the chat.
+    /// Same rules as quick capture's undo: a reminder in Apple Reminders is marked for the sync to remove
+    /// from both, a person stays if they have other hangouts, an area stays if anything else is in it.
+    /// Changes the reply made to existing things are not reversed. Returns false if something couldn't be removed.
+    @discardableResult
+    func undo(_ messageId: UUID) async -> Bool {
+        guard let client, undoingId == nil, let m = messages.first(where: { $0.id == messageId }), !m.created.isEmpty else { return false }
+        undoingId = messageId
+        defer { undoingId = nil }
+        let repo = LifeRepository(client: client)
+        var remaining = m.created
+        var touchedReminders = false
+        var failed = false
+        var removedIds: [String] = []
+        for table in Self.undoOrder {
+            for row in m.created where row.table == table {
+                guard let id = UUID(uuidString: row.id) else { remaining.removeAll { $0 == row }; continue }
+                do {
+                    if try await Self.remove(table, id, repo: repo, client: client) { removedIds.append(row.id) }
+                    remaining.removeAll { $0 == row }
+                    if table == "reminders" { touchedReminders = true }
+                } catch {
+                    failed = true
+                }
+            }
+        }
+        // Rows of other kinds aren't removed here; drop them so Undo doesn't stay offered for nothing.
+        remaining.removeAll { !Self.undoOrder.contains($0.table) }
+        if let i = messages.firstIndex(where: { $0.id == messageId }) {
+            messages[i].removed += removedIds
+            messages[i].created = remaining
+            messages[i].undone = remaining.isEmpty
+        }
+        // Refresh the app and let the Reminders sync remove what was in Apple Reminders.
+        let actions = touchedReminders ? [AgentClient.DeviceAction(type: "reminder.delete", reminder: nil)] : []
+        for handler in onDeviceActions { await handler(actions) }
+        return !failed && remaining.isEmpty
+    }
+
+    /// Links first (a hangout before its person, a reminder before its item), areas last.
+    nonisolated static let undoOrder = ["interactions", "people", "reminders", "items", "logs", "metrics", "memories", "areas"]
+
+    /// True when the row was removed; false when it was kept (a person with other hangouts, an area in use).
+    private static func remove(_ table: String, _ id: UUID, repo: LifeRepository, client: SupabaseClient) async throws -> Bool {
+        let key = id.uuidString.lowercased()
+        switch table {
+        case "items": try await repo.deleteItem(id)
+        case "logs": try await repo.deleteLog(id)
+        case "metrics", "memories", "interactions": try await repo.delete(table, id: id)
+        case "reminders":
+            // Same as LifeStore.deleteReminder: in Apple Reminders → pending_delete (the sync removes both).
+            let body = try JSONEncoder().encode(["sync_status": JSONValue.string("pending_delete"), "source_modified_at": .of(Date())])
+            _ = try await client.rest("PATCH", "reminders", query: [.init(name: "id", value: "eq.\(key)"), .init(name: "apple_reminder_id", value: "not.is.null")],
+                                      body: body, prefer: "return=minimal")
+            _ = try await client.rest("DELETE", "reminders", query: [.init(name: "id", value: "eq.\(key)"), .init(name: "apple_reminder_id", value: "is.null")],
+                                      prefer: "return=minimal")
+        case "people":
+            // Only a person this reply added, and only if they have no other hangouts.
+            let hasOthers = try await hasRows("interactions", "person_id", key, client)
+            if hasOthers { return false }
+            try await repo.delete("people", id: id)
+        case "areas":
+            // Only an area this reply added, and only while nothing else is in it.
+            for t in ["items", "logs", "metrics", "reminders"] {
+                let used = try await hasRows(t, "area_id", key, client)
+                if used { return false }
+            }
+            try await repo.deleteArea(id)
+        default: return false
+        }
+        return true
+    }
+
+    private static func hasRows(_ table: String, _ column: String, _ key: String, _ client: SupabaseClient) async throws -> Bool {
+        struct IdOnly: Decodable { let id: UUID }
+        let data = try await client.rest("GET", table, query: [
+            .init(name: "select", value: "id"), .init(name: column, value: "eq.\(key)"), .init(name: "limit", value: "1"),
+        ])
+        return !(try LifeCoding.decoder.decode([IdOnly].self, from: data)).isEmpty
     }
 
     /// The stop button cancelled the request.
