@@ -107,3 +107,4 @@
 - Home cards: no more unlabeled orange dot (behind schedule shows as an amber ring); ring tracks are visible at 0.
 - Home gym line now reads like "Push day · 0 of 3 workouts this week · last 7 days ago", with no training advice late at night.
 - Lists leave room under the last row so nothing hides behind the floating tab bar.
+- Settings: Hevy and Apple Health each show their status (connected and when synced, or what needs attention), and one Units switch (pounds and inches) that the assistant follows.

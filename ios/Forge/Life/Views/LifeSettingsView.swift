@@ -28,10 +28,19 @@ struct LifeSettingsView: View {
 
                 Section {
                     NavigationLink { TrainingSettingsView() } label: {
-                        row("Training & health", "figure.strengthtraining.traditional",
-                            detail: model.hasHevy ? "Hevy and Apple Health" : "Add your Hevy key")
+                        row("Hevy", "dumbbell", detail: hevyDetail)
                     }
-                } header: { Text("Training") }
+                    NavigationLink { TrainingSettingsView() } label: {
+                        row("Apple Health", "heart", detail: healthDetail)
+                    }
+                } header: { Text("Health and Hevy") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
+                        row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
+                    }
+                } header: { Text("Units") }
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
@@ -47,6 +56,19 @@ struct LifeSettingsView: View {
             .dsScreen()
             .navigationTitle("Settings")
         }
+    }
+
+    private var hevyDetail: String {
+        guard model.hasHevy else { return "Not connected · add your key" }
+        if let e = model.errorMessage, e.hasPrefix("Hevy") { return "Needs attention · " + e }
+        return model.lastHevySync.map { "Connected · synced \($0.formatted(.relative(presentation: .named)))" } ?? "Connected · not synced yet"
+    }
+
+    private var healthDetail: String {
+        guard let updated = model.health.lastUpdated else { return "Not connected" }
+        let check = model.readinessCheck
+        if check.missing.count == 3 { return "Needs attention · no HRV, resting HR or sleep in 2 days" }
+        return "Connected · read \(updated.formatted(.relative(presentation: .named)))"
     }
 
     private var cloudDetail: String {

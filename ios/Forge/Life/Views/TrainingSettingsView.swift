@@ -106,7 +106,7 @@ struct TrainingSettingsView: View {
             .listRowBackground(DS.Palette.surface)
 
             Section {
-                Toggle("Use pounds (lb)", isOn: $model.useLbs)
+                Toggle("Pounds and inches", isOn: $model.useLbs)
             }
             .listRowBackground(DS.Palette.surface)
 
