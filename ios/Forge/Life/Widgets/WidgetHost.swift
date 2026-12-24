@@ -132,7 +132,23 @@ struct WidgetHost: View {
 
     // MARK: Content per kind
 
+    /// Snapshots and the empty/content decision, shared with Home's grid (`WidgetSources`).
+    private var sources: WidgetSources {
+        WidgetSources(store: store, model: model, cloud: cloud, calendar: calendar, habits: habits, money: money, admin: admin,
+                      captures: captures, focus: focus, areaLock: areaLock, now: now, cal: cal)
+    }
+
+    /// Body when there's content, else the one-tap setup or the small calm card (the grid gives it one small cell).
     @ViewBuilder private var content: some View {
+        let choice = sources.choice(spec, covered: covered)
+        if case .content = choice {
+            kindBody
+        } else {
+            WidgetEmptyCard(kind: spec.kind, accent: accent, choice: choice, send: handle)
+        }
+    }
+
+    @ViewBuilder private var kindBody: some View {
         switch spec.kind {
         case .nowNext: nowNext
         case .tasks: tasks
@@ -150,53 +166,32 @@ struct WidgetHost: View {
         }
     }
 
-    /// Body when there's content, else the one-tap setup or the small calm card.
-    @ViewBuilder private func choose<Inner: View>(_ choice: WidgetEmptyChoice, @ViewBuilder body: () -> Inner) -> some View {
-        if case .content = choice { body() } else { WidgetEmptyCard(kind: spec.kind, accent: accent, choice: choice, send: handle) }
-    }
+    private var calendarOn: Bool { sources.calendarOn }
 
-    private var calendarOn: Bool { store.isEnabled(.calendar) && calendar.authorized }
-
-    private var nowNextSnapshot: NowNextSnapshot { NowNextSnapshot.build(events: calendar.today, now: now, calendar: cal, covered: covered) }
+    private var nowNextSnapshot: NowNextSnapshot { sources.nowNext(covered: covered) }
 
     @ViewBuilder private var nowNext: some View {
         let s = nowNextSnapshot
-        choose(.choose(setup: calendarOn ? nil : .allowCalendar, hasContent: s.hasContent, calmLine: "Free the rest of today")) {
-            NowNextWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown,
-                              hasLocation: location(for: s.current ?? s.next) != nil, now: now, send: handle)
-        }
-    }
-
-    private var tasksSnapshot: TasksSnapshot {
-        let isOpen: (UUID?) -> Bool = { id in id.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
-        return TasksSnapshot.build(items: store.items.filter { isOpen($0.areaId) }, reminders: store.reminders.filter { isOpen($0.areaId) },
-                                   metric: metric, areaName: { store.area($0)?.name }, now: now, calendar: cal,
-                                   limit: spec.size == .large ? 5 : 3, covered: covered)
+        NowNextWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown,
+                          hasLocation: location(for: s.current ?? s.next) != nil, now: now, send: handle)
     }
 
     @ViewBuilder private var tasks: some View {
-        let s = tasksSnapshot
-        choose(.choose(setup: cloud.isSignedIn ? nil : .signIn, hasContent: s.hasContent || !doneTasks.isEmpty, calmLine: "Nothing due today")) {
-            TasksWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, done: doneTasks, send: handle)
-        }
+        TasksWidgetBody(snapshot: sources.tasks(spec, covered: covered), size: spec.size, accent: accent, actions: shown,
+                        done: doneTasks, send: handle)
     }
-
-    private var lawnBrosArea: Area? { store.areas.first(where: LawnBrosView.handles) }
 
     @ViewBuilder private var lawnBros: some View {
         let lb = LawnBrosStore.shared
-        if let a = lawnBrosArea, !areaLock.isOpen(a) {
-            WidgetEmptyCard(kind: .lawnBros, accent: accent, choice: .shrink("Locked with Face ID"), send: handle)
-        } else if !lb.isSignedIn {
-            WidgetEmptyCard(kind: .lawnBros, accent: accent, choice: .setup(.signInLawnBros), send: handle)
-        } else if !lb.hasData {
-            ForgeWidgetShell(kind: .lawnBros, accent: accent, size: spec.size, phase: .loading) { EmptyView() }
+        if !lb.hasData {
+            // First load on this phone (nothing cached yet): skeleton, or a retry when it couldn't connect.
+            ForgeWidgetShell(kind: .lawnBros, accent: accent, size: spec.size,
+                             phase: lb.sync == .offline ? .error("Couldn't reach Lawn Bros") : .loading,
+                             retry: { await lb.refresh(force: true) }) { EmptyView() }
+                .task { await lb.refresh() }
         } else {
-            let s = LawnBrosSnapshot.build(openLeads: lb.openLeads, newQuotes: lb.newQuotes, jobs: lb.jobs, now: now, calendar: cal)
-            choose(.choose(setup: nil, hasContent: s.hasContent, calmLine: "No leads or jobs waiting")) {
-                LawnBrosWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, metric: metric, send: handle)
-                    .overlay(alignment: .bottomTrailing) { staleNote(lb.lastSync) }
-            }
+            LawnBrosWidgetBody(snapshot: sources.lawnBros(), size: spec.size, accent: accent, actions: shown, metric: metric, send: handle)
+                .overlay(alignment: .bottomTrailing) { staleNote(lb.lastSync) }
         }
     }
 
@@ -208,84 +203,44 @@ struct WidgetHost: View {
     }
 
     @ViewBuilder private var paycheck: some View {
-        let pay = PaycheckStore.shared
-        if !pay.authorized {
-            WidgetEmptyCard(kind: .paycheck, accent: accent, choice: .setup(.allowCalendar), send: handle)
-        } else if let s = PaySnapshot.build(this: pay.next, next: pay.following, showNext: spec.settings.option("period") == "next",
-                                            now: now, calendar: cal, covered: covered), s.hasContent {
+        if let s = sources.pay(spec, covered: covered) {
             PayWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, now: now, send: handle)
-        } else {
-            WidgetEmptyCard(kind: .paycheck, accent: accent, choice: .shrink("No shifts found this period"), send: handle)
         }
     }
 
-    private var gymSnapshot: GymSnapshot? {
-        let area = store.areas.first { $0.kind == "gym" }
-        return GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
-                                 thisWeek: model.analysis.workoutsThisWeek,
-                                 target: GymTarget.effective(config: area?.config ?? .emptyObject, trainingDays: model.trainingDays).value,
-                                 swap: spec.settings.option("swap"), now: now, calendar: cal)
-    }
+    private var gymSnapshot: GymSnapshot? { sources.gym(spec) }
 
     @ViewBuilder private var gym: some View {
         if let s = gymSnapshot {
             GymWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, metric: metric, now: now, send: handle)
-        } else {
-            WidgetEmptyCard(kind: .gym, accent: accent,
-                            choice: model.hasHevy ? .shrink("No push, pull or legs sessions yet") : .setup(.connectHevy), send: handle)
         }
     }
 
-    private var nutritionArea: Area? { store.areas.first { $0.config["targets"] != nil } ?? store.area(named: "Nutrition") }
+    private var nutritionArea: Area? { sources.nutritionArea }
 
-    private func nutritionSnapshot(_ area: Area) -> NutritionSnapshot {
-        NutritionSnapshot(targets: Nutrition.targets(config: area.config, metrics: store.metrics(in: area)),
-                          meals: RecentMeals.recent(logs: store.logs(in: area), metrics: store.metrics(in: area)), imperial: model.useLbs)
-    }
+    private func nutritionSnapshot(_ area: Area) -> NutritionSnapshot { sources.nutrition(area) }
 
     @ViewBuilder private var nutrition: some View {
         if let area = nutritionArea {
             NutritionWidgetBody(snapshot: nutritionSnapshot(area), size: spec.size, accent: accent, actions: shown, metric: metric, send: handle)
-        } else {
-            WidgetEmptyCard(kind: .nutrition, accent: accent, choice: .setup(.createNutrition), send: handle)
         }
     }
 
     @ViewBuilder private var habitsWidget: some View {
-        let s = HabitsSnapshot.build(items: store.items, logs: store.logs, streaks: habits.streaks, now: now, calendar: cal)
-        choose(.choose(setup: s.hasContent ? nil : .addHabit, hasContent: s.hasContent, calmLine: "")) {
-            HabitsWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, done: doneHabits, send: handle)
-        }
+        HabitsWidgetBody(snapshot: sources.habitsSnapshot(), size: spec.size, accent: accent, actions: shown, done: doneHabits, send: handle)
     }
 
     @ViewBuilder private var people: some View {
-        let s = PeopleSnapshot.build(friends: admin.friends, people: admin.people)
-        choose(.choose(setup: s.total == 0 ? .addPerson : nil, hasContent: s.hasContent, calmLine: "Everyone's up to date")) {
-            PeopleWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, send: handle)
-        }
+        PeopleWidgetBody(snapshot: sources.people(), size: spec.size, accent: accent, actions: shown, now: now, send: handle)
     }
 
     @ViewBuilder private var moneyWidget: some View {
-        if let a = store.areas.first(where: { $0.kind == "finance" }), !areaLock.isOpen(a) {
-            WidgetEmptyCard(kind: .money, accent: accent, choice: .shrink("Locked with Face ID"), send: handle)
-        } else {
-            let pay = PaycheckStore.shared
-            let lb = LawnBrosStore.shared
-            let month = MoneyIncome.current(expenses: money.status?.spent, now: now)
-            let s = MoneySnapshot.from(month, ymcaKnown: pay.authorized, lawnBrosKnown: lb.isSignedIn, currency: money.status?.currency ?? "USD")
-            choose(.choose(setup: nil, hasContent: s.hasContent, calmLine: "Nothing in or out this month yet")) {
-                MoneyWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, metric: metric, send: handle)
-            }
-        }
+        MoneyWidgetBody(snapshot: sources.moneySnapshot(), size: spec.size, accent: accent, actions: shown, metric: metric, send: handle)
     }
 
     @ViewBuilder private var checkin: some View {
-        if store.isEnabled(.checkins) {
-            CheckinWidgetBody(snapshot: CheckinSnapshot.build(checkins: everyday.checkins, now: now, calendar: cal),
-                              size: spec.size, accent: accent, actions: shown, send: handle)
-        } else {
-            WidgetEmptyCard(kind: .checkin, accent: accent, choice: .setup(.turnOnCheckins), send: handle)
-        }
+        CheckinWidgetBody(snapshot: CheckinSnapshot.build(checkins: everyday.checkins, now: now, calendar: cal),
+                          size: spec.size, accent: accent, actions: shown, send: handle)
     }
 
     @ViewBuilder private var assistant: some View {
@@ -297,7 +252,7 @@ struct WidgetHost: View {
     @ViewBuilder private var legacy: some View {
         let hero: Summaries.Hero = {
             var i = HomeWidget.Inputs()
-            i.focusMinutesToday = HomeWidget.focusMinutes(store.logs)
+            i.focusMinutesToday = sources.focusMinutesToday
             i.focusRunningArea = focus.active?.areaName
             i.focusEndsAt = focus.active?.endsAt
             i.inboxCount = captures.inbox.count
@@ -480,9 +435,11 @@ struct WidgetHost: View {
         case 2: date = WidgetDates.tomorrowMorning(now: now, calendar: cal)
         default:
             let (item, reminder) = task(id)
-            let title = item?.title ?? reminder?.title
-            guard let title else { return }
-            let source: WidgetTask.Source = item.map { .item($0.id) } ?? .reminder(reminder!.id)
+            let source: WidgetTask.Source
+            let title: String
+            if let item { source = .item(item.id); title = item.title }
+            else if let reminder { source = .reminder(reminder.id); title = reminder.title }
+            else { return }
             pickedDate = WidgetDates.tomorrowMorning(now: now, calendar: cal)
             sheet = .snooze(WidgetTask(source: source, title: title, due: nil, isOverdue: false))
             return
