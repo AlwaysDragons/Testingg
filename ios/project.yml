@@ -93,6 +93,7 @@ targets:
     sources:
       - ForgeWatch
       - path: Forge/Shared/WidgetShared.swift
+      - path: Forge/Shared/WidgetSnapshotExtras.swift
       - Forge/Design/HexColor.swift
     settings:
       base:

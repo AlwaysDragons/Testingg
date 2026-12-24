@@ -16,6 +16,7 @@ struct ForgeWidgetsBundle: WidgetBundle {
         NextPaycheckWidget()
         CaptureWidget()
         FocusLiveActivity()
+        Phase3WidgetBundle().body   // Tasks, Now/Next, Lawn Bros, Nutrition, YMCA pay, Gym week, Lock Screen, Live Activities, Controls
     }
 }
 
@@ -380,7 +381,7 @@ struct NextPaycheckView: View {
         switch family {
         case .accessoryInline:
             if let p = s.paycheck {
-                Text("\(money(p.gross)) on \(day(p.date))")
+                Text("\(money(p.gross)) on \(day(p.date))").privacySensitive()
             } else {
                 Text(s.status)
             }
@@ -388,7 +389,7 @@ struct NextPaycheckView: View {
             VStack(alignment: .leading, spacing: 1) {
                 Label("Next paycheck", systemImage: "dollarsign.circle").font(.caption).widgetAccentable().lineLimit(1)
                 if let p = s.paycheck {
-                    Text("\(money(p.gross)) on \(day(p.date))").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Text("\(money(p.gross)) on \(day(p.date))").font(.headline).lineLimit(1).minimumScaleFactor(0.7).privacySensitive()
                     Text(line(p)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 } else {
                     Text(s.status).font(.caption).lineLimit(2)
@@ -402,7 +403,7 @@ struct NextPaycheckView: View {
                 if let p = s.paycheck {
                     Text(money(p.gross))
                         .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
-                        .lineLimit(1).minimumScaleFactor(0.6)
+                        .lineLimit(1).minimumScaleFactor(0.6).privacySensitive()
                     Text("on \(day(p.date))").font(.subheadline).lineLimit(1)
                     Text(p.earlyDate.map { "May come \($0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))" } ?? line(p))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)

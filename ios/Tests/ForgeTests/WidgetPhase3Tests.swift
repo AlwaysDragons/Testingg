@@ -1,0 +1,244 @@
+import XCTest
+@testable import Forge
+
+/// Phase 3 widgets: the shared pending-action queue (dedupe, drain order, optimistic snapshot updates),
+/// decoding snapshots written by older builds, shift pay so far, and forge:// routes.
+final class PendingActionQueueTests: XCTestCase {
+    private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
+
+    private func action(_ id: String, _ kind: WidgetAction.Kind, target: String? = nil, at offset: TimeInterval = 0,
+                        amount: Double? = nil, until: Date? = nil) -> WidgetAction {
+        WidgetAction(id: id, kind: kind, target: target, amount: amount, until: until, createdAt: t0.addingTimeInterval(offset))
+    }
+
+    func testSameIdIsQueuedOnce() {
+        var q = PendingActionList()
+        XCTAssertTrue(q.enqueue(action("a", .addWater, amount: 250)))
+        XCTAssertFalse(q.enqueue(action("a", .addWater, amount: 250)))
+        XCTAssertEqual(q.pending.count, 1)
+    }
+
+    func testAppliedIdIsNeverQueuedAgain() {
+        var q = PendingActionList()
+        q.enqueue(action("a", .completeTask, target: "t1"))
+        q.markApplied("a", at: t0)
+        XCTAssertTrue(q.pending.isEmpty)
+        XCTAssertFalse(q.enqueue(action("a", .completeTask, target: "t1")))
+    }
+
+    func testSecondCompletionOfSameTargetIsIgnored() {
+        var q = PendingActionList()
+        XCTAssertTrue(q.enqueue(action("a", .completeTask, target: "t1")))
+        XCTAssertFalse(q.enqueue(action("b", .completeTask, target: "t1", at: 5)))
+        XCTAssertTrue(q.enqueue(action("c", .completeTask, target: "t2", at: 6)))
+        XCTAssertEqual(q.pending.map(\.id), ["a", "c"])
+    }
+
+    func testWaterTapsWithDifferentIdsAllCount() {
+        var q = PendingActionList()
+        q.enqueue(action("w1", .addWater, amount: 250))
+        q.enqueue(action("w2", .addWater, at: 1, amount: 250))
+        XCTAssertEqual(q.pending.count, 2)
+    }
+
+    func testNewerSnoozeReplacesOlder() {
+        var q = PendingActionList()
+        q.enqueue(action("s1", .snoozeReminder, target: "r", until: t0.addingTimeInterval(3600)))
+        q.enqueue(action("w", .addWater, at: 1, amount: 250))
+        q.enqueue(action("s2", .snoozeReminder, target: "r", at: 2, until: t0.addingTimeInterval(7200)))
+        XCTAssertEqual(q.pending.map(\.id), ["w", "s2"])
+    }
+
+    func testCompletingDropsQueuedSnooze() {
+        var q = PendingActionList()
+        q.enqueue(action("s1", .snoozeReminder, target: "r", until: t0.addingTimeInterval(3600)))
+        q.enqueue(action("c1", .completeReminder, target: "r", at: 1))
+        XCTAssertEqual(q.pending.map(\.id), ["c1"])
+    }
+
+    func testDrainOrderIsOldestFirstStable() {
+        var q = PendingActionList()
+        q.enqueue(action("late", .addWater, at: 10, amount: 1))
+        q.enqueue(action("early", .addWater, at: 0, amount: 1))
+        q.enqueue(action("tieA", .addWater, at: 5, amount: 1))
+        q.enqueue(action("tieB", .addWater, at: 5, amount: 1))
+        XCTAssertEqual(q.drainOrder(now: t0.addingTimeInterval(20)).map(\.id), ["early", "tieA", "tieB", "late"])
+    }
+
+    func testExpiredActionsAreNotDrained() {
+        var q = PendingActionList()
+        q.enqueue(action("old", .addWater, amount: 1))
+        q.enqueue(action("new", .addWater, at: PendingActionList.maxAge, amount: 1))
+        let now = t0.addingTimeInterval(PendingActionList.maxAge + 60)
+        XCTAssertEqual(q.drainOrder(now: now).map(\.id), ["new"])
+        q.prune(now: now)
+        XCTAssertEqual(q.pending.map(\.id), ["new"])
+    }
+
+    func testFailuresRetryThenGiveUp() {
+        var q = PendingActionList()
+        q.enqueue(action("a", .addWater, amount: 1))
+        for _ in 0..<(PendingActionList.maxAttempts - 1) { q.markFailed("a", at: t0) }
+        XCTAssertEqual(q.pending.first?.attempts, PendingActionList.maxAttempts - 1)
+        q.markFailed("a", at: t0)
+        XCTAssertTrue(q.pending.isEmpty)
+        XCTAssertNotNil(q.applied["a"])
+    }
+
+    func testLedgerIsPruned() {
+        var q = PendingActionList()
+        q.markApplied("old", at: t0)
+        q.markApplied("new", at: t0.addingTimeInterval(PendingActionList.ledgerAge + 10))
+        XCTAssertNil(q.applied["old"])
+        XCTAssertNotNil(q.applied["new"])
+    }
+
+    func testQueueRoundTripsThroughJSON() throws {
+        var q = PendingActionList()
+        q.enqueue(action("a", .snoozeReminder, target: "r", until: t0))
+        q.markApplied("x", at: t0)
+        let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970
+        let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
+        XCTAssertEqual(try d.decode(PendingActionList.self, from: e.encode(q)), q)
+    }
+
+    // MARK: Optimistic snapshot updates
+
+    private func snapshot() -> WidgetSnapshot {
+        var s = WidgetSnapshot(updated: t0, line: "x", dueToday: 1, overdue: 1, remindersDue: 1, habitsLeft: 1, areas: [],
+                               habits: [.init(id: "H1", title: "Read", doneToday: false)], readiness: nil)
+        s.tasks = [.init(id: "t1", kind: .item, title: "Late", due: t0.addingTimeInterval(-86_400), isOverdue: true),
+                   .init(id: "t2", kind: .item, title: "Today", due: t0, isOverdue: false),
+                   .init(id: "r1", kind: .reminder, title: "Call", due: t0, isOverdue: false)]
+        s.nutrition = .init(day: Calendar.current.startOfDay(for: t0), waterMl: 500, waterGoalMl: 2000)
+        return s
+    }
+
+    func testCompletingUpdatesCountsAndList() {
+        var q = PendingActionList()
+        q.enqueue(action("a", .completeTask, target: "T1"))   // ids compare case-insensitively
+        q.enqueue(action("b", .completeTask, target: "t2", at: 1))
+        q.enqueue(action("c", .completeReminder, target: "r1", at: 2))
+        let s = q.overlay(snapshot(), now: t0)
+        XCTAssertEqual(s.openTasks.count, 0)
+        XCTAssertEqual(s.overdue, 0)
+        XCTAssertEqual(s.dueToday, 0)
+        XCTAssertEqual(s.remindersDue, 0)
+    }
+
+    func testOverlayIsIdempotentForCompletions() {
+        var q = PendingActionList()
+        q.enqueue(action("a", .completeTask, target: "t1"))
+        let once = q.overlay(snapshot(), now: t0)
+        XCTAssertEqual(q.overlay(once, now: t0), once)
+    }
+
+    func testWaterAndHabit() {
+        var q = PendingActionList()
+        q.enqueue(action("w", .addWater, amount: 250))
+        q.enqueue(action("h", .logHabit, target: "h1", at: 1))
+        let s = q.overlay(snapshot(), now: t0)
+        XCTAssertEqual(s.nutrition?.waterMl, 750)
+        XCTAssertEqual(s.habits.first?.doneToday, true)
+        XCTAssertEqual(s.habitsLeft, 0)
+    }
+
+    func testWaterOnANewDayStartsFromZero() {
+        let next = t0.addingTimeInterval(86_400)
+        let s = action("w", .addWater, at: 86_400, amount: 300).applied(to: snapshot(), now: next)
+        XCTAssertEqual(s.nutrition?.waterMl, 300)
+        XCTAssertEqual(s.nutrition?.waterGoalMl, 2000)
+    }
+
+    func testSnoozeToTomorrowLeavesTodayList() {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: t0)!
+        let s = action("s", .snoozeReminder, target: "r1", until: tomorrow).applied(to: snapshot(), now: t0)
+        XCTAssertFalse(s.openTasks.contains { $0.id == "r1" })
+        XCTAssertEqual(s.remindersDue, 0)
+    }
+}
+
+final class WidgetSnapshotCompatTests: XCTestCase {
+    /// JSON as written by builds before Phase 3 (and before events/gym/paycheck): must still decode.
+    func testOldSnapshotDecodes() throws {
+        let json = """
+        {"updated":1800000000,"line":"2 due today.","dueToday":2,"overdue":0,"remindersDue":1,"habitsLeft":1,
+         "areas":[{"id":"gym","name":"Gym","symbol":"dumbbell","accentHex":"#E86A5C","value":"3/4","label":"workouts","progress":0.75}],
+         "habits":[{"id":"h1","title":"Stretch","doneToday":true}],"readiness":78}
+        """
+        let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
+        let s = try d.decode(WidgetSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(s.dueToday, 2)
+        XCTAssertNil(s.tasks)
+        XCTAssertNil(s.nutrition)
+        XCTAssertNil(s.lawnBros)
+        XCTAssertNil(s.shifts)
+        XCTAssertNil(s.paycheck)
+        XCTAssertTrue(s.openTasks.isEmpty)
+    }
+
+    func testNewSnapshotRoundTrips() throws {
+        var s = WidgetSnapshot.placeholder
+        s.tasks = [.init(id: "t", kind: .reminder, title: "Call", due: Date(timeIntervalSince1970: 1_800_000_000), isOverdue: false, repeats: true)]
+        s.nutrition = .init(day: Date(timeIntervalSince1970: 1_800_000_000), waterMl: 250, waterGoalMl: nil, imperial: true)
+        s.lawnBros = .init(openLeads: 1, newQuotes: 0, leads: [.init(id: "k", isQuote: false, name: "Sam", detail: "Mowing")], jobsToday: [])
+        s.shifts = [.init(id: "x", jobName: "Lifeguard", start: Date(timeIntervalSince1970: 1_800_000_000),
+                          end: Date(timeIntervalSince1970: 1_800_014_400), pay: 60, paidHours: 4)]
+        let e = JSONEncoder(); e.dateEncodingStrategy = .secondsSince1970
+        let d = JSONDecoder(); d.dateDecodingStrategy = .secondsSince1970
+        let back = try d.decode(WidgetSnapshot.self, from: e.encode(s))
+        XCTAssertEqual(back.tasks, s.tasks)
+        XCTAssertEqual(back.nutrition, s.nutrition)
+        XCTAssertEqual(back.lawnBros, s.lawnBros)
+        XCTAssertEqual(back.shifts, s.shifts)
+    }
+
+    /// A task snapshot written without the defaulted fields (areaName, accentHex, repeats) still decodes.
+    func testTodoItemWithoutOptionalKeysDecodes() throws {
+        let json = #"{"id":"t","kind":"item","title":"A","isOverdue":false}"#
+        let item = try JSONDecoder().decode(WidgetSnapshot.TodoItem.self, from: Data(json.utf8))
+        XCTAssertNil(item.areaName)
+        XCTAssertFalse(item.repeats)
+    }
+}
+
+final class ShiftPayAndRouteTests: XCTestCase {
+    private let start = Date(timeIntervalSince1970: 1_800_000_000)
+
+    func testEarnedSoFar() {
+        let end = start.addingTimeInterval(4 * 3600)
+        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(-60)), 0)
+        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(3600)), 15)
+        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: end.addingTimeInterval(600)), 60)
+        XCTAssertEqual(ShiftPay.earned(pay: 60, start: end, end: start, at: start), 0)   // bad window: nothing
+    }
+
+    func testCheckpointsCoverTheShift() {
+        let end = start.addingTimeInterval(3600)
+        let points = ShiftPay.checkpoints(start: start, end: end, from: start.addingTimeInterval(-60))
+        XCTAssertEqual(points.first, start)
+        XCTAssertEqual(points.last, end)
+        XCTAssertEqual(points.count, 5)   // start, +15, +30, +45, end
+    }
+
+    func testCurrentShift() {
+        var s = WidgetSnapshot.empty
+        s.shifts = [.init(id: "b", jobName: "B", start: start.addingTimeInterval(7200), end: start.addingTimeInterval(9000), pay: 1, paidHours: 1),
+                    .init(id: "a", jobName: "A", start: start, end: start.addingTimeInterval(3600), pay: 1, paidHours: 1)]
+        XCTAssertEqual(s.currentShift(at: start.addingTimeInterval(60))?.shift.id, "a")
+        XCTAssertEqual(s.currentShift(at: start.addingTimeInterval(60))?.inProgress, true)
+        XCTAssertEqual(s.currentShift(at: start.addingTimeInterval(4000))?.shift.id, "b")
+        XCTAssertEqual(s.currentShift(at: start.addingTimeInterval(4000))?.inProgress, false)
+        XCTAssertNil(s.currentShift(at: start.addingTimeInterval(10_000)))
+    }
+
+    func testRoutes() {
+        let id = UUID()
+        XCTAssertEqual(WidgetRoute(URL(string: "forge://task/\(id.uuidString)")!), .task(id))
+        XCTAssertEqual(WidgetRoute(URL(string: "forge://nutrition")!), .nutrition)
+        XCTAssertEqual(WidgetRoute(URL(string: "forge://lawnbros/leads")!), .lawnBrosLeads)
+        XCTAssertEqual(WidgetRoute(WidgetDeepLinks.url("lawnbros", "lead", "Sam K|2026-05-01")!), .lawnBrosLead("Sam K|2026-05-01"))
+        XCTAssertNil(WidgetRoute(URL(string: "forge://capture")!))   // handled by the existing capture link
+        XCTAssertNil(WidgetRoute(URL(string: "https://example.com")!))
+    }
+}
