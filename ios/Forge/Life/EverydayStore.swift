@@ -25,6 +25,33 @@ struct WeeklyReview: Codable, Equatable, Sendable {
     var misses: [String]
     var focus: String
     var suggestions: [Suggestion]
+    /// Wins, misses and one next step per area (newer ai-agent only; nil from older servers and saved reviews).
+    var areas: [AreaReview]? = nil
+
+    struct AreaReview: Codable, Equatable, Sendable, Hashable {
+        var area: String
+        var wins: [String]
+        var misses: [String]
+        var next: String
+
+        init(area: String, wins: [String] = [], misses: [String] = [], next: String = "") {
+            self.area = area; self.wins = wins; self.misses = misses; self.next = next
+        }
+
+        // Lenient: a missing list or next step reads as empty.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            area = try c.decode(String.self, forKey: .area)
+            wins = try c.decodeIfPresent([String].self, forKey: .wins) ?? []
+            misses = try c.decodeIfPresent([String].self, forKey: .misses) ?? []
+            next = try c.decodeIfPresent(String.self, forKey: .next) ?? ""
+        }
+
+        var isEmpty: Bool { wins.isEmpty && misses.isEmpty && next.isEmpty }
+    }
+
+    /// Area groups worth showing (empty when the server sent none).
+    var areaGroups: [AreaReview] { (areas ?? []).filter { !$0.area.isEmpty && !$0.isEmpty } }
 }
 
 /// Check-ins, weekly review and the daily journal.

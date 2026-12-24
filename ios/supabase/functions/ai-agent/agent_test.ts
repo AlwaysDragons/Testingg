@@ -457,3 +457,25 @@ Deno.test("parseImage: optional photo, checked type, size and base64", async () 
   assertEquals(parseImage({ media_type: "image/png", data: "QUJD" }), "invalid"); // too short
   assertEquals(parseImage({ media_type: "image/png", data: "A".repeat(MAX_IMAGE_BASE64 + 4) }), "invalid");
 });
+
+Deno.test("system prompt: Lawn Bros jobs and leads from the phone are read-only, never sent for the user", async () => {
+  const { SYSTEM_PROMPT } = await import("./agent.ts");
+  for (const phrase of ["Lawn Bros admin (Google Sheet)", "read-only for you", "Lawn Bros screen", "Never send texts"]) {
+    assert(SYSTEM_PROMPT.includes(phrase), phrase);
+  }
+});
+
+Deno.test("weekly review: optional per-area wins, misses and next step; old results still validate", async () => {
+  const { TASKS } = await import("./tasks.ts");
+  const v = TASKS.weekly_review.finish.validate;
+  const base = { summary: "Solid week.", wins: ["Gym: 3 of 4 workouts"], misses: [], focus: "Sleep earlier.", suggestions: [] };
+  assert(v(base).ok, "old shape");
+  assert(v({ ...base, areas: [{ area: "Gym", wins: ["3 of 4 workouts"], misses: ["Skipped legs"], next: "Book Friday's session" },
+    { area: "Lawn Bros", wins: [], misses: ["2 overdue jobs"], next: "" }] }).ok, "per-area shape");
+  assert(!v({ ...base, areas: [{ area: "", wins: [], misses: [], next: "" }] }).ok, "area name required");
+  assert(!v({ ...base, areas: [{ area: "Gym", wins: ["a", "b", "c", "d"], misses: [], next: "" }] }).ok, "max 3 wins");
+  assert(!v({ ...base, areas: [{ area: "Gym", wins: [], misses: [] }] }).ok, "next required inside an area");
+  const schema = JSON.stringify(TASKS.weekly_review.finish.definition.input_schema);
+  assert(schema.includes('"areas"'), "areas in the tool schema");
+  assert(TASKS.weekly_review.instructions.includes("grouped by area"));
+});
