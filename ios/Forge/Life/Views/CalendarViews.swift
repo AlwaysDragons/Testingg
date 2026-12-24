@@ -44,6 +44,7 @@ struct PlanDaySheet: View {
     @State private var loading = false
     @State private var error: String?
     @State private var addError: String?
+    @State private var editing: TimeBlockPlan.Block?
 
     var body: some View {
         NavigationStack {
@@ -65,8 +66,10 @@ struct PlanDaySheet: View {
                                             accent: selected.contains(b) ? DS.Palette.accent : DS.Palette.secondary)
                                 }
                                 .buttonStyle(.plain)
+                                .swipeActions { Button("Edit", systemImage: "pencil") { editing = b }.tint(DS.Palette.accent) }
+                                .contextMenu { Button("Edit", systemImage: "pencil") { editing = b } }
                             }
-                        } footer: { Text("Choose the blocks to add to your calendar.") }
+                        } footer: { Text("Choose the blocks to add to your calendar. Swipe or long-press to change one.") }
                         .listRowBackground(DS.Palette.surface)
                     }
                     if let addError {
@@ -80,6 +83,14 @@ struct PlanDaySheet: View {
             .dsScreen()
             .navigationTitle("Plan my day")
             .navigationBarTitleDisplayMode(.inline)
+            .sheet(item: $editing) { b in
+                BlockEditor(block: b) { updated in
+                    guard var p = plan, let i = p.blocks.firstIndex(of: b) else { return }
+                    p.blocks[i] = updated
+                    plan = p
+                    if selected.remove(b) != nil { selected.insert(updated) }
+                }
+            }
             .safeAreaInset(edge: .bottom) {
                 if let plan, !plan.blocks.isEmpty {
                     Button("Add \(selected.count) to calendar") {
@@ -153,5 +164,54 @@ struct CalendarSettingsView: View {
         .dsScreen()
         .navigationTitle("Calendar")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+extension TimeBlockPlan.Block: Identifiable {
+    var id: String { "\(start)|\(end)|\(title)" }
+}
+
+/// Change a proposed block before it goes on the calendar: title, start and end.
+struct BlockEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let block: TimeBlockPlan.Block
+    var save: (TimeBlockPlan.Block) -> Void
+    @State private var title = ""
+    @State private var start = Date()
+    @State private var end = Date()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Title", text: $title)
+                DatePicker("Starts", selection: $start, displayedComponents: .hourAndMinute)
+                DatePicker("Ends", selection: $end, in: start..., displayedComponents: .hourAndMinute)
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Edit block")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var b = block
+                        b.title = title.trimmingCharacters(in: .whitespaces)
+                        b.start = LifeCoding.string(start)
+                        b.end = LifeCoding.string(end)
+                        save(b)
+                        DS.Haptics.success()
+                        dismiss()
+                    }
+                    .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || end <= start)
+                }
+            }
+            .onAppear {
+                title = block.title
+                start = LifeCoding.parse(block.start) ?? Date()
+                end = LifeCoding.parse(block.end) ?? start.addingTimeInterval(1800)
+            }
+        }
+        .presentationDetents([.medium])
     }
 }
