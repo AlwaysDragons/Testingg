@@ -249,7 +249,7 @@ struct UndoBar: View {
     var body: some View {
         if let p = undo.pending {
             HStack {
-                Text(p.message).font(DS.Typo.body).lineLimit(1)
+                Text(p.message).font(DS.Typo.body).dsLineLimit(1)
                 Spacer()
                 Button("Undo") { Task { await undo.undo() } }
                     .font(DS.Typo.bodyEmphasis)

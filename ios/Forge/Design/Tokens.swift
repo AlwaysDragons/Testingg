@@ -111,6 +111,11 @@ extension View {
             .background(DS.Palette.background.ignoresSafeArea())
     }
 
+    /// Line limit that relaxes at accessibility text sizes, so large type wraps instead of truncating.
+    func dsLineLimit(_ lines: Int = 1) -> some View {
+        modifier(DSLineLimit(lines: lines))
+    }
+
     /// Free-standing text field (outside a Form): same surface and 20pt radius as cards, so fields
     /// read the same as the rounded Form rows on other sheets.
     func dsField() -> some View {
@@ -123,5 +128,14 @@ extension View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+    }
+}
+
+/// See `View.dsLineLimit(_:)`.
+struct DSLineLimit: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let lines: Int
+    func body(content: Content) -> some View {
+        content.lineLimit(typeSize.isAccessibilitySize ? lines + 2 : lines)
     }
 }

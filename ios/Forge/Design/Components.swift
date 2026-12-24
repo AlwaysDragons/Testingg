@@ -31,12 +31,12 @@ struct StatView: View {
             Text(label)
                 .font(DS.Typo.body)
                 .foregroundStyle(DS.Palette.primary)
-                .lineLimit(1)
+                .dsLineLimit(1)
             if let secondary {
                 Text(secondary)
                     .font(DS.Typo.caption)
                     .foregroundStyle(DS.Palette.secondary)
-                    .lineLimit(1)
+                    .dsLineLimit(1)
             }
         }
         .accessibilityElement(children: .combine)
@@ -177,9 +177,9 @@ struct ListRow<Trailing: View>: View {
                     .font(DS.Typo.body)
                     .strikethrough(isDone)
                     .foregroundStyle(isDone ? DS.Palette.secondary : DS.Palette.primary)
-                    .lineLimit(2)
+                    .dsLineLimit(2)
                 if let subtitle {
-                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                 }
             }
             Spacer(minLength: DS.Space.s)

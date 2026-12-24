@@ -169,7 +169,7 @@ struct TodayView: View {
                     HStack(spacing: DS.Space.m) {
                         Text("All day").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                             .frame(width: timeWidth, alignment: .leading)
-                        Text(TodayLayout.allDayLabel(day.allDay)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                        Text(TodayLayout.allDayLabel(day.allDay)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                         Spacer(minLength: DS.Space.s)
                         Image(systemName: showAllDay ? "chevron.up" : "chevron.down").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
