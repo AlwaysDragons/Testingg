@@ -129,6 +129,24 @@ enum IntentEvents {
     }
 }
 
+/// "What's next in Forge": reads the same on-device summary the widgets show. No network, no made-up numbers.
+struct WhatsNextIntent: AppIntent {
+    static var title: LocalizedStringResource = "What's next"
+    static var description = IntentDescription("Hear what's due, overdue and left today.")
+
+    func perform() async throws -> some IntentResult & ProvidesDialog {
+        guard let s = WidgetSnapshot.load() else { return .result(dialog: "Open Forge once so it can load your day.") }
+        var parts: [String] = []
+        if s.overdue > 0 { parts.append("\(s.overdue) overdue") }
+        if s.dueToday > 0 { parts.append("\(s.dueToday) due today") }
+        if s.remindersDue > 0 { parts.append("\(s.remindersDue) reminders today") }
+        if s.habitsLeft > 0 { parts.append("\(s.habitsLeft) habits left") }
+        let counts = parts.isEmpty ? "Nothing due right now." : parts.joined(separator: ", ") + "."
+        let age = Date().timeIntervalSince(s.updated) > 3 * 3600 ? " Last updated \(s.updated.formatted(.relative(presentation: .named)))." : ""
+        return .result(dialog: "\(s.line) \(counts)\(age)")
+    }
+}
+
 struct ForgeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
         AppShortcut(intent: CaptureIntent(), phrases: ["Capture in \(.applicationName)", "Add to \(.applicationName)"],
@@ -139,6 +157,8 @@ struct ForgeShortcuts: AppShortcutsProvider {
                     shortTitle: "Log hangout", systemImageName: "person.2")
         AppShortcut(intent: RememberIntent(), phrases: ["Remember something in \(.applicationName)", "Save to \(.applicationName) memory"],
                     shortTitle: "Remember", systemImageName: "brain")
+        AppShortcut(intent: WhatsNextIntent(), phrases: ["What's next in \(.applicationName)", "What's due in \(.applicationName)"],
+                    shortTitle: "What's next", systemImageName: "list.bullet")
         AppShortcut(intent: AskAssistantIntent(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)"],
                     shortTitle: "Ask Forge", systemImageName: "sparkle")
     }

@@ -121,3 +121,4 @@
 - Respects Reduce Motion: app animations become short eases instead of springs.
 - Gym overview starts with Today ("Today: Push day", or done) and your last workout (date, sets, minutes, volume in your units), one tap to its detail.
 - Home: placeholder cards while the first load runs, instead of a blank screen.
+- Siri and Shortcuts: "What's next in Forge" reads your overdue, due-today, reminders and habits count from the phone, and says how old it is.
