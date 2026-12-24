@@ -1,4 +1,14 @@
 # Changelog (auto-improve loop)
+- Widgets (review pass 2): a date-only to-do due tomorrow no longer shows as due today on the Tasks widget.
+- Widgets: after midnight, iPhone Tasks, Tasks left, Overdue and Today widgets say "Open Forge to refresh" instead of showing yesterday's list as today's; opening Forge on a new day always rewrites them.
+- Widgets: the iPhone Tasks widget's "Reminders only" and "To-dos only" counts include overdue reminders in the right one, and checking off an overdue reminder lowers the overdue count.
+- Privacy: Face ID-locked Gym, Nutrition and Money areas keep their numbers off Home widgets and the right-now card (a shift there shows no pay); the Lock Screen readiness and water rings are hidden while the phone is locked.
+- Home widgets: a second tap on a checked-off task does nothing (a repeating reminder no longer skips a date), habit Undo removes only the check it added, and Undo right after adding water or repeating a meal waits for the save instead of doing nothing.
+- Home: the right-now card and widgets redraw every minute, so "25m left", progress bars and now/next keep moving while Home stays open.
+- Home edit mode: dragging a card keeps unpinned areas' places, so pinned area cards no longer jump to the end; a widget's in-place state stays with that widget when Home reflows.
+- YMCA pay widget says "projected" while shifts in the period are still ahead; the Gym widget's header names the overdue split ("Legs: 36 days") instead of repeating the reason.
+- Gym week widgets use the phone's week start, like the count (a Monday start showed last week's count on Sundays).
+- Deep links: a Lawn Bros lead whose key has a literal % opens that lead.
 - Chat: the assistant can now change Hevy and your Calendar, not just read them. Ask "rename my last workout in Hevy to Onelife day 31", "log today's push workout", "make a Push A routine", "move my dentist appointment to Friday at 10" or "delete the standup event": it proposes the change as a card under its reply, and nothing happens until you tap Confirm (Cancel drops it). The card then says how it went; Undo puts it back where that's cheap (a new or changed event, a deleted one-off event, a renamed workout or routine).
 - Chat: Hevy changes run on your phone with the Hevy key in your Keychain (never sent to the server). A rename reads the workout from Hevy first and sends every exercise and set back unchanged. Exercises can be named by title; they're matched to your Hevy exercise library and an unclear name is refused, never guessed. After a Hevy change the app syncs Hevy so it shows right away.
 - Chat: the assistant sees ids for today's and the next 7 days' calendar events, so "move Friday's dentist" targets the right one. Reminder edits ("move my dentist reminder to Friday") apply right away as before.
