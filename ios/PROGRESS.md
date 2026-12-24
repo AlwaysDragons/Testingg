@@ -350,3 +350,15 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
   Clean up leads (bulk `quote_delete`), season goal (this phone only, like `lb2_goal_<year>`), 14-day Jobs strip.
   Queue: lead add (`quote`, local id remapped to the server id), lead delete (`quote_delete`, `leads_delete`) and
   review/availability saves are queued offline like jobs. Tests in `Tests/ForgeTests/LawnBrosTests.swift`.
+
+## Sideloaded widgets IPA (Dec 24, agent branch)
+- New `project-sideload.yml` (app + ForgeWidgets, no Watch) and workflow `ios-ipa-widgets.yml`, which builds an unsigned
+  `Forge-widgets.ipa` (artifact `Forge-widgets-ipa-<sha>`; ad-hoc signed extension first, then the app, with their
+  entitlements). Steps for AltStore/SideStore, Sideloadly and PPQ-less certificate signers are in `SIDELOADING.md`.
+  `Forge.ipa` (phone-only) is still built as a fallback.
+- `AppGroup` (WidgetShared.swift) now finds a group the signer renamed. It tries `ForgeAppGroup` in Info.plist
+  (`$(APP_GROUP_ID)`), then AltStore's `ALTAppGroups`, then the hardcoded id, then each of those with `.<TEAMID>` appended.
+  With no App Group at all (typical for wildcard / PPQ-less profiles), the snapshot goes through a shared keychain item in
+  `<TEAMID>.forge.shared`. If neither works, widgets show "Open Forge once" (`WidgetSnapshot.notShared`).
+- Not verified on a device: CI only checks that it builds. Whether the keychain fallback works depends on what your
+  certificate's profile allows.
