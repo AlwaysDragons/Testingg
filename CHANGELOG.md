@@ -157,3 +157,4 @@
 - Sheets: Cancel/Save when they change something, Done when they only show information; only Home, Today and Settings keep large titles.
 - Haptics when saving areas, people, documents, trips, expenses, subscriptions, savings goals and journal entries, and when completing a milestone.
 - Home's top card and Today's Now/Next heading stand out a little more.
+- Assistant: replies show a small card for each thing they added or changed; tap to open it. Undo on a reply removes what it added, after you confirm.

@@ -126,7 +126,7 @@ private struct LifeTabs: View {
                 }
             }
         }
-        .sheet(isPresented: $chat.isPresented) { ChatSheet().environment(chat).environment(store) }
+        .sheet(isPresented: $chat.isPresented) { ChatSheet().environment(chat).environment(store).environment(reminderSync).environment(areaLock).environment(admin) }
         .sheet(isPresented: $captures.isPresented) { CaptureSheet().environment(captures).environment(store) }
         .sheet(isPresented: $everyday.showCheckin) { CheckinSheet().environment(everyday) }
         .sheet(isPresented: $focus.showSheet) { FocusSheet().environment(focus).environment(store) }
