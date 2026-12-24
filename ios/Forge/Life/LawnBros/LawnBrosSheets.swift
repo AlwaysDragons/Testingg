@@ -79,7 +79,7 @@ private struct LBSheetChrome: ViewModifier {
 }
 
 extension View {
-    fileprivate func lbSheet(_ title: String) -> some View { modifier(LBSheetChrome(title: title)) }
+    func lbSheet(_ title: String) -> some View { modifier(LBSheetChrome(title: title)) }
 }
 
 // MARK: - Job

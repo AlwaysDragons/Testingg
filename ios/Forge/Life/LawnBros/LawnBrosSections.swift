@@ -252,6 +252,7 @@ struct LBJobsSections: View {
     let accent: Color
     let open: (LBSheet) -> Void
     @State private var view = "upcoming"
+    @State private var day: String?
     @State private var confirmPastDone = false
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
@@ -264,7 +265,8 @@ struct LBJobsSections: View {
     var body: some View {
         let t = lb.today
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let list = LawnBrosLogic.jobList(lb.jobs, view: view, today: t).filter { j in
+        let base = day.map { LawnBrosLogic.allJobs(on: $0, lb.jobs) } ?? LawnBrosLogic.jobList(lb.jobs, view: view, today: t)
+        let list = base.filter { j in
             q.isEmpty || [j.customer, j.address, j.service, j.notes, j.phone].joined(separator: " ").lowercased().contains(q)
         }
         let overdue = LawnBrosLogic.overdueOpen(lb.jobs, today: t)
@@ -278,8 +280,13 @@ struct LBJobsSections: View {
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.xs, bottom: 0, trailing: DS.Space.xs))
+            .onChange(of: view) { _, _ in day = nil }
         }
-        if view == "upcoming" && !overdue.isEmpty {
+        Section {
+            LBDayStrip(jobs: lb.jobs, today: t, accent: accent, selected: $day)
+        } footer: { if day != nil { Text("Showing one day. Tap it again for the full list.") } }
+        .listRowBackground(DS.Palette.surface)
+        if day == nil && view == "upcoming" && !overdue.isEmpty {
             Section {
                 Button { confirmPastDone = true } label: {
                     ListRow(title: "\(overdue.count) past job\(overdue.count == 1 ? " is" : "s are") still open", subtitle: "Mark them done", symbol: "clock.badge.exclamationmark", accent: DS.Palette.warning)
@@ -415,6 +422,8 @@ struct LBMoneySections: View {
                 .padding(.vertical, DS.Space.xs)
         }
         .listRowBackground(DS.Palette.surface)
+
+        LBGoalSection(year: year, season: s, accent: accent)
 
         Section {
             ListRow(title: "Jobs done", subtitle: "\(Int(s.hours.rounded())) hours logged") { RowValue(text: "\(s.done)") }
