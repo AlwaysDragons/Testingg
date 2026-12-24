@@ -14,6 +14,8 @@ struct HomeWidgetGrid<AreaTile: View>: View {
     var covered: Set<String> = []
     /// Area cards set to Wide in their card options.
     var areaWide: Set<UUID> = []
+    /// The minute Home was last redrawn (passed on so widgets with times left recompute).
+    var now = Date()
     let open: (WidgetRoute) -> Void
     let configure: (ForgeWidgetSpec) -> Void
     @ViewBuilder let areaTile: (UUID) -> AreaTile
@@ -69,7 +71,7 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         let base = Group {
             switch entry {
             case .widget(let spec):
-                WidgetHost(spec: spec, covered: covered, isPreview: editing, open: open, menu: menu(spec))
+                WidgetHost(spec: spec, covered: covered, isPreview: editing, clock: now, open: open, menu: menu(spec))
             case .area(let id):
                 areaTile(id).allowsHitTesting(!editing)
             }

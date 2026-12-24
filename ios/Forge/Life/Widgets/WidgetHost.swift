@@ -89,6 +89,8 @@ struct WidgetHost: View {
     var covered: Set<String> = []
     /// Gallery/editor previews: real data, no actions.
     var isPreview = false
+    /// Changes every minute on Home (TimelineView), so time-based widgets redraw; the actual time is read live.
+    var clock: Date? = nil
     var open: (WidgetRoute) -> Void = { _ in }
     var menu: WidgetMenuHandlers? = nil
 

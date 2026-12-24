@@ -48,24 +48,29 @@ struct HomeView: View {
                         }
                         .accessibilityLabel("Loading your dashboard")
                     } else {
-                        let pick = rightNow
-                        RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
-                                     detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
-                        if editing {
-                            HomeEditBar(editing: $editing) { showGallery = true }
+                        // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
+                        TimelineView(.everyMinute) { context in
+                            VStack(alignment: .leading, spacing: DS.Space.l) {
+                                let pick = rightNow
+                                RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
+                                             detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
+                                if editing {
+                                    HomeEditBar(editing: $editing) { showGallery = true }
+                                }
+                                let home = homeEntries
+                                let entries = home.entries
+                                let empty = home.empty
+                                if entries.isEmpty && !editing {
+                                    DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
+                                                 message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
+                                        .dsCard()
+                                } else {
+                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide, now: context.date,
+                                                   open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
+                                }
+                                if !empty.isEmpty, !editing { emptyAreasRow(empty) }
+                            }
                         }
-                        let home = homeEntries
-                        let entries = home.entries
-                        let empty = home.empty
-                        if entries.isEmpty && !editing {
-                            DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
-                                         message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
-                                .dsCard()
-                        } else {
-                            HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide,
-                                           open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
-                        }
-                        if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                     }
                     if let error = store.lastError {
                         // Never silent: say what's shown and how old it is, with one way to retry.
