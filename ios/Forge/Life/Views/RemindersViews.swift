@@ -428,9 +428,9 @@ struct OverdueReviewSheet: View {
                     card(r)
                 } else {
                     Spacer()
-                    EmptyState(symbol: "checkmark.circle", title: "All caught up",
-                               message: handled.isEmpty ? "Nothing overdue." : "\(handled.count) reviewed.",
-                               actionTitle: "Done") { dismiss() }
+                    DSEmptyState(symbol: "checkmark.circle", title: "All caught up",
+                                 message: handled.isEmpty ? "Nothing overdue." : "\(handled.count) reviewed.",
+                                 color: DS.Palette.positive, actionTitle: "Done") { dismiss() }
                     Spacer()
                 }
             }
@@ -448,13 +448,18 @@ struct OverdueReviewSheet: View {
     private func card(_ r: Reminder) -> some View {
         let area = store.area(r.areaId)
         let total = handled.count + queue.count
-        Text("\(handled.count + 1) of \(total)").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
         VStack(alignment: .leading, spacing: DS.Space.xs) {
-            Text(AreaPrefix.displayTitle(r.title, area: area)).font(DS.Typo.title).fixedSize(horizontal: false, vertical: true)
-            if let at = r.remindAt {
-                Text(ReminderDates.label(at)).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+            Text("\(handled.count + 1) of \(total)").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            DSProgressBar(progress: Double(handled.count) / Double(max(total, 1)), color: DS.Palette.area(.tasks), height: 4)
+        }
+        VStack(alignment: .leading, spacing: DS.Space.sm) {
+            HStack(spacing: DS.Space.s) {
+                if let area { DSIconBadge(symbol: area.symbol, color: DS.Palette.area(for: area), size: .small) }
+                if let area { Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1) }
+                Spacer(minLength: DS.Space.s)
+                if let at = r.remindAt { DSChip(urgency: .urgent, text: ReminderDates.label(at)) }
             }
-            if let area { Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+            Text(AreaPrefix.displayTitle(r.title, area: area)).font(DS.Typo.title).fixedSize(horizontal: false, vertical: true)
             if let notes = r.notes, !notes.isEmpty {
                 Text(notes).font(DS.Typo.body).foregroundStyle(DS.Palette.secondary).lineLimit(4)
             }
@@ -465,18 +470,18 @@ struct OverdueReviewSheet: View {
                        displayedComponents: ReminderEditor.components(hasTime: !ReminderDates.isDateOnly(r)))
                 .datePickerStyle(.graphical)
             HStack {
-                Button("Cancel") { picking = false }.buttonStyle(.bordered)
+                Button("Cancel") { picking = false }.buttonStyle(.dsQuiet)
                 Spacer()
                 Button("Move") {
                     let date = ReminderDates.isDateOnly(r) ? ReminderDates.dateOnly(pickDate) : ReminderDates.keepTimed(pickDate)
                     act(r) { await store.snooze(r, until: date) }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.dsPrimary(nil, size: .small))
             }
         } else {
             Spacer()
-            Button("Done") { act(r) { await store.completeReminder(r) }; DS.Haptics.success() }
-                .buttonStyle(PrimaryButtonStyle())
+            Button("Done", systemImage: "checkmark") { act(r) { await store.completeReminder(r) }; DS.Haptics.success() }
+                .buttonStyle(.dsPrimary(DS.Palette.positive))
                 .disabled(busy)
             HStack(spacing: DS.Space.s) {
                 Button("Today") { act(r) { await store.snooze(r, until: TodayLayout.moveToToday(r.remindAt ?? Date())) } }
@@ -489,14 +494,16 @@ struct OverdueReviewSheet: View {
                 }
                 .frame(maxWidth: .infinity)
             }
-            .buttonStyle(.bordered)
+            .buttonStyle(DSButtonStyle(kind: .secondary, fullWidth: true))
             .disabled(busy)
             HStack {
                 Button("Delete", role: .destructive) { confirmDelete = true }
+                    .buttonStyle(.dsQuiet(DS.Palette.critical))
                 Spacer()
                 Button("Skip") { handled.insert(r.id) }
+                    .buttonStyle(.dsQuiet)
             }
-            .frame(minHeight: 44)
+            .frame(minHeight: DS.Layout.minTouch)
             .disabled(busy)
             .confirmationDialog("Delete \"\(r.title)\"?", isPresented: $confirmDelete, titleVisibility: .visible) {
                 Button("Delete", role: .destructive) { act(r) { await store.deleteReminder(r) } }
