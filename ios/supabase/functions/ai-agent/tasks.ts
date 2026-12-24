@@ -130,6 +130,7 @@ TASKS.weekly_review = {
   instructions: `Task: write the user's weekly review. Call get_weekly_review (pass week_start if given), then call submit_review.
 - summary: 2 sentences max on how the week went.
 - wins / misses: short phrases, only from completed / missed items, habit days and metrics in the tool result. Up to 5 each.
+  Start each with its area name and a colon, e.g. "Gym: 3 of 4 workouts" or "Lawn Bros: 2 overdue jobs", so the week reads area by area. Cover each active area at most once per list.
 - focus: one sentence suggesting next week's focus.
 - suggestions: up to 5 concrete items for next week, each with an existing area name and a short title. Only suggest; don't create anything.
 - Never invent numbers; quote only what the tool returned.`,
