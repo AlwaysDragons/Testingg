@@ -235,11 +235,12 @@ enum Admin {
 }
 
 extension LifeStore {
-    /// An area for life-admin lists, created (not pinned) on first use.
+    /// An area for life-admin lists, created (not pinned) on first use. Lawn Bros is the exception: it's
+    /// pinned so it shows on Home and in Edit Home instead of disappearing after it's created.
     func adminArea(named name: String, icon: String) async -> Area? {
         if let a = area(named: name) { return a }
         guard let a = await createArea(name: name, kind: name == "Shopping" ? "tasks" : "custom", icon: icon, color: nil) else { return nil }
-        await updateArea(a, ["pinned": .bool(false)])
+        await updateArea(a, ["pinned": .bool(name == "Lawn Bros")])
         return area(a.id)
     }
 }
