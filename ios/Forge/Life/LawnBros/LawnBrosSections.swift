@@ -64,7 +64,6 @@ struct LBTodaySections: View {
     let accent: Color
     @Binding var tab: LBTab
     let open: (LBSheet) -> Void
-    @State private var showAllPlan = false
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     var body: some View {
@@ -76,7 +75,6 @@ struct LBTodaySections: View {
         let booked = lb.jobs.filter { $0.isActive && $0.status != "completed" && $0.date >= t && $0.date.prefix(7) == month }.reduce(0) { $0 + $1.price }
         let upcoming = Array(lb.jobs.filter { $0.isActive && $0.date > t && $0.status != "completed" }.sorted(by: LawnBrosLogic.byTime).prefix(4))
         let health = LawnBrosLogic.scraperHealth(lb.runs)
-        let plan = LawnBrosLogic.seasonThisWeek(LBSeasonTask.all, done: lb.tasksDone, today: t)
         let nextUp = LBSeasonTask.all.first { $0.date > LawnBrosLogic.addDays(t, 7) }
 
         Section {
@@ -128,16 +126,18 @@ struct LBTodaySections: View {
             .listRowBackground(DS.Palette.surface)
         }
 
-        Section {
-            if plan.isEmpty { Text("Nothing due this week.").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary) }
-            ForEach(showAllPlan ? plan : Array(plan.prefix(6))) { task in LBTaskRow(task: task, accent: accent) }
-            if plan.count > 6 && !showAllPlan {
-                Button("\(plan.count - 6) more this week") { showAllPlan = true }.font(DS.Typo.caption)
+        // Season plan split into Overdue / This week / Later (each section only when it has tasks).
+        let groups = DueBuckets.seasonGroups(LBSeasonTask.all, done: lb.tasksDone, today: t)
+        if DueBuckets.Bucket.allCases.allSatisfy({ groups.items($0).isEmpty }) {
+            Section {
+                Text("Nothing due this week.").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
+            } header: { SectionHeader(title: "Season plan") } footer: {
+                if let nextUp { Text("Next: \(nextUp.title) (\(LawnBrosLogic.dayLabel(nextUp.date))).") }
             }
-        } header: { SectionHeader(title: "Season plan") } footer: {
-            if let nextUp { Text("Next: \(nextUp.title) (\(LawnBrosLogic.dayLabel(nextUp.date))). Long-press a task for details.") }
+            .listRowBackground(DS.Palette.surface)
+        } else {
+            SeasonPlanBucketSections(groups: groups, accent: accent)
         }
-        .listRowBackground(DS.Palette.surface)
     }
 }
 

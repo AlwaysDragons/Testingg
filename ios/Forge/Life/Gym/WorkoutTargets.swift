@@ -18,7 +18,7 @@ struct NextWorkoutPlan: Equatable {
 }
 
 /// Builds `NextWorkoutPlan`s from Hevy history. Pure.
-enum NextWorkout {
+enum WorkoutTargets {
     /// Exercises of your most recent session of `focus` (the split's routine as you last ran it), in order.
     static func plan(focus: TrainingCategory, subtitle: String?, workouts: [HevyWorkout],
                      category: (HevyWorkout) -> TrainingCategory, primary: (HevyExercise) -> MuscleGroup) -> NextWorkoutPlan? {
@@ -62,7 +62,7 @@ struct NextWorkoutSection: View {
         let lbs = model.useLbs
         Section {
             ForEach(Array(plan.exercises.enumerated()), id: \.offset) { _, e in
-                let t = NextWorkout.target(for: e, workouts: model.workouts, lbs: lbs)
+                let t = WorkoutTargets.target(for: e, workouts: model.workouts, lbs: lbs)
                 if let lift = model.analysis.lifts.first(where: { $0.title == e.title }) {
                     NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: { row(e, t) }
                 } else {
@@ -131,8 +131,13 @@ struct NextWorkoutFromPlan: View {
     let accent: Color
 
     var body: some View {
-        if let day = NextWorkout.nextPlannedDay(model.plan),
-           let plan = NextWorkout.plan(focus: day.focus, subtitle: day.label, workouts: model.workouts,
+        // The history-based pick (least recently trained split) wins; the planned day is the fallback.
+        if let s = model.nextWorkout,
+           let plan = WorkoutTargets.plan(focus: s.focus, subtitle: s.reason, workouts: model.workouts,
+                                          category: model.resolver.category(of:), primary: model.resolver.primary) {
+            NextWorkoutSection(plan: plan, accent: accent)
+        } else if let day = WorkoutTargets.nextPlannedDay(model.plan),
+           let plan = WorkoutTargets.plan(focus: day.focus, subtitle: day.label, workouts: model.workouts,
                                        category: model.resolver.category(of:), primary: model.resolver.primary) {
             NextWorkoutSection(plan: plan, accent: accent)
         }

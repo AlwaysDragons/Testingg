@@ -77,9 +77,13 @@ struct PaycheckView: View {
     // MARK: Sections
 
     private func nextSection(_ e: PaycheckEstimate) -> some View {
-        Section {
-            StatView(value: PaycheckLogic.money(e.gross), label: "on \(Self.dayLabel(e.payday))",
-                     secondary: PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours) + " · " + e.period.label())
+        let split = PaycheckLogic.split(e, at: Date())
+        return Section {
+            // Every shift ended: the total is earned. Otherwise it's a projection, with earned shown apart.
+            StatView(value: PaycheckLogic.money(e.gross),
+                     label: (split.isFinal ? "on " : "projected for ") + Self.dayLabel(e.payday),
+                     secondary: (split.isFinal ? PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours)
+                                 : "\(PaycheckLogic.money(split.earned)) earned · " + PaycheckLogic.statusLine(split)) + " · " + e.period.label())
             .padding(.vertical, DS.Space.s)
             if let takeHome = e.takeHome, let pct = pay.settings.takeHomePercent {
                 ListRow(title: "About \(PaycheckLogic.money(takeHome)) take-home", subtitle: "At the \(pct.formatted(.number.precision(.fractionLength(0...1))))% you entered")
@@ -105,10 +109,13 @@ struct PaycheckView: View {
 
     private func followingSection(_ e: PaycheckEstimate) -> some View {
         let now = Date()
-        let worked = e.shifts.filter { $0.start <= now }.count
-        let scheduled = e.shifts.count - worked
+        // Only shifts that have ended are earned; in-progress and scheduled ones are projected.
+        let split = PaycheckLogic.split(e, at: now)
         return Section {
-            ListRow(title: "\(PaycheckLogic.money(e.gross)) so far", subtitle: "\(worked) worked · \(scheduled) scheduled · \(PaycheckLogic.hoursText(e.hours))")
+            ListRow(title: "\(PaycheckLogic.money(split.earned)) earned",
+                    subtitle: PaycheckLogic.statusLine(split) + (split.isFinal ? " · \(PaycheckLogic.hoursText(e.hours))" : " · \(PaycheckLogic.money(split.projected)) projected")) {
+                RowValue(text: PaycheckLogic.money(split.projected))
+            }
             ForEach(e.shifts) { PayShiftRow(shift: $0, job: pay.settings.job(id: $0.jobId), now: now) }
         } header: {
             SectionHeader(title: "Then \(Self.dayLabel(e.payday)) · \(e.period.label())")
@@ -168,14 +175,16 @@ struct PaycheckDetailView: View {
 struct PayShiftRow: View {
     let shift: PayShift
     let job: PayJob?
-    var now: Date? = nil
+    var now: Date = Date()
 
     var body: some View {
         let time = "\(ReminderDates.clock(shift.start))–\(ReminderDates.clock(shift.end))"
-        let upcoming = now.map { shift.start > $0 } ?? false
-        let parts = [time, job?.name ?? shift.title, PaycheckLogic.hoursText(shift.hours)] + (upcoming ? ["scheduled"] : [])
+        // A checkmark only once the shift has ended; one under way says "in progress".
+        let state = PaycheckLogic.state(of: shift, at: now)
+        let note: [String] = state == .inProgress ? ["in progress"] : state == .scheduled ? ["scheduled"] : []
+        let parts = [time, job?.name ?? shift.title, PaycheckLogic.hoursText(shift.hours)] + note
         ListRow(title: PaycheckView.dayLabel(shift.start), subtitle: parts.joined(separator: " · "),
-                symbol: upcoming ? "clock" : "checkmark.circle", accent: DS.Palette.secondary) {
+                symbol: state == .earned ? "checkmark.circle" : state == .inProgress ? "timer" : "clock", accent: DS.Palette.secondary) {
             RowValue(text: PaycheckLogic.money(shift.pay))
         }
     }
@@ -308,18 +317,19 @@ struct PaycheckCard: View {
 
     var body: some View {
         if pay.authorized, let e = pay.next {
+            let split = PaycheckLogic.split(e, at: Date())
             NavigationLink { PaycheckView() } label: {
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
                     Label("YMCA pay", systemImage: "dollarsign.circle")
                         .font(DS.Typo.caption)
                         .foregroundStyle(DS.Palette.secondary)
-                    Text("\(PaycheckLogic.money(e.gross)) on \(e.payday.formatted(.dateTime.month(.abbreviated).day()))")
+                    Text("\(PaycheckLogic.money(e.gross))\(split.isFinal ? "" : " projected") on \(e.payday.formatted(.dateTime.month(.abbreviated).day()))")
                         .font(DS.Typo.hero)
                         .foregroundStyle(DS.Palette.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.6)
                         .contentTransition(.numericText())
-                    Text(PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours))
+                    Text(PaycheckLogic.earnedVsProjected(split) ?? PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours))
                         .font(DS.Typo.caption)
                         .foregroundStyle(DS.Palette.secondary)
                         .dsLineLimit(1)

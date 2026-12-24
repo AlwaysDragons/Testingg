@@ -149,7 +149,7 @@ struct NutritionSection: View {
 
     var body: some View {
         let accent = DS.Palette.area(for: area)
-        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
+        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area)).map { $0.inDisplayUnits(imperial: model.useLbs) }
         Section {
             HStack {
                 ForEach(targets) { t in
@@ -298,17 +298,28 @@ struct MeasurementsView: View {
         @Bindable var measurements = measurements
         List {
             if measurements.measurements.isEmpty {
-                Section { EmptyState(symbol: "ruler", title: "No measurements yet", message: "Track waist, arms, body fat and progress photos.", actionTitle: "Add") { showAdd = true } }
-                    .listRowBackground(DS.Palette.surface)
+                Section {
+                    DSEmptyState(symbol: "ruler", title: "No measurements yet", message: "Track waist, arms, body fat and progress photos.",
+                                 color: DS.Palette.area(.health), actionTitle: "Add measurement") { showAdd = true }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             ForEach(measurements.types, id: \.self) { type in
                 let series = measurements.measurements.filter { $0.type == type }
                 Section {
                     if let last = series.first {
-                        StatView(value: Summaries.number(last.value) + " " + last.unit, label: Summaries.label(forMetric: type),
-                                 secondary: series.count > 1 ? change(series) : last.recordedAt.formatted(date: .abbreviated, time: .omitted))
+                        // Big rounded number with a smaller unit; the change stays neutral (smaller isn't always better).
+                        VStack(alignment: .leading, spacing: DS.Space.xs) {
+                            DSNumber(value: Summaries.number(last.value), unit: last.unit, size: .large)
+                            Text(series.count > 1 ? change(series) : last.recordedAt.formatted(date: .abbreviated, time: .omitted))
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                        }
+                        .accessibilityElement(children: .combine)
                     }
-                    if series.count > 1 { TrendLine(values: series.reversed().map(\.value)) }
+                    if series.count > 1 {
+                        DSSparkline(values: series.reversed().map(\.value), color: DS.Palette.area(.health))
+                            .padding(.vertical, DS.Space.xs)
+                    }
                 } header: { SectionHeader(title: Summaries.label(forMetric: type)) }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -332,7 +343,7 @@ struct MeasurementsView: View {
         .dsScreen()
         .navigationTitle("Measurements")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add measurement") } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("Add measurement") } }
         .sheet(isPresented: $showAdd) { AddMeasurementSheet() }
         .refreshable { await measurements.reload() }
     }

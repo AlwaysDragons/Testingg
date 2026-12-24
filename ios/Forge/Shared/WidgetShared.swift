@@ -203,6 +203,25 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var takeHome: Double? = nil
         /// Set when the payday is on a weekend and the "may arrive Friday" note is on.
         var earlyDate: Date? = nil
+        /// Added later (nil from older builds): each shift's end and pay, so the widget can tell
+        /// earned (ended) from in progress and scheduled at the time it draws.
+        var shiftList: [ShiftPay]? = nil
+
+        struct ShiftPay: Codable, Equatable, Sendable {
+            var start: Date
+            var end: Date
+            var pay: Double
+        }
+
+        /// Pay from shifts that have ended by `date`; nil when the snapshot has no shift list.
+        func earned(at date: Date) -> Double? {
+            shiftList.map { $0.filter { $0.end <= date }.reduce(0) { $0 + $1.pay } }
+        }
+
+        /// Shifts not finished by `date` (in progress or scheduled); nil without a shift list.
+        func remaining(at date: Date) -> Int? {
+            shiftList.map { $0.filter { $0.end > date }.count }
+        }
     }
 
     var updated: Date

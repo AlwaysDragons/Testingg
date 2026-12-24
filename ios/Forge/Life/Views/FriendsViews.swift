@@ -99,21 +99,32 @@ struct PersonDetailView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
-                    stat
-                    Button("Log time together") { logging = target }
-                        .buttonStyle(PrimaryButtonStyle(accent: friend?.due == true ? DS.Palette.warning : DS.Palette.accent))
+                    HStack(alignment: .top, spacing: DS.Space.sm) {
+                        stat
+                        Spacer(minLength: DS.Space.s)
+                        if friend?.due == true { DSChip(urgency: .attention, text: "Reach out") }
+                    }
+                    // The one primary action, in the People color.
+                    Button("Log time together", systemImage: "plus.bubble") { logging = target }
+                        .buttonStyle(.dsPrimary(DS.Palette.area(.people)))
                 }
                 .padding(.vertical, DS.Space.s)
             }
             .listRowBackground(DS.Palette.surface)
 
             Section {
-                if loaded && history.isEmpty {
-                    EmptyState(symbol: "clock", title: "Nothing logged yet", message: "Log a hangout, call or text to start the timeline.")
+                if !loaded {
+                    ForEach(0..<2, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
+                } else if history.isEmpty {
+                    DSEmptyState(symbol: "clock", title: "Nothing logged yet", message: "Log a hangout, call or text to start the timeline.",
+                                 color: DS.Palette.area(.people), compact: true)
                 }
                 ForEach(history) { i in
-                    ListRow(title: i.summary, subtitle: i.note?.isEmpty == false ? Interaction.Kind(rawValue: i.kind)?.label : nil, symbol: i.symbol) {
-                        RowValue(text: i.happenedAt.formatted(.dateTime.month(.abbreviated).day()))
+                    HStack(spacing: DS.Space.sm) {
+                        DSIconBadge(symbol: i.symbol, color: DS.Palette.area(.people), size: .small)
+                        ListRow(title: i.summary, subtitle: i.note?.isEmpty == false ? Interaction.Kind(rawValue: i.kind)?.label : nil) {
+                            RowValue(text: i.happenedAt.formatted(.dateTime.month(.abbreviated).day()))
+                        }
                     }
                     .swipeActions(edge: .trailing) {
                         Button("Delete", systemImage: "trash", role: .destructive) {
@@ -132,8 +143,24 @@ struct PersonDetailView: View {
             // One tap to call or text (clients, friends). Shown only when a number is saved.
             if let phone = person?.phone, let digits = Self.dialable(phone) {
                 Section {
-                    if let url = URL(string: "tel:\(digits)") { Link(destination: url) { ListRow(title: "Call", subtitle: phone, symbol: "phone") } }
-                    if let url = URL(string: "sms:\(digits)") { Link(destination: url) { ListRow(title: "Text", symbol: "message") } }
+                    if let url = URL(string: "tel:\(digits)") {
+                        Link(destination: url) {
+                            HStack(spacing: DS.Space.sm) {
+                                DSIconBadge(symbol: "phone", color: DS.Palette.area(.people))
+                                ListRow(title: "Call", subtitle: phone)
+                            }
+                        }
+                        .accessibilityLabel("Call \(person?.name ?? "") at \(phone)")
+                    }
+                    if let url = URL(string: "sms:\(digits)") {
+                        Link(destination: url) {
+                            HStack(spacing: DS.Space.sm) {
+                                DSIconBadge(symbol: "message", color: DS.Palette.area(.people))
+                                ListRow(title: "Text")
+                            }
+                        }
+                        .accessibilityLabel("Text \(person?.name ?? "")")
+                    }
                     // One tap: "Call <name>" reminder tomorrow at 9:00 (uses the default notify mode).
                     Button {
                         guard !settingCallBack else { return }   // one tap, one reminder
@@ -144,7 +171,10 @@ struct PersonDetailView: View {
                             settingCallBack = false
                         }
                     } label: {
-                        ListRow(title: callBackSet ? "Reminder set for tomorrow 9:00" : "Call back tomorrow", symbol: callBackSet ? "checkmark" : "bell")
+                        HStack(spacing: DS.Space.sm) {
+                            DSIconBadge(symbol: callBackSet ? "checkmark" : "bell", color: callBackSet ? DS.Palette.positive : DS.Palette.area(.tasks))
+                            ListRow(title: callBackSet ? "Reminder set for tomorrow 9:00 AM" : "Call back tomorrow")
+                        }
                     }
                     .disabled(callBackSet || settingCallBack)
                 }
@@ -163,7 +193,7 @@ struct PersonDetailView: View {
         .navigationTitle(friend?.name ?? person?.name ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
-            if let person { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editing = person } } }
+            if let person { ToolbarItem(placement: .topBarTrailing) { Button("Edit") { editing = person }.frame(minHeight: DS.Layout.minTouch) } }
         }
         .sheet(item: $logging) { QuickLogSheet(target: $0) }
         .sheet(item: $editing) { PersonEditor(person: $0) }
@@ -196,17 +226,23 @@ struct PersonDetailView: View {
         case nil: StatView(value: "New", label: "Nothing logged yet", secondary: cadence)
         case 0?: StatView(value: "Today", label: "Last talked", secondary: cadence)
         case let d?: StatView(value: "\(d)", label: d == 1 ? "Day since you talked" : "Days since you talked", secondary: cadence,
-                              valueColor: friend?.due == true ? DS.Palette.warning : DS.Palette.primary)
+                              valueColor: friend?.due == true ? DS.Palette.warning : DS.Palette.area(.people))
         }
     }
 }
 
-/// A friend row: name, last thing you did and when. Due friends get a warning-colored day count.
+/// A friend row: name, last thing you did and when. Due friends get one "Nd" attention chip.
 struct FriendRow: View {
     let friend: Friend
     var body: some View {
-        ListRow(title: friend.name, subtitle: friend.subtitle, symbol: "person") {
-            if friend.due, let d = friend.daysSince { RowValue(text: "\(d)d", color: DS.Palette.warning) }
+        HStack(spacing: DS.Space.sm) {
+            DSIconBadge(symbol: "person", color: DS.Palette.area(.people))
+            ListRow(title: friend.name, subtitle: friend.subtitle) {
+                if friend.due, let d = friend.daysSince {
+                    DSChip(urgency: .attention, text: "\(d)d")
+                        .accessibilityLabel("\(d) days since you talked, reach out")
+                }
+            }
         }
     }
 }

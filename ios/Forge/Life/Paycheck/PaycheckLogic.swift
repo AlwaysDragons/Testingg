@@ -250,6 +250,76 @@ enum PaycheckLogic {
         }
     }
 
+    // MARK: Earned vs scheduled
+
+    /// Where a shift stands at a moment. Only a shift that has ended counts as worked.
+    enum ShiftState: String, Equatable, Sendable {
+        /// Ended: counts toward earned pay.
+        case earned
+        /// Started but not over yet: shown as "in progress", not as worked.
+        case inProgress
+        /// Hasn't started.
+        case scheduled
+    }
+
+    static func state(of shift: PayShift, at now: Date) -> ShiftState {
+        if shift.end <= now { return .earned }
+        if shift.start <= now { return .inProgress }
+        return .scheduled
+    }
+
+    /// A paycheck split by what's already earned and what's still ahead. `projected` is the whole
+    /// period if every remaining shift is worked as scheduled (the estimate's gross).
+    struct PaySplit: Equatable, Sendable {
+        var earned: Double = 0
+        var earnedHours: Double = 0
+        var earnedShifts = 0
+        var inProgress: Double = 0
+        var inProgressShifts = 0
+        var scheduled: Double = 0
+        var scheduledShifts = 0
+        var projected: Double = 0
+
+        /// Every shift has ended: the total is earned, not a projection.
+        var isFinal: Bool { inProgressShifts == 0 && scheduledShifts == 0 }
+        /// Shifts still to finish (in progress + scheduled).
+        var remainingShifts: Int { inProgressShifts + scheduledShifts }
+    }
+
+    static func split(_ shifts: [PayShift], at now: Date) -> PaySplit {
+        var s = PaySplit()
+        for shift in shifts {
+            s.projected += shift.pay
+            switch state(of: shift, at: now) {
+            case .earned:
+                s.earned += shift.pay; s.earnedHours += shift.hours; s.earnedShifts += 1
+            case .inProgress:
+                s.inProgress += shift.pay; s.inProgressShifts += 1
+            case .scheduled:
+                s.scheduled += shift.pay; s.scheduledShifts += 1
+            }
+        }
+        return s
+    }
+
+    static func split(_ e: PaycheckEstimate, at now: Date) -> PaySplit { split(e.shifts, at: now) }
+
+    /// "2 worked · 1 in progress · 4 scheduled" (parts that are zero are left out; "No shifts" when empty).
+    static func statusLine(_ s: PaySplit) -> String {
+        var parts: [String] = []
+        if s.earnedShifts > 0 { parts.append("\(s.earnedShifts) worked") }
+        if s.inProgressShifts > 0 { parts.append("\(s.inProgressShifts) in progress") }
+        if s.scheduledShifts > 0 { parts.append("\(s.scheduledShifts) scheduled") }
+        return parts.isEmpty ? "No shifts" : parts.joined(separator: " · ")
+    }
+
+    /// The card line for a paycheck: "$120.00 earned · $336.04 projected" while shifts remain,
+    /// else nil (the hero already is the earned total).
+    static func earnedVsProjected(_ s: PaySplit) -> String? {
+        guard !s.isFinal else { return nil }
+        return "\(money(s.earned)) earned · \(money(s.projected)) projected"
+    }
+
     // MARK: Text
 
     /// "4 hrs", "7.5 hrs", "1 hr".
