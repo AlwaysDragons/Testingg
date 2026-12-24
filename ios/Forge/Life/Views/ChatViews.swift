@@ -29,6 +29,8 @@ struct ChatBar: View {
 
 /// Full chat sheet. Swipe down to dismiss.
 struct ChatSheet: View {
+    static let starters = ["What should I do now?", "Plan my day", "How did I sleep this week?", "What's overdue?"]
+
     @Environment(ChatStore.self) private var chat
     @FocusState private var focused: Bool
 
@@ -62,6 +64,25 @@ struct ChatSheet: View {
                 .onAppear { if let last = chat.messages.last?.id { proxy.scrollTo(last, anchor: .bottom) } }
             }
             .safeAreaInset(edge: .bottom) {
+              VStack(spacing: DS.Space.s) {
+                // One-tap starters while the field is empty (scroll sideways; hidden while typing).
+                if chat.draft.isEmpty && !chat.isSending {
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: DS.Space.s) {
+                            ForEach(Self.starters, id: \.self) { s in
+                                Button(s) { DS.Haptics.tap(); Task { await chat.send(s) } }
+                                    .font(DS.Typo.caption)
+                                    .foregroundStyle(DS.Palette.primary)
+                                    .padding(.horizontal, DS.Space.m)
+                                    .padding(.vertical, DS.Space.s)
+                                    .dsGlass(in: Capsule(), interactive: true)
+                                    .buttonStyle(.plain)
+                            }
+                        }
+                        .padding(.horizontal, DS.Space.m)
+                    }
+                    .transition(.opacity)
+                }
                 HStack(alignment: .bottom, spacing: DS.Space.s) {
                     TextField("Message", text: $chat.draft, axis: .vertical)
                         .lineLimit(1...5)
@@ -78,13 +99,17 @@ struct ChatSheet: View {
                             .symbolRenderingMode(.hierarchical)
                     }
                     .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.isSending)
+                    .fixedSize()
+                    .layoutPriority(1)   // a long draft can't push the button out of the bar
                     .padding(.trailing, DS.Space.xs)
                     .padding(.bottom, 3)
                     .accessibilityLabel("Send")
                 }
                 .dsGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.horizontal, DS.Space.m)
-                .padding(.bottom, DS.Space.s)
+              }
+              .padding(.bottom, DS.Space.s)
+              .animation(DS.Motion.quick, value: chat.draft.isEmpty)
             }
             .dsScreen()
             .navigationTitle("Assistant")

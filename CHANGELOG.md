@@ -93,3 +93,4 @@
 - Home cards and overview rows shrink slightly while pressed, so taps feel answered.
 - Today strip counts roll smoothly when they change.
 - Chat: the message field is a floating glass bar, sending taps a haptic, and replies show bold text and bullet lists properly.
+- Chat: the send button can no longer be pushed out of the bar by a long message, and one-tap starters (What should I do now?, Plan my day, ...) show while the field is empty.
