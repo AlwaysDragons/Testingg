@@ -96,6 +96,7 @@ struct HomeView: View {
                 .padding(.bottom, DS.Space.m)
             }
             .dsScreen()
+            .duplicateLinkSync()
             .briefingAutoRefresh()   // regenerates the briefing when an event starts/ends, something's done, or the time of day changes
             .safeAreaInset(edge: .bottom) { if cloud.isSignedIn { ChatBar() } }
             .refreshable {
