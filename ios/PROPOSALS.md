@@ -8,6 +8,6 @@
     About 1-2 hours. Needs your OK because it adds a target and entitlements.
 99. Live Activity for an active workout: Hevy doesn't send live workout state through its API, so Forge
     can't know a workout is in progress. Option: a manual "Start workout" timer Live Activity (like Focus).
-100. One morning brief and one evening wrap-up: proposal is to group reminder alerts into a 8:00 brief
-    ("3 due today, 2 overdue, Push day") and a 21:00 wrap-up, keeping only timed reminders as separate alerts,
+100. One morning brief and one evening wrap-up: proposal is to group reminder alerts into an 8:00 AM brief
+    ("3 due today, 2 overdue, Push day") and a 9:00 PM wrap-up, keeping only timed reminders as separate alerts,
     with quiet hours respected. Changes how you get notified, so it needs your OK.

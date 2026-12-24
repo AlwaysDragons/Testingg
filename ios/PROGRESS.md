@@ -307,3 +307,13 @@ Per phase (details):
 - 8 new chat tools (migration 20): update_area (gym weekly_target, nutrition targets, budgets, pin/hide, rename), update/delete_interaction (fix "last hung out"), delete_person, correct/delete_metric, update/delete_log. Face ID `locked` can't be changed from chat. Hevy workouts stay read-only (edit in Hevy).
 - Settings → API keys: paste Claude + Hevy keys after a sideloaded install (Keychain, same entries as the Training screen). The app sends the Claude key as `x-anthropic-key`; ai-agent uses it per request, else the ANTHROPIC_API_KEY secret.
 - Manual step: `supabase db push && supabase functions deploy ai-agent forge-mcp`.
+
+## Fix and polish pass (Dec 24)
+Working from the 100-item spec. Done so far: readiness gate (no score without fresh HRV/RHR/sleep), one gym target,
+shared reminder counts for the assistant, Home (one Today, search icon, cards, offline card, placeholders),
+Search, Inbox, People, Settings (status rows, units, key Test, export), gym overview (today, last workout, gaps),
+assistant (prompt rules, chat history, stop, mic, retry). Proposals for Phase 5 in PROPOSALS.md.
+
+Manual steps you owe:
+- Review then apply `supabase/migrations/20261027000034_chat_threads.sql` (additive: new table, nullable column).
+- Redeploy the assistant: `npx supabase functions deploy ai-agent --use-api`.
