@@ -94,6 +94,7 @@ struct WaterRingView: View {
                     Text("\(Int((ml / goal * 100).rounded()))").monospacedDigit().privacySensitive()
                 }
                 .gaugeStyle(.accessoryCircular)
+                .privacySensitive()   // the ring's fill shows the amount too
                 .accessibilityLabel("Water \(Int((ml / goal * 100).rounded())) percent of goal")
             } else {
                 ZStack {
