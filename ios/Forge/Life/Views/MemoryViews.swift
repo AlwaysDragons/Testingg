@@ -30,7 +30,7 @@ struct MemorySettingsView: View {
         Form {
             SignInNotice()
             Section {
-                TextField("Add something to remember", text: $newText)
+                TextField("Add something to remember", text: $newText, prompt: Text.dsPrompt("Add something to remember"))
                     .submitLabel(.done)
                     .onSubmit { Task { await add() } }
             } footer: {
@@ -71,7 +71,7 @@ struct MemorySettingsView: View {
         .task { await load() }
         .refreshable { await load() }
         .alert("Edit memory", isPresented: Binding(get: { editing != nil }, set: { if !$0 { editing = nil } }), presenting: editing) { m in
-            TextField("Memory", text: $editText)
+            TextField("Memory", text: $editText, prompt: Text.dsPrompt("Memory"))
             Button("Save") { Task { await save(m) } }
             Button("Cancel", role: .cancel) {}
         }
