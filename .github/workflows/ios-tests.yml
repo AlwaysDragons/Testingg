@@ -21,6 +21,6 @@ jobs:
           set -o pipefail
           SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")
           echo "Simulator $SIM"
-          xcodebuild test -scheme Forge-Package -destination "id=$SIM" CODE_SIGNING_ALLOWED=NO 2>&1 \
+          xcodebuild -list | head -20; xcodebuild test -scheme Forge -destination "id=$SIM" CODE_SIGNING_ALLOWED=NO 2>&1 \
             | tee test.log | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
           grep -q "TEST SUCCEEDED" test.log
