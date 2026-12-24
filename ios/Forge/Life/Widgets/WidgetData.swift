@@ -191,7 +191,7 @@ struct TasksSnapshot: Equatable, Sendable {
         var all: [WidgetTask] = []
         if metric != "reminders" {
             for i in items where !i.isDone && !i.isHabit {
-                guard let due = i.dueDate, due <= endOfDay else { continue }
+                guard let due = i.dueDate, due < endOfDay else { continue }
                 all.append(WidgetTask(source: .item(i.id), title: i.title, due: due,
                                       isOverdue: Summaries.isOverdue(i, now: now, calendar: calendar), area: areaName(i.areaId)))
             }

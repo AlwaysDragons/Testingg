@@ -169,6 +169,18 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertFalse(s.hasContent)
     }
 
+    func testTasksLeaveOutTomorrowsDateOnlyItem() {
+        let tomorrow = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: date(10)))!
+        let mk: (String, Date) -> Item = { title, due in
+            Item(id: UUID(), areaId: UUID(), parentId: nil, title: title, status: "not_started", progress: 0, priority: 0,
+                 dueDate: due, recurrence: nil, tags: [], data: .object([:]), completedAt: nil, createdAt: Date(), updatedAt: Date())
+        }
+        let s = TasksSnapshot.build(items: [mk("Tomorrow", tomorrow), mk("Today", cal.startOfDay(for: date(10)))], reminders: [],
+                                    metric: "items", now: date(10), calendar: cal)
+        XCTAssertEqual(s.rows.map(\.title), ["Today"], "a date-only item due tomorrow (its midnight) isn't due today")
+        XCTAssertEqual(s.dueToday, 1)
+    }
+
     func testNowNextLeavesOutWhatTheRightNowCardShows() {
         let e = CalEvent(id: "e1", title: "Learn and Play", start: date(9), end: date(11), isAllDay: false, calendarTitle: "Work")
         let n = CalEvent(id: "e2", title: "Shift", start: date(15), end: date(19), isAllDay: false, calendarTitle: "Work")
