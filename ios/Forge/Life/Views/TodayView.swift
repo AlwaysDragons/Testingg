@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// Today: what's due and what's behind across every area, plus today's reminders.
-/// Later phases add calendar events (unified timeline) and the reminders view.
+/// Today, in order: Overdue, Now / Next, the rest of today (with free gaps), all-day events in one
+/// small strip, then tomorrow. Check-ins and the weekly review open on top of Today and return here.
 struct TodayView: View {
     @Environment(LifeStore.self) private var store
     @State private var editingReminder: Reminder?
@@ -10,6 +10,12 @@ struct TodayView: View {
     @State private var showPlan = false
     @Environment(FocusStore.self) private var focus
     @Environment(AreaLock.self) private var areaLock
+    @State private var undo = ReminderUndo()
+    @State private var reviewQueue: OverdueQueue?
+    /// Check-in opened from Today: presented by Today itself, so closing it comes back here.
+    @State private var checkinType: CheckinChoice?
+    @State private var showAllDay = false
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
 
     /// Items outside Face ID-locked areas (unless unlocked this session).
     private var lockedAreaIds: Set<UUID> { Set(store.areas.filter { !areaLock.isOpen($0) }.map(\.id)) }
@@ -19,7 +25,8 @@ struct TodayView: View {
     }
     private var visibleReminders: [Reminder] {
         let hidden = lockedAreaIds
-        return hidden.isEmpty ? store.reminders : store.reminders.filter { $0.areaId.map { !hidden.contains($0) } ?? true }
+        let pendingDelete = undo.hiddenIds
+        return store.reminders.filter { r in !pendingDelete.contains(r.id) && (r.areaId.map { !hidden.contains($0) } ?? true) }
     }
 
     /// With Calendar on, today is one timeline of events, timed items and reminders.
@@ -27,123 +34,304 @@ struct TodayView: View {
 
     var body: some View {
         NavigationStack {
-            List {
-                SignInNotice(title: "Sign in to see your day", message: "Tasks, reminders and habits come from your account. Set up Cloud sync first.")
-                everydaySection
-                if store.isEnabled(.insights) { InsightsSection() }
-                if useTimeline {
-                    let entries = Timeline.build(events: calendar.today, items: visibleItems, reminders: visibleReminders)
-                    Section {
-                        if entries.isEmpty { Text("Nothing scheduled today").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary) }
-                        ForEach(entries) { entry in
-                            timelineRow(entry)
-                        }
-                    } header: { SectionHeader(title: "Timeline") }
-                    .listRowBackground(DS.Palette.surface)
-                }
-                // The timeline holds today's reminders; earlier, still-open ones would otherwise vanish from Today.
-                let startOfToday = Calendar.current.startOfDay(for: Date())
-                let hiddenAreas = lockedAreaIds
-                let reminderGroups = store.reminderGroups()
-                let dueReminders = (reminderGroups.overdue + reminderGroups.today).filter { r in r.areaId.map { !hiddenAreas.contains($0) } ?? true }.filter { !useTimeline || ($0.remindAt ?? .distantFuture) < startOfToday }
-                Section {
-                    ForEach(dueReminders.prefix(6)) { r in ReminderRow(reminder: r) { editingReminder = r } }
-                    NavigationLink { RemindersView() } label: {
-                        Text(dueReminders.isEmpty ? "Reminders" : "All reminders").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
-                    }
-                } header: { if !dueReminders.isEmpty { SectionHeader(title: "Reminders") } }
-                .listRowBackground(DS.Palette.surface)
-                let groups = Summaries.group(visibleItems.filter { !$0.isDone && !$0.isHabit && $0.dueDate != nil })
-                    .filter { useTimeline ? [Summaries.DueGroup.overdue, .tomorrow].contains($0.0) : [Summaries.DueGroup.overdue, .today, .tomorrow].contains($0.0) }
-                if groups.isEmpty && !useTimeline {
-                    Section {
-                        EmptyState(symbol: "sun.max", title: "Nothing due", message: "Items with a due date show up here.")
-                    }
-                    .listRowBackground(DS.Palette.surface)
-                }
-                ForEach(groups, id: \.0) { group, items in
-                    Section {
-                        ForEach(items) { item in
-                            NavigationLink { ItemDetailView(item: item) } label: {
-                                let area = store.area(item.areaId)
-                                ListRow(title: item.title, subtitle: area?.name, symbol: area?.symbol,
-                                        accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom")) {
-                                    if let due = item.dueDate, group != .overdue {
-                                        RowValue(text: due.formatted(date: .omitted, time: .shortened))
-                                    }
-                                }
-                            }
-                            .listRowBackground(DS.Palette.surface)
-                            .swipeActions(edge: .leading) {
-                                Button("Done", systemImage: "checkmark") {
-                                    DS.Haptics.success()
-                                    Task { await store.setDone(item, true) }
-                                }
-                                .tint(DS.Palette.positive)
-                            }
-                        }
-                    } header: {
-                        SectionHeader(title: group.rawValue)
-                    }
-                }
+            TimelineView(.everyMinute) { context in
+                content(now: context.date)
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Today")
             .refreshable { await store.reloadAll() }
+            .environment(undo)
+            .safeAreaInset(edge: .bottom) { UndoBar(undo: undo) }
             .sheet(item: $editingReminder) { ReminderEditor(reminder: $0) }
             .sheet(isPresented: $showPlan) { PlanDaySheet() }
+            .sheet(item: $reviewQueue) { OverdueReviewSheet(ids: $0.ids) }
+            .sheet(item: $checkinType) { CheckinSheet(type: $0.type).environment(everyday) }
             .toolbar {
-                if useTimeline || store.isEnabled(.focus) || store.isEnabled(.nextAction) {
+                if useTimeline {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Button("Plan my day") { showPlan = true }
+                    }
+                }
+                if store.isEnabled(.focus) || store.isEnabled(.nextAction) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Menu {
                             if store.isEnabled(.nextAction) { Button("What should I do now?", systemImage: "sparkle") { focus.showNextAction = true } }
                             if store.isEnabled(.focus) {
                                 Button(focus.active == nil ? "Focus" : "Focus (running)", systemImage: "timer") { focus.showSheet = true }
                             }
-                            if useTimeline { Button("Plan my day", systemImage: "calendar.badge.plus") { showPlan = true } }
                         } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight) }
                         .accessibilityLabel("More")
                     }
                 }
             }
-            .onAppear { if useTimeline { calendar.reload() } }
+            .onAppear {
+                undo.store = store
+                if useTimeline { calendar.reload() }
+            }
+            .onDisappear { Task { await undo.commit() } }
         }
     }
 
     @ViewBuilder
-    private func timelineRow(_ entry: TimelineEntry) -> some View {
-        switch entry.kind {
-        case .item(let item):
-            NavigationLink { ItemDetailView(item: item) } label: { TimelineRow(entry: entry) }
-                .swipeActions(edge: .leading) {
-                    Button("Done", systemImage: "checkmark") { DS.Haptics.success(); Task { await store.setDone(item, true) } }
-                        .tint(DS.Palette.positive)
-                }
-        case .reminder(let r):
-            Button { editingReminder = r } label: { TimelineRow(entry: entry) }
-                .buttonStyle(.plain)
-                .swipeActions(edge: .leading) {
-                    Button("Done", systemImage: "checkmark") { DS.Haptics.success(); Task { await store.completeReminder(r) } }
-                        .tint(DS.Palette.positive)
-                }
-        case .event:
-            TimelineRow(entry: entry)
-        }
-    }
+    private func content(now: Date) -> some View {
+        let reminders = visibleReminders
+        let overdueReminders = ReminderDates.overdue(reminders, now: now)
+        let openItems = visibleItems.filter { !$0.isDone && !$0.isHabit && $0.dueDate != nil }
+        let itemGroups = Summaries.group(openItems, now: now)
+        let overdueItems = itemGroups.first { $0.0 == .overdue }?.1 ?? []
+        List {
+            SignInNotice(title: "Sign in to see your day", message: "Tasks, reminders and habits come from your account. Set up Cloud sync first.")
+            checkinPrompt(now: now)
+            if store.isEnabled(.insights) { InsightsSection() }
 
-    /// Check-in, weekly review and journal, each only when switched on in Features.
-    @ViewBuilder
-    private var everydaySection: some View {
-        let type = EverydayStore.currentType()
-        let showCheckin = store.isEnabled(.checkins) && everyday.checkin(type: type) == nil
-        if showCheckin || store.isEnabled(.weeklyReview) || store.isEnabled(.journal) {
-            Section {
-                if showCheckin {
-                    Button { everyday.showCheckin = true } label: {
-                        ListRow(title: type == "morning" ? "Morning check-in" : "Evening check-in", symbol: "sun.horizon")
+            // 1. Overdue
+            if !overdueReminders.isEmpty || !overdueItems.isEmpty {
+                Section {
+                    ForEach(overdueReminders.prefix(5)) { r in ReminderRow(reminder: r) { editingReminder = r } }
+                    if overdueReminders.count > 5 {
+                        NavigationLink { RemindersView() } label: {
+                            Text("\(overdueReminders.count - 5) more overdue").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
+                        }
                     }
-                    .buttonStyle(.plain)
+                    ForEach(overdueItems) { item in itemRow(item, now: now) }
+                } header: {
+                    if overdueReminders.isEmpty {
+                        SectionHeader(title: "Overdue")
+                    } else {
+                        SectionHeader(title: "Overdue", actionTitle: "Review \(overdueReminders.count)") {
+                            reviewQueue = OverdueQueue(ids: overdueReminders.map(\.id))
+                        }
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+
+            if useTimeline {
+                timelineSections(now: now, reminders: reminders)
+            } else {
+                plainToday(now: now, reminders: reminders, groups: itemGroups)
+            }
+
+            // Tomorrow's to-dos (reminders for tomorrow live in the Reminders list).
+            if let tomorrow = itemGroups.first(where: { $0.0 == .tomorrow })?.1, !tomorrow.isEmpty {
+                Section {
+                    ForEach(tomorrow) { item in itemRow(item, now: now) }
+                } header: { SectionHeader(title: "Tomorrow") }
+                .listRowBackground(DS.Palette.surface)
+            }
+
+            Section {
+                NavigationLink { RemindersView() } label: {
+                    Text("All reminders").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
+                }
+            }
+            .listRowBackground(DS.Palette.surface)
+
+            everydaySection(now: now)
+        }
+    }
+
+    // MARK: Timeline
+
+    @ViewBuilder
+    private func timelineSections(now: Date, reminders: [Reminder]) -> some View {
+        let entries = Timeline.build(events: calendar.today, items: visibleItems, reminders: reminders, day: now)
+        let day = TodayLayout.split(entries, now: now)
+        // 2. Now / Next, under a "now" line.
+        Section {
+            nowLine(now)
+            if day.nowNext.isEmpty && day.later.isEmpty && day.anytime.isEmpty {
+                Text("Nothing else scheduled today").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
+            }
+            ForEach(day.nowNext) { entry in entryRow(entry, now: now) }
+        } header: { SectionHeader(title: day.nowNext.contains { ($0.time ?? .distantFuture) <= now } ? "Now" : "Next") }
+        .listRowBackground(DS.Palette.surface)
+
+        // 3. The rest of today, with free gaps between.
+        if !day.later.isEmpty || !day.anytime.isEmpty {
+            Section {
+                ForEach(day.later) { row in
+                    switch row {
+                    case .entry(let e): entryRow(e, now: now)
+                    case .free(let start, let end): freeRow(start: start, end: end)
+                    }
+                }
+                ForEach(day.anytime) { entry in entryRow(entry, now: now) }
+            } header: { SectionHeader(title: "Later today") }
+            .listRowBackground(DS.Palette.surface)
+        }
+
+        // 4. All-day events: one small strip, tap to see them.
+        if !day.allDay.isEmpty {
+            Section {
+                Button { withAnimation(DS.Motion.spring) { showAllDay.toggle() } } label: {
+                    HStack(spacing: DS.Space.m) {
+                        Text("All day").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            .frame(width: timeWidth, alignment: .leading)
+                        Text(TodayLayout.allDayLabel(day.allDay)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                        Spacer(minLength: DS.Space.s)
+                        Image(systemName: showAllDay ? "chevron.up" : "chevron.down").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("All-day events: " + day.allDay.map(\.title).joined(separator: ", "))
+                .accessibilityHint(showAllDay ? "Collapse" : "Expand")
+                if showAllDay {
+                    ForEach(day.allDay) { e in
+                        ListRow(title: e.title, subtitle: e.calendarTitle.nilIfEmpty, symbol: "calendar", accent: eventColor(e))
+                    }
+                }
+            }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    private func nowLine(_ now: Date) -> some View {
+        HStack(spacing: DS.Space.m) {
+            Text(ReminderDates.clock(now)).font(DS.Typo.caption).monospacedDigit().foregroundStyle(DS.Palette.accent)
+                .frame(width: timeWidth, alignment: .leading)
+            Rectangle().fill(DS.Palette.accent).frame(height: 1)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Now, \(ReminderDates.clock(now))")
+    }
+
+    private func freeRow(start: Date, end: Date) -> some View {
+        HStack(spacing: DS.Space.m) {
+            Text(ReminderDates.clock(start)).font(DS.Typo.caption).monospacedDigit().foregroundStyle(DS.Palette.secondary)
+                .frame(width: timeWidth, alignment: .leading)
+            Text(TodayLayout.freeLabel(start: start, end: end)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            Spacer()
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder
+    private func entryRow(_ entry: TimelineEntry, now: Date) -> some View {
+        let time = entry.time.map { ReminderDates.clock($0) } ?? "Any time"
+        switch entry.kind {
+        case .reminder(let r):
+            ReminderRow(reminder: r, timeColumn: time) { editingReminder = r }
+        case .item(let item):
+            NavigationLink { ItemDetailView(item: item) } label: {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                    timeText(time)
+                    let area = store.area(item.areaId)
+                    ListRow(title: item.title, subtitle: area?.name, symbol: area?.symbol ?? "circle",
+                            accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom"))
+                }
+                .accessibilityElement(children: .combine)
+            }
+            .swipeActions(edge: .leading) {
+                Button("Done", systemImage: "checkmark") { DS.Haptics.success(); Task { await store.setDone(item, true) } }
+                    .tint(DS.Palette.positive)
+            }
+        case .event(let e):
+            HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                timeText(time)
+                ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "calendar", accent: eventColor(e))
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private func timeText(_ text: String) -> some View {
+        Text(text).font(DS.Typo.caption).monospacedDigit().foregroundStyle(DS.Palette.secondary)
+            .frame(width: timeWidth, alignment: .leading)
+    }
+
+    /// The calendar's own color when known, else neutral.
+    private func eventColor(_ e: CalEvent) -> Color {
+        e.colorHex.map { DS.Palette.area(hex: $0) } ?? DS.Palette.secondary
+    }
+
+    private func eventSubtitle(_ e: CalEvent, now: Date) -> String? {
+        if e.start <= now && e.end > now { return "Until \(ReminderDates.clock(e.end))" }
+        let m = Int(e.end.timeIntervalSince(e.start) / 60)
+        let length = m >= 60 ? "\(m / 60) h" + (m % 60 == 0 ? "" : " \(m % 60) min") : "\(m) min"
+        return e.calendarTitle.isEmpty ? length : "\(length) · \(e.calendarTitle)"
+    }
+
+    // MARK: Without Calendar
+
+    @ViewBuilder
+    private func plainToday(now: Date, reminders: [Reminder], groups: [(Summaries.DueGroup, [Item])]) -> some View {
+        let dueToday = reminders.filter { ReminderDates.isDueLaterToday($0, now: now) }
+            .sorted { ReminderDates.sortKey($0) < ReminderDates.sortKey($1) }
+        let todayItems = groups.first { $0.0 == .today }?.1 ?? []
+        if dueToday.isEmpty && todayItems.isEmpty {
+            Section {
+                EmptyState(symbol: "sun.max", title: "Nothing due today", message: "Reminders and items with a due date show up here.")
+            }
+            .listRowBackground(DS.Palette.surface)
+        } else {
+            Section {
+                ForEach(dueToday) { r in ReminderRow(reminder: r) { editingReminder = r } }
+                ForEach(todayItems) { item in itemRow(item, now: now) }
+            } header: { SectionHeader(title: "Today") }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    private func itemRow(_ item: Item, now: Date) -> some View {
+        NavigationLink { ItemDetailView(item: item) } label: {
+            let area = store.area(item.areaId)
+            ListRow(title: item.title, subtitle: area?.name, symbol: area?.symbol,
+                    accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom")) {
+                if let due = item.dueDate {
+                    let late = Summaries.isOverdue(item, now: now, calendar: .current)
+                    RowValue(text: Self.itemDueLabel(due, now: now), color: late ? DS.Palette.critical : DS.Palette.secondary)
+                        .lineLimit(1)
+                        .fixedSize()
+                }
+            }
+        }
+        .listRowBackground(DS.Palette.surface)
+        .swipeActions(edge: .leading) {
+            Button("Done", systemImage: "checkmark") {
+                DS.Haptics.success()
+                Task { await store.setDone(item, true) }
+            }
+            .tint(DS.Palette.positive)
+        }
+    }
+
+    /// Items with a midnight due date are date-only too ("Today", "3 days late").
+    static func itemDueLabel(_ due: Date, now: Date) -> String { ReminderDates.label(due, now: now) }
+
+    // MARK: Check-ins, review, journal
+
+    /// The check-in that fits the time of day, at the top while it's still to do.
+    @ViewBuilder
+    private func checkinPrompt(now: Date) -> some View {
+        if store.isEnabled(.checkins), let type = TodayLayout.checkinType(now: now), everyday.checkin(type: type, on: now) == nil {
+            Section {
+                Button { checkinType = CheckinChoice(type: type) } label: {
+                    ListRow(title: type == "morning" ? "Morning check-in" : "Evening check-in",
+                            subtitle: type == "morning" ? "Mood, energy and today's top priority" : "Mood, energy and today's wins",
+                            symbol: type == "morning" ? "sun.horizon" : "moon")
+                }
+                .buttonStyle(.plain)
+            }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    /// Saved check-ins (tap to edit), the other check-in, weekly review and journal: each only when switched on.
+    @ViewBuilder
+    private func everydaySection(now: Date) -> some View {
+        let checkinsOn = store.isEnabled(.checkins)
+        let morning = everyday.checkin(type: "morning", on: now)
+        let evening = everyday.checkin(type: "evening", on: now)
+        let prompt = TodayLayout.checkinType(now: now)
+        if checkinsOn || store.isEnabled(.weeklyReview) || store.isEnabled(.journal) {
+            Section {
+                if checkinsOn {
+                    checkinRow("morning", saved: morning, prompted: prompt == "morning")
+                    checkinRow("evening", saved: evening, prompted: prompt == "evening")
                 }
                 if store.isEnabled(.weeklyReview) {
                     NavigationLink { WeeklyReviewView() } label: { ListRow(title: "Weekly review", symbol: "calendar") }
@@ -155,4 +343,36 @@ struct TodayView: View {
             .listRowBackground(DS.Palette.surface)
         }
     }
+
+    /// A saved check-in shows as done; an unsaved one that isn't prompted at the top stays available here.
+    @ViewBuilder
+    private func checkinRow(_ type: String, saved: Checkin?, prompted: Bool) -> some View {
+        let title = type == "morning" ? "Morning check-in" : "Evening check-in"
+        if let saved {
+            Button { checkinType = CheckinChoice(type: type) } label: {
+                ListRow(title: title, subtitle: Self.checkinSummary(saved), symbol: "checkmark.circle.fill", accent: DS.Palette.positive)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Edit")
+        } else if !prompted {
+            Button { checkinType = CheckinChoice(type: type) } label: {
+                ListRow(title: title, symbol: type == "morning" ? "sun.horizon" : "moon")
+            }
+            .buttonStyle(.plain)
+        }
+    }
+
+    /// "Done · mood 4, energy 3".
+    static func checkinSummary(_ c: Checkin) -> String {
+        var parts: [String] = []
+        if let m = c.mood { parts.append("mood \(m)") }
+        if let e = c.energy { parts.append("energy \(e)") }
+        return parts.isEmpty ? "Done" : "Done · " + parts.joined(separator: ", ")
+    }
+}
+
+/// Which check-in Today opened (morning or evening).
+struct CheckinChoice: Identifiable {
+    let type: String
+    var id: String { type }
 }
