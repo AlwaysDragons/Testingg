@@ -117,6 +117,10 @@ struct AreaDetailView: View {
                 .accessibilityLabel("More")
             }
         }
+        // Editing the area can change its tabs (e.g. goals turn it into the Nutrition page): never stay on a hidden tab.
+        .onChange(of: Self.tabs(for: current)) { _, tabs in
+            if !tabs.contains(tab), let first = tabs.first { tab = first }
+        }
         .sheet(isPresented: $showEditor) { AreaEditor(area: current) }
         .sheet(isPresented: $showLegacy) { LegacyForgeView() }
         .sheet(isPresented: $showLogSheet) { LogEntrySheet(area: current) }
