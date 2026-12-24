@@ -153,3 +153,7 @@
 - Home's overdue number now counts overdue reminders too (the same number widgets, Siri and the assistant use); the reminders cell shows only ones still ahead today.
 - Widgets: new Lock Screen and Home Screen widgets for your next calendar event, the overdue count and today's workout (planned split, done or not). Data older than a day is marked instead of shown as current.
 - Watch: shows your next event and today's workout when the iPhone data is from today.
+- Accessibility: secondary text meets 4.5:1 contrast in light and dark (was 3.4:1 in light); 44pt tap targets in the area pickers; VoiceOver reads colour names; labels wrap at the largest text sizes.
+- Sheets: Cancel/Save when they change something, Done when they only show information; only Home, Today and Settings keep large titles.
+- Haptics when saving areas, people, documents, trips, expenses, subscriptions, savings goals and journal entries, and when completing a milestone.
+- Home's top card and Today's Now/Next heading stand out a little more.
