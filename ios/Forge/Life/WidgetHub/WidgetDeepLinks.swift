@@ -97,12 +97,17 @@ private struct WidgetDeepLinkHandler: ViewModifier {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CloudSync.self) private var cloud
     @State private var sheet: DeepSheet?
+    /// A link that needed data not loaded yet (cold launch from a widget): tried again as the store fills,
+    /// for a short while only, so a link to a deleted row doesn't pop up minutes later.
+    @State private var retry: (url: URL, at: Date)?
 
     func body(content: Content) -> some View {
         content
             .onOpenURL { open($0) }
             .onReceive(NotificationCenter.default.publisher(for: WidgetDeepLinks.notification)) { _ in takePending() }
             .onAppear { takePending() }
+            .onChange(of: store.areas.count) { retryOpen() }
+            .onChange(of: store.items.count) { retryOpen() }
             .sheet(item: $sheet) { s in
                 destination(s)
                     .environment(store).environment(model).environment(chat).environment(reminderSync).environment(briefing)
@@ -119,31 +124,52 @@ private struct WidgetDeepLinkHandler: ViewModifier {
         open(url)
     }
 
-    private func open(_ url: URL) {
-        guard let route = DeepLinkRoute(url) else { return }
+    private func retryOpen() {
+        guard let r = retry else { return }
+        guard Date().timeIntervalSince(r.at) < 30 else { retry = nil; return }
+        if open(r.url, deferIfMissing: false) { retry = nil }
+    }
+
+    /// Opens what `url` points to. Returns false when its data isn't loaded (then, if asked, tries again
+    /// as the store loads). Rows in a Face ID-locked area open that area instead, which asks to unlock.
+    @discardableResult
+    private func open(_ url: URL, deferIfMissing: Bool = true) -> Bool {
+        guard let route = DeepLinkRoute(url) else { return true }
         let lb = LawnBrosStore.shared
+        var found = true
         switch route {
         case .quickAdd: sheet = .quickAdd
         case .reminders: sheet = .reminders
         case .pay: sheet = .pay
         case .task(let id):
-            if let item = store.items.first(where: { $0.id == id }) { sheet = .item(item) }
+            if let item = store.items.first(where: { $0.id == id }) {
+                if let a = store.area(item.areaId), !areaLock.isOpen(a) { sheet = .area(a) } else { sheet = .item(item) }
+            } else { found = false }
         case .area(let id):
-            if let a = store.area(id) { sheet = .area(a) }
+            if let a = store.area(id) { sheet = .area(a) } else { found = false }
         case .nutrition:
-            if let a = store.areas.first(where: { $0.config["targets"] != nil }) ?? store.area(named: "Nutrition") { sheet = .area(a) }
+            if let a = store.areas.first(where: { $0.config["targets"] != nil }) ?? store.area(named: "Nutrition") { sheet = .area(a) } else { found = false }
         case .gym:
-            if let a = store.areas.first(where: { $0.kind == "gym" }) { sheet = .area(a) }
+            if let a = store.areas.first(where: { $0.kind == "gym" }) { sheet = .area(a) } else { found = false }
         case .expense:
             // The Money area has "Add expense"; without one, Quick add understands "spent 12 on lunch".
             if let a = store.areas.first(where: { $0.kind == "finance" }) { sheet = .area(a) } else { sheet = .quickAdd }
         case .lawnBros:
-            if let a = store.areas.first(where: LawnBrosView.handles) { sheet = .area(a) }
-        case .lawnBrosLeads: if lb.isSignedIn { lb.openRequest = .openLeads }
-        case .lawnBrosLead(let key): if lb.isSignedIn { lb.openRequest = .nextdoor(key) }
-        case .lawnBrosQuote(let id): if lb.isSignedIn { lb.openRequest = .quote(id) }
-        case .lawnBrosJob(let id): if lb.isSignedIn { lb.openRequest = .job(id) }
+            if let a = store.areas.first(where: LawnBrosView.handles) { sheet = .area(a) } else { found = false }
+        case .lawnBrosLeads, .lawnBrosLead, .lawnBrosQuote, .lawnBrosJob:
+            // Locked Lawn Bros area: open the area (it asks for Face ID) rather than a customer's lead or job.
+            if let a = store.areas.first(where: LawnBrosView.handles), !areaLock.isOpen(a) { sheet = .area(a); break }
+            guard lb.isSignedIn else { break }
+            switch route {
+            case .lawnBrosLeads: lb.openRequest = .openLeads
+            case .lawnBrosLead(let key): lb.openRequest = .nextdoor(key)
+            case .lawnBrosQuote(let id): lb.openRequest = .quote(id)
+            case .lawnBrosJob(let id): lb.openRequest = .job(id)
+            default: break
+            }
         }
+        if !found && deferIfMissing { retry = (url, Date()) }
+        return found
     }
 
     @ViewBuilder
