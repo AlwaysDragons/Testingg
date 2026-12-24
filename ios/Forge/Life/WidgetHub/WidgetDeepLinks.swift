@@ -14,7 +14,7 @@ import SwiftUI
 //   forge://lawnbros/job/<id>    that job (job timer lives there)
 
 /// Where a link points, parsed without touching any store (tested in WidgetActionTests).
-enum WidgetRoute: Equatable {
+enum DeepLinkRoute: Equatable {
     case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay
     case lawnBros, lawnBrosLeads, lawnBrosLead(String), lawnBrosQuote(String), lawnBrosJob(String)
 
@@ -120,7 +120,7 @@ private struct WidgetDeepLinkHandler: ViewModifier {
     }
 
     private func open(_ url: URL) {
-        guard let route = WidgetRoute(url) else { return }
+        guard let route = DeepLinkRoute(url) else { return }
         let lb = LawnBrosStore.shared
         switch route {
         case .quickAdd: sheet = .quickAdd

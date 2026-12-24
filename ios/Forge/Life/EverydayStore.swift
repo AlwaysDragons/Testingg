@@ -92,7 +92,7 @@ final class EverydayStore {
     // MARK: Check-ins
 
     /// Morning before 15:00, evening after.
-    static func currentType(now: Date = Date(), calendar: Calendar = .current) -> String {
+    nonisolated static func currentType(now: Date = Date(), calendar: Calendar = .current) -> String {
         calendar.component(.hour, from: now) < 15 ? "morning" : "evening"
     }
 

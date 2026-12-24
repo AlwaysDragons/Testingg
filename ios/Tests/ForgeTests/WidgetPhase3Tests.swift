@@ -234,11 +234,11 @@ final class ShiftPayAndRouteTests: XCTestCase {
 
     func testRoutes() {
         let id = UUID()
-        XCTAssertEqual(WidgetRoute(URL(string: "forge://task/\(id.uuidString)")!), .task(id))
-        XCTAssertEqual(WidgetRoute(URL(string: "forge://nutrition")!), .nutrition)
-        XCTAssertEqual(WidgetRoute(URL(string: "forge://lawnbros/leads")!), .lawnBrosLeads)
-        XCTAssertEqual(WidgetRoute(WidgetDeepLinks.url("lawnbros", "lead", "Sam K|2026-05-01")!), .lawnBrosLead("Sam K|2026-05-01"))
-        XCTAssertNil(WidgetRoute(URL(string: "forge://capture")!))   // handled by the existing capture link
-        XCTAssertNil(WidgetRoute(URL(string: "https://example.com")!))
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://task/\(id.uuidString)")!), .task(id))
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://nutrition")!), .nutrition)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://lawnbros/leads")!), .lawnBrosLeads)
+        XCTAssertEqual(DeepLinkRoute(WidgetDeepLinks.url("lawnbros", "lead", "Sam K|2026-05-01")!), .lawnBrosLead("Sam K|2026-05-01"))
+        XCTAssertNil(DeepLinkRoute(URL(string: "forge://capture")!))   // handled by the existing capture link
+        XCTAssertNil(DeepLinkRoute(URL(string: "https://example.com")!))
     }
 }
