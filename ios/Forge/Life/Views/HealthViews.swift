@@ -143,12 +143,13 @@ struct ReadinessInputsSheet: View {
 /// Water, protein, calories against targets, plus supplements. Quick-log in a couple of taps.
 struct NutritionSection: View {
     @Environment(LifeStore.self) private var store
+    @Environment(AppModel.self) private var model
     let area: Area
     @State private var showLog = false
 
     var body: some View {
         let accent = DS.Palette.area(hex: area.color, kind: area.kind)
-        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
+        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area)).map { $0.inDisplayUnits(imperial: model.useLbs) }
         Section {
             HStack {
                 ForEach(targets) { t in
@@ -173,6 +174,7 @@ struct NutritionSection: View {
 
 struct NutritionLogSheet: View {
     @Environment(LifeStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let area: Area
     @State private var protein = ""
@@ -190,8 +192,11 @@ struct NutritionLogSheet: View {
                 }
                 Section("Water") {
                     HStack {
-                        ForEach([250, 500, 750], id: \.self) { ml in
-                            Button("+\(ml) ml") { log("water_ml", Double(ml), "ml") }
+                        // Shown in fl oz with "Pounds and inches" on; always stored in ml.
+                        ForEach(WaterUnits.quickAmounts(imperial: model.useLbs), id: \.self) { amount in
+                            Button("+\(Int(amount)) \(WaterUnits.unit(imperial: model.useLbs))") {
+                                log("water_ml", WaterUnits.toMl(amount, imperial: model.useLbs), "ml")
+                            }
                                 .buttonStyle(.bordered)
                                 .frame(maxWidth: .infinity)
                         }

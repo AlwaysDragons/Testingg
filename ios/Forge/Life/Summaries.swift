@@ -139,8 +139,9 @@ enum Summaries {
     }
 
     /// The first target logged today (else the first target): "80" with "g protein today" and "of 140 g".
-    static func nutritionHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
+    static func nutritionHero(_ d: AreaData, now: Date, calendar: Calendar, imperial: Bool = WaterUnits.imperial) -> Hero {
         let targets = Nutrition.targets(config: d.area.config, metrics: d.metrics, now: now, calendar: calendar)
+            .map { $0.inDisplayUnits(imperial: imperial) }   // water in fl oz when imperial is on
         guard let t = targets.first(where: { $0.today > 0 }) ?? targets.first else { return Hero(value: "–", label: "nothing yet") }
         return Hero(value: number(t.today), label: "\(t.unit) \(t.label.lowercased()) today",
                     secondary: "of \(number(t.goal)) \(t.unit) \(t.label.lowercased())",
@@ -164,9 +165,13 @@ enum Summaries {
                     secondary: booked == 0 ? nil : "\(booked) job\(booked == 1 ? "" : "s") booked")
     }
 
-    static func metricHero(_ name: String, _ metrics: [Metric]) -> Hero? {
+    static func metricHero(_ name: String, _ metrics: [Metric], imperial: Bool = WaterUnits.imperial) -> Hero? {
         let series = metrics.filter { $0.name == name }.sorted { $0.recordedAt < $1.recordedAt }
         guard let last = series.last else { return nil }
+        if WaterUnits.isMl(last.unit) {   // water: fl oz when imperial is on (stored in ml)
+            return Hero(value: WaterUnits.text(ml: last.value, imperial: imperial), label: label(forMetric: name),
+                        trend: series.suffix(14).map { WaterUnits.display(ml: $0.value, imperial: imperial) })
+        }
         return Hero(value: number(last.value) + (last.unit.map { unitSuffix($0) } ?? ""), label: label(forMetric: name),
                     trend: series.suffix(14).map(\.value))
     }
