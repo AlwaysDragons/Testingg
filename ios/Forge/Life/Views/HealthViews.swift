@@ -112,8 +112,10 @@ struct ReadinessInputsSheet: View {
                 Section {
                     ForEach(readiness.factors) { f in
                         let date = check.inputs.first { $0.name == f.name }?.latest
-                        ListRow(title: "\(f.name): \(f.value)",
-                                subtitle: f.detail + (date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) {
+                        let plain = f.name == "Training load" && f.value.hasPrefix("0 sets") ? "No sets in the last 48 hours" : "\(f.name): \(f.value)"
+                        let when = date.map { $0.formatted(date: .abbreviated, time: .omitted) }
+                        let sub = [f.name == "Training load" ? nil : f.detail, when.map { f.name == "Training load" ? "last workout \($0)" : $0 }].compactMap { $0 }.joined(separator: " · ")
+                        ListRow(title: plain, subtitle: sub) {
                             RowValue(text: "\(f.score)")
                         }
                     }

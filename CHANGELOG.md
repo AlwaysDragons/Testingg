@@ -108,3 +108,5 @@
 - Home gym line now reads like "Push day · 0 of 3 workouts this week · last 7 days ago", with no training advice late at night.
 - Lists leave room under the last row so nothing hides behind the floating tab bar.
 - Settings: Hevy and Apple Health each show their status (connected and when synced, or what needs attention), and one Units switch (pounds and inches) that the assistant follows.
+- Gym: a Gaps list flags what the coach would: no workout for 5+ days, no leg session in 3 weeks, and muscles under 4 sets a week.
+- Readiness breakdown says "No sets in the last 48 hours" instead of "Fresh, 0 sets / 48h".

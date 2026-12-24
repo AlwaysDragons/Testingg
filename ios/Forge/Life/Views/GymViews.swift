@@ -36,6 +36,15 @@ struct GymLinksSection: View {
             Button("Classic training view", action: openClassic).font(DS.Typo.caption)
         }
         .listRowBackground(DS.Palette.surface)
+        let gaps = GymGaps.find(model)
+        if !gaps.isEmpty {
+            Section {
+                ForEach(gaps, id: \.self) { g in
+                    ListRow(title: g, symbol: "exclamationmark.circle", accent: DS.Palette.warning)
+                }
+            } header: { SectionHeader(title: "Gaps") }
+            .listRowBackground(DS.Palette.surface)
+        }
     }
 
     private var historySubtitle: String {
@@ -285,5 +294,26 @@ struct RecoveryPlanView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Recovery plan")
+    }
+}
+
+/// Plain-language gaps in recent training, from the same Hevy analysis the coach reads.
+enum GymGaps {
+    @MainActor static func find(_ model: AppModel, now: Date = Date(), calendar: Calendar = .current) -> [String] {
+        guard !model.workouts.isEmpty else { return [] }
+        var out: [String] = []
+        if let last = model.workouts.map(\.startTime).max() {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
+            if days >= 5 { out.append("No workout logged since \(last.formatted(.dateTime.month(.abbreviated).day())) (\(days) days)") }
+        }
+        let legs = model.analysis.lastTrained[.legs]
+        if legs.map({ (calendar.dateComponents([.day], from: $0, to: now).day ?? 0) > 21 }) ?? true {
+            out.append(legs.map { "No leg session since \($0.formatted(.dateTime.month(.abbreviated).day()))" } ?? "No leg sessions logged")
+        }
+        let low = model.analysis.volume.filter { [.shoulders, .quadriceps, .hamstrings, .glutes].contains($0.group) && $0.avg4w < 4 }
+        if !low.isEmpty {
+            out.append("Low volume: " + low.map(\.group.display).joined(separator: ", ") + " (under 4 sets a week)")
+        }
+        return out
     }
 }
