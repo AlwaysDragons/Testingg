@@ -96,7 +96,7 @@ struct AreaDetailView: View {
 
     private var hero: Summaries.Hero {
         let gym = current.kind == "gym" ? (model.analysis.workoutsThisWeek, max(1, model.trainingDays.count)) : nil
-        return Summaries.hero(store.data(for: current, gym: gym, readiness: current.kind == "gym" ? model.readiness?.score : nil))
+        return Summaries.hero(store.data(for: current, gym: gym, readiness: current.kind == "gym" ? model.trustedReadiness?.score : nil))
     }
 
     // MARK: Overview

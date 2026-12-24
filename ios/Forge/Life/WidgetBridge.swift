@@ -12,7 +12,7 @@ enum WidgetBridge {
                 return .init(id: area.id.uuidString, name: area.name, symbol: area.symbol, accentHex: area.accentHex, value: "–", label: "locked", progress: nil)
             }
             let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, max(1, model.trainingDays.count)) : nil
-            let h = Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.readiness?.score : nil))
+            let h = Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
             return .init(id: area.id.uuidString, name: area.name, symbol: area.symbol, accentHex: area.accentHex,
                          value: h.value, label: h.secondary ?? h.label, progress: h.progress)
         }
@@ -25,7 +25,7 @@ enum WidgetBridge {
         }
         let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
                                       overdue: today.overdue, remindersDue: today.remindersDue, habitsLeft: today.habitsLeft,
-                                      areas: Array(tiles), habits: Array(habits), readiness: model.readiness?.score)
+                                      areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score)
         guard snapshot != WidgetSnapshot.load().map({ var s = $0; s.updated = snapshot.updated; return s }) else { return }
         if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
     }

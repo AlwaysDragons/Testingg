@@ -204,7 +204,7 @@ extension LifeTabs {
     /// Stores today's readiness as a metric in the Health area (upsert per day), so the assistant and charts see it.
     @MainActor
     static func pushReadiness(_ model: AppModel, _ store: LifeStore, _ client: SupabaseClient?) async {
-        guard let client, !model.demoMode, let r = model.readiness, let health = store.area(named: "Health") else { return }
+        guard let client, !model.demoMode, let r = model.trustedReadiness, let health = store.area(named: "Health") else { return }
         let row: Row = ["area_id": .of(health.id), "name": .string("readiness"), "value": .int(r.score), "unit": .null,
                         "recorded_at": .of(Calendar.current.startOfDay(for: Date()).addingTimeInterval(12 * 3600)),
                         "source": .string("forge"), "external_id": .string("readiness:" + LifeCoding.dayString(Date()))]

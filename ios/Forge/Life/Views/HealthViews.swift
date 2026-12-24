@@ -46,27 +46,93 @@ struct PRBanner: View {
 struct RecoverySection: View {
     @Environment(AppModel.self) private var model
     let accent: Color
+    @State private var showInputs = false
 
     var body: some View {
-        if let r = model.readiness {
+        let check = model.readinessCheck
+        if let r = model.trustedReadiness {
+            let tone = ReadinessTone(score: r.score)
             Section {
-                HStack(spacing: DS.Space.l) {
-                    ZStack {
-                        ProgressRing(progress: Double(r.score) / 100, accent: accent, lineWidth: 8, size: 72)
-                        Text("\(r.score)").font(DS.Typo.bodyEmphasis).monospacedDigit()
+                Button { showInputs = true } label: {
+                    HStack(spacing: DS.Space.l) {
+                        ZStack {
+                            ProgressRing(progress: Double(r.score) / 100, accent: tone.color, lineWidth: 8, size: 72)
+                            Text("\(r.score)").font(DS.Typo.bodyEmphasis).monospacedDigit()
+                        }
+                        VStack(alignment: .leading, spacing: DS.Space.xs) {
+                            Text("\(tone.word) · \(SkipOrPush.verdict(r.score)?.label ?? r.label)").font(DS.Typo.bodyEmphasis)
+                            Text(r.advice.replacingOccurrences(of: "Push intensity", with: "Go hard")).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(3)
+                            Text("See what this is based on").font(DS.Typo.caption).foregroundStyle(DS.Palette.accent)
+                        }
                     }
-                    VStack(alignment: .leading, spacing: DS.Space.xs) {
-                        Text(SkipOrPush.verdict(r.score)?.label ?? r.label).font(DS.Typo.bodyEmphasis)
-                        Text(r.advice).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(3)
+                    .padding(.vertical, DS.Space.s)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            } header: { SectionHeader(title: "Readiness") }
+            .listRowBackground(DS.Palette.surface)
+            .sheet(isPresented: $showInputs) { ReadinessInputsSheet(readiness: r, check: check) }
+        } else if !model.health.isEmpty || model.hasHevy {
+            Section {
+                VStack(alignment: .leading, spacing: DS.Space.xs) {
+                    Text("Not enough data for readiness").font(DS.Typo.bodyEmphasis)
+                    Text("Needs \(ListFormatter.localizedString(byJoining: check.missing)) from the last \(ReadinessGate.freshDays) days. No training advice until then.")
+                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    ForEach(check.inputs.filter { $0.name != "Training load" }) { i in
+                        Text("\(i.name): " + (i.latest.map { "last reading \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "never"))
+                            .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
                 }
-                .padding(.vertical, DS.Space.s)
-                ForEach(r.factors) { f in
-                    ListRow(title: f.name, subtitle: f.detail) { RowValue(text: f.value) }
-                }
-            } header: { SectionHeader(title: "Recovery") }
+                .padding(.vertical, DS.Space.xs)
+                NavigationLink("Fix Apple Health") { TrainingSettingsView() }
+            } header: { SectionHeader(title: "Readiness") } footer: {
+                Text("HRV and resting heart rate come from Apple Watch. Wear it to sleep, and check Health → Sharing → Apps → Forge.")
+            }
             .listRowBackground(DS.Palette.surface)
         }
+    }
+}
+
+/// Green / amber / red with a word, so colour is never the only signal.
+struct ReadinessTone {
+    let score: Int
+    var word: String { score >= 65 ? "Good" : score >= 50 ? "Fair" : "Low" }
+    var color: Color { score >= 65 ? DS.Palette.positive : score >= 50 ? DS.Palette.warning : DS.Palette.critical }
+}
+
+/// What the score is built from: each input, its latest date, and its own sub-score.
+struct ReadinessInputsSheet: View {
+    let readiness: Readiness
+    let check: ReadinessGate.Result
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    ForEach(readiness.factors) { f in
+                        let date = check.inputs.first { $0.name == f.name }?.latest
+                        ListRow(title: "\(f.name): \(f.value)",
+                                subtitle: f.detail + (date.map { " · \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "")) {
+                            RowValue(text: "\(f.score)")
+                        }
+                    }
+                } footer: { Text("Each input scores 0 to 100. Weights: HRV 35%, sleep 30%, resting HR 20%, training load 15%. Inputs older than \(ReadinessGate.freshDays) days are left out.") }
+                .listRowBackground(DS.Palette.surface)
+                if !check.missing.isEmpty {
+                    Section {
+                        Text("Left out (no recent reading): \(check.missing.joined(separator: ", "))").font(DS.Typo.caption)
+                    }
+                    .listRowBackground(DS.Palette.surface)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Readiness \(readiness.score)")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+        }
+        .presentationDetents([.medium, .large])
     }
 }
 

@@ -183,7 +183,7 @@ struct HomeView: View {
     private func hero(for area: Area) -> Summaries.Hero {
         if !areaLock.isOpen(area) { return Summaries.Hero(value: "–", label: "locked") }
         let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, max(1, model.trainingDays.count)) : nil
-        return Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.readiness?.score : nil))
+        return Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
     }
 
     @ViewBuilder
