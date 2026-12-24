@@ -127,11 +127,11 @@ final class ProgressionTests: XCTestCase {
         let old = workout("push1", 1, ["Bench Press (Barbell)"])
         let new = workout("push2", 8, ["Incline Bench Press (Dumbbell)", "Bench Press (Barbell)"])
         let legs = workout("legs", 9, ["Squat (Barbell)"])
-        let plan = NextWorkout.plan(focus: .push, subtitle: "Today", workouts: [old, new, legs],
+        let plan = WorkoutTargets.plan(focus: .push, subtitle: "Today", workouts: [old, new, legs],
                                     category: { $0.id == "legs" ? .legs : .push }, primary: { MuscleGroup.guess(fromTitle: $0.title) })
         XCTAssertEqual(plan?.title, "Push day")
         XCTAssertEqual(plan?.exercises.map(\.title), ["Incline Bench Press (Dumbbell)", "Bench Press (Barbell)"])
-        XCTAssertNil(NextWorkout.plan(focus: .pull, subtitle: nil, workouts: [old], category: { _ in .push }, primary: { _ in .chest }))
+        XCTAssertNil(WorkoutTargets.plan(focus: .pull, subtitle: nil, workouts: [old], category: { _ in .push }, primary: { _ in .chest }))
     }
 
     func testNextPlannedDaySkipsRestAndDoneDays() {
@@ -143,7 +143,7 @@ final class ProgressionTests: XCTestCase {
             DayPlan(date: day(11), isTraining: false, focus: nil, completedTitle: nil, items: [], notes: []),
             DayPlan(date: day(12), isTraining: true, focus: .legs, completedTitle: nil, items: [], notes: [])
         ]
-        let next = NextWorkout.nextPlannedDay(plan, now: now, calendar: cal)
+        let next = WorkoutTargets.nextPlannedDay(plan, now: now, calendar: cal)
         XCTAssertEqual(next?.focus, .legs)
     }
 

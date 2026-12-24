@@ -216,3 +216,5 @@
 - Lawn Bros season plan is split into Overdue, This week and Later.
 - Money includes YMCA pay and Lawn Bros income this month, with net after expenses.
 - Water shows in fl oz when Pounds and inches is on.
+- New look on Reminders, People, Documents, Shopping, Travel, Money, Habits, Focus, Check-in, Weekly review, Journal, Plan my day, Settings, Areas, Chat and Measurements: area-coloured badges, one detail line and one chip per row, two-line wrapping, skeleton loading, one-button empty states, bottom actions in a solid dock.
+- Gym: the next workout's target weights follow the history-based pick (least recently trained split).
