@@ -188,7 +188,7 @@ struct WeeklyVolumeChart: View {
             }
             Chart(weeks) { w in
                 if w.sessions == 0 {
-                    PointMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", 0))
+                    PointMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", 0.0))
                         .foregroundStyle(DS.Palette.secondary.opacity(0.5))
                         .symbolSize(20)
                 } else {
