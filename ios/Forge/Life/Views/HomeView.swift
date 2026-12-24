@@ -145,6 +145,8 @@ struct HomeView: View {
                         if store.isEnabled(.measurements) {
                             NavigationLink { MeasurementsView() } label: { Label("Measurements", systemImage: "ruler") }
                         }
+                        // Lawn Bros admin: always reachable, creates the area the first time if it doesn't exist.
+                        NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { Label("Lawn Bros", systemImage: "leaf") }
                         if store.isEnabled(.people) {
                             NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
                         }
