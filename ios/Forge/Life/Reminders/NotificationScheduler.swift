@@ -175,7 +175,8 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             return .complete
         case "snooze10": return .move(now.addingTimeInterval(10 * 60))
         case "snooze60": return .move(now.addingTimeInterval(3600))
-        case "tomorrow": return .move(calendar.date(byAdding: .day, value: 1, to: max(r.remindAt ?? now, now)) ?? now)
+        // Same time tomorrow; a date-only reminder moves to tomorrow and stays date-only.
+        case "tomorrow": return .move(TodayLayout.moveToTomorrow(r.remindAt ?? now, now: now, calendar: calendar))
         default: return nil
         }
     }
