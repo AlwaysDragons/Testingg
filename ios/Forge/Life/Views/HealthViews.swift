@@ -203,12 +203,10 @@ struct NutritionLogSheet: View {
                     Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
                 Section("Water") {
-                    HStack {
-                        ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
-                            Button(q.label) { log("water_ml", q.ml, "ml") }
-                                .buttonStyle(.dsSecondary(size: .small))
-                                .frame(maxWidth: .infinity)
-                        }
+                    // Side by side; stacked at large text sizes so "+24 fl oz" never truncates (as on the Nutrition page).
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: DS.Space.s) { waterButtons }
+                        VStack(spacing: DS.Space.s) { waterButtons }
                     }
                 }
                 .listRowBackground(DS.Palette.surface)
@@ -251,6 +249,15 @@ struct NutritionLogSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    @ViewBuilder private var waterButtons: some View {
+        ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
+            Button(q.label) { log("water_ml", q.ml, "ml") }
+                .buttonStyle(.dsSecondary(size: .small))
+                .frame(maxWidth: .infinity)
+                .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
+        }
     }
 
     private var mealNote: String { String(meal.trimmingCharacters(in: .whitespacesAndNewlines).prefix(200)) }
