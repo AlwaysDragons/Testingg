@@ -33,13 +33,31 @@ const areaConfig = z.object({
 // A database call: the Postgres function name and its named arguments.
 export type Rpc = { fn: string; args: Record<string, unknown> };
 // Something the app must do on-device (EventKit writes never happen server-side).
-export type DeviceAction = { type: "reminder.upsert" | "reminder.delete"; reminder: unknown };
+// Reminder actions mirror a row the tool already wrote. Hevy and Calendar actions are proposals: nothing is written
+// here, and the app runs them only after the user taps Confirm on the card (the Hevy key never leaves the phone).
+export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete";
+export type ConfirmAction = {
+  type: ConfirmActionType;
+  /** Unique per proposal, so the app tracks Confirm / Cancel / Undo for each card. */
+  id: string;
+  needs_confirmation: true;
+  /** One line for the card, e.g. 'Rename your last Hevy workout to "Onelife day 31"'. */
+  summary: string;
+  /** The validated tool arguments (snake_case keys, times normalized to ISO 8601 with an offset). */
+  payload: Record<string, unknown>;
+};
+export type DeviceAction = { type: "reminder.upsert" | "reminder.delete"; reminder: unknown } | ConfirmAction;
+
+// A device-only tool: validates its arguments and proposes an action instead of calling the database.
+type Proposal = { type: ConfirmActionType; summary: string; payload: Record<string, unknown> };
 
 type ToolSpec<S extends z.ZodType> = {
   description: string;
   schema: S;
-  toRpc: (input: z.infer<S>) => Rpc;
+  toRpc?: (input: z.infer<S>) => Rpc;
   deviceAction?: (result: any) => DeviceAction | null;
+  /** Device-only tools (Hevy, Calendar): no database call; the app asks the user to confirm. */
+  propose?: (input: z.infer<S>) => Proposal;
 };
 
 const tool = <S extends z.ZodType>(spec: ToolSpec<S>) => spec;
@@ -49,6 +67,61 @@ const reminderAction = (result: any): DeviceAction | null =>
   result?.reminder
     ? { type: result.action === "deleted" || result.action === "pending_delete" ? "reminder.delete" : "reminder.upsert", reminder: result.reminder }
     : null;
+
+// ---- Hevy and Calendar proposals (run on the phone after Confirm) ----
+const quoted = (s: string) => `"${s.length > 60 ? s.slice(0, 59).trimEnd() + "…" : s}"`;
+const plural = (n: number, w: string) => `${n} ${w}${n === 1 ? "" : "s"}`;
+/** Drops undefined keys and normalizes times, so the payload is exactly what the user confirms. */
+const payloadOf = (input: Record<string, unknown>, timeKeys: string[] = []) =>
+  Object.fromEntries(Object.entries(input).filter(([, v]) => v !== undefined)
+    .map(([k, v]) => [k, timeKeys.includes(k) && typeof v === "string" ? normalizeDateTime(v) : v]));
+const timeOrder = (a?: string | null, b?: string | null) =>
+  !a || !b || Date.parse(normalizeDateTime(b)) > Date.parse(normalizeDateTime(a));
+
+// Hevy ids are opaque strings (UUIDs today); "last" means the newest workout by start time.
+const hevyRef = z.string().trim().min(1).max(64).regex(/^(last|[A-Za-z0-9_-]{4,64})$/, { message: "Use \"last\" or the workout's hevy_id" })
+  .describe("hevy_id from query_area, or \"last\" for the newest workout");
+const hevySetType = z.enum(["warmup", "normal", "failure", "dropset"]);
+const nonNeg = z.number().finite().nonnegative().max(100_000).nullable().optional();
+// Hevy accepts RPE 6-10 in half steps.
+const rpe = z.number().min(6).max(10).refine((v) => Number.isInteger(v * 2), { message: "RPE in half steps, 6-10" }).nullable().optional();
+const hevySet = z.strictObject({
+  type: hevySetType.default("normal"),
+  weight_kg: nonNeg.describe("kg (convert lb: lb / 2.2046)"),
+  reps: z.int().min(0).max(1000).nullable().optional(),
+  distance_meters: nonNeg,
+  duration_seconds: nonNeg,
+  rpe,
+});
+// An exercise is named by its Hevy template id, or by title (the phone matches it to your Hevy exercise library).
+const exerciseRef = {
+  exercise_template_id: z.string().trim().min(1).max(64).optional(),
+  title: z.string().trim().min(1).max(120).optional().describe("Exercise name as in Hevy, e.g. Bench Press (Barbell); used when the template id is unknown"),
+  superset_id: z.int().min(0).max(100).nullable().optional(),
+  notes: z.string().max(2000).optional(),
+};
+const hasExercise = (e: { exercise_template_id?: string; title?: string }) => Boolean(e.exercise_template_id || e.title);
+const workoutExercise = z.strictObject({ ...exerciseRef, sets: z.array(hevySet).min(1).max(50) })
+  .refine(hasExercise, { message: "Pass exercise_template_id or title" });
+const routineSet = hevySet.omit({ rpe: true });
+const routineExercise = z.strictObject({
+  ...exerciseRef,
+  rest_seconds: z.int().min(0).max(3600).nullable().optional(),
+  sets: z.array(routineSet).min(1).max(50),
+}).refine(hasExercise, { message: "Pass exercise_template_id or title" });
+
+// Calendar events from "From the phone" carry short ids like ev-3fa9c1 (the app maps them back to EventKit).
+const eventRef = z.string().trim().regex(/^ev-[0-9a-f]{6,8}$/, { message: "Use the event id from \"From the phone\", e.g. ev-3fa9c1" })
+  .describe("The [ev-...] id shown with the event in \"From the phone\"");
+const eventFields = {
+  title: z.string().trim().min(1).max(200).optional(),
+  start: dateTime.optional(),
+  end: dateTime.optional(),
+  all_day: z.boolean().optional(),
+  location: z.string().max(300).nullable().optional().describe("null clears it"),
+  notes: z.string().max(2000).nullable().optional().describe("null clears them"),
+  calendar: z.string().trim().min(1).max(100).optional().describe("Calendar name; omit for the default calendar"),
+};
 
 export const TOOLS = {
   create_area: tool({
@@ -508,7 +581,121 @@ export const TOOLS = {
     schema: z.strictObject({ id: uuid }),
     toRpc: (i) => ({ fn: "ai_delete_log", args: { p_id: i.id } }),
   }),
+
+  // ---- Hevy and Calendar (device-only: proposed in chat, applied on the phone after the user taps Confirm) ----
+  hevy_update_workout: tool({
+    description: "Propose a change to a logged Hevy workout: rename it, change its description or times, or replace its exercises. Nothing changes until the user taps Confirm on the phone. workout_id is the hevy_id from query_area (gym area) or \"last\" for the newest workout. Without exercises, every exercise and set is kept as it is.",
+    schema: z.strictObject({
+      workout_id: hevyRef,
+      current_title: z.string().trim().max(200).optional().describe("The workout's title now (from query_area), shown on the card"),
+      title: z.string().trim().min(1).max(200).optional(),
+      description: z.string().max(2000).nullable().optional(),
+      start_time: dateTime.optional(),
+      end_time: dateTime.optional(),
+      exercises: z.array(workoutExercise).min(1).max(40).optional().describe("Full new exercise list (replaces all). Only sets the user stated."),
+    }).refine((i) => i.title !== undefined || i.description !== undefined || i.start_time || i.end_time || i.exercises,
+      { message: "Pass at least one change" })
+      .refine((i) => timeOrder(i.start_time, i.end_time), { message: "end_time must be after start_time" }),
+    propose: (i) => {
+      const which = i.workout_id === "last" ? "your last Hevy workout" : i.current_title ? `Hevy workout ${quoted(i.current_title)}` : "the Hevy workout";
+      const others = [i.description !== undefined && "description", (i.start_time || i.end_time) && "times",
+        i.exercises && plural(i.exercises.length, "exercise")].filter(Boolean);
+      const summary = i.title
+        ? `Rename ${which} to ${quoted(i.title)}${others.length ? ` and update ${others.join(", ")}` : ""}`
+        : `Update ${which}: ${others.join(", ")}`;
+      return { type: "hevy.workout.update", summary, payload: payloadOf(i, ["start_time", "end_time"]) };
+    },
+  }),
+
+  hevy_create_workout: tool({
+    description: "Propose logging a finished workout in Hevy. Nothing is saved until the user taps Confirm on the phone. Use only exercises, sets, weights and times the user stated; ask for anything missing (never invent completion data).",
+    schema: z.strictObject({
+      title: z.string().trim().min(1).max(200),
+      description: z.string().max(2000).optional(),
+      start_time: dateTime,
+      end_time: dateTime,
+      is_private: z.boolean().optional(),
+      exercises: z.array(workoutExercise).min(1).max(40),
+    }).refine((i) => timeOrder(i.start_time, i.end_time), { message: "end_time must be after start_time" }),
+    propose: (i) => ({
+      type: "hevy.workout.create",
+      summary: `Log Hevy workout ${quoted(i.title)} (${plural(i.exercises.length, "exercise")})`,
+      payload: payloadOf(i, ["start_time", "end_time"]),
+    }),
+  }),
+
+  hevy_create_routine: tool({
+    description: "Propose a new Hevy routine (a workout plan). Nothing is saved until the user taps Confirm on the phone.",
+    schema: z.strictObject({
+      title: z.string().trim().min(1).max(200),
+      notes: z.string().max(2000).optional(),
+      folder_id: z.int().positive().nullable().optional(),
+      exercises: z.array(routineExercise).min(1).max(40),
+    }),
+    propose: (i) => ({
+      type: "hevy.routine.upsert",
+      summary: `Create Hevy routine ${quoted(i.title)} (${plural(i.exercises.length, "exercise")})`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  hevy_update_routine: tool({
+    description: "Propose a change to a Hevy routine: rename it, change its notes, or replace its exercises. routine is the routine's id or its exact title. Without exercises, its exercises are kept. Nothing changes until the user taps Confirm.",
+    schema: z.strictObject({
+      routine: z.string().trim().min(1).max(200).describe("Routine id or exact title"),
+      title: z.string().trim().min(1).max(200).optional(),
+      notes: z.string().max(2000).nullable().optional(),
+      exercises: z.array(routineExercise).min(1).max(40).optional(),
+    }).refine((i) => i.title !== undefined || i.notes !== undefined || i.exercises, { message: "Pass at least one change" }),
+    propose: (i) => {
+      const others = [i.notes !== undefined && "notes", i.exercises && plural(i.exercises.length, "exercise")].filter(Boolean);
+      const summary = i.title
+        ? `Rename Hevy routine ${quoted(i.routine)} to ${quoted(i.title)}${others.length ? ` and update ${others.join(", ")}` : ""}`
+        : `Update Hevy routine ${quoted(i.routine)}: ${others.join(", ")}`;
+      return { type: "hevy.routine.upsert", summary, payload: payloadOf(i) };
+    },
+  }),
+
+  calendar_create_event: tool({
+    description: "Propose a new Calendar event. Nothing is added until the user taps Confirm on the phone. Without end, it lasts an hour (all-day events: that day).",
+    schema: z.strictObject({ ...eventFields, title: z.string().trim().min(1).max(200), start: dateTime })
+      .refine((i) => timeOrder(i.start, i.end), { message: "end must be after start" }),
+    propose: (i) => ({ type: "calendar.event.upsert", summary: `Add ${quoted(i.title)} to your calendar`, payload: payloadOf(i, ["start", "end"]) }),
+  }),
+
+  calendar_update_event: tool({
+    description: "Propose a change to a Calendar event listed in \"From the phone\" (by its ev- id): move it, rename it, change place or notes. Only the fields you pass change. Nothing changes until the user taps Confirm.",
+    schema: z.strictObject({
+      event_id: eventRef,
+      current_title: z.string().trim().max(200).optional().describe("The event's title now, shown on the card"),
+      ...eventFields,
+    }).refine((i) => Object.keys(eventFields).some((k) => (i as Record<string, unknown>)[k] !== undefined), { message: "Pass at least one change" })
+      .refine((i) => timeOrder(i.start, i.end), { message: "end must be after start" }),
+    propose: (i) => {
+      const name = i.current_title || i.title;
+      const what = i.start || i.end ? "Move" : "Update";
+      const summary = i.title && i.current_title && i.title !== i.current_title && !(i.start || i.end)
+        ? `Rename ${quoted(i.current_title)} to ${quoted(i.title)} in your calendar`
+        : `${what} ${name ? quoted(name) : "the event"} in your calendar`;
+      return { type: "calendar.event.upsert", summary, payload: payloadOf(i, ["start", "end"]) };
+    },
+  }),
+
+  calendar_delete_event: tool({
+    description: "Propose deleting a Calendar event listed in \"From the phone\" (by its ev- id). Only when the user clearly asks. Nothing is deleted until the user taps Confirm.",
+    schema: z.strictObject({ event_id: eventRef, current_title: z.string().trim().max(200).optional() }),
+    propose: (i) => ({
+      type: "calendar.event.delete",
+      summary: `Delete ${i.current_title ? quoted(i.current_title) : "the event"} from your calendar`,
+      payload: payloadOf(i),
+    }),
+  }),
 } satisfies Record<string, ToolSpec<any>>;
+
+/** Tools that only make sense with the phone (the app confirms and runs them); the MCP connector leaves them out. */
+export const DEVICE_ONLY_TOOLS: ReadonlySet<string> = new Set(
+  Object.entries(TOOLS).filter(([, t]) => "propose" in t).map(([name]) => name),
+);
 
 export type ToolName = keyof typeof TOOLS;
 
@@ -539,6 +726,18 @@ export async function runTool(
   const parsed = spec.schema.safeParse(input);
   if (!parsed.success) return { ok: false, error: `invalid_arguments: ${z.prettifyError(parsed.error)}` };
 
+  if (spec.propose) {
+    const p = spec.propose(parsed.data);
+    const action: ConfirmAction = { type: p.type, id: crypto.randomUUID(), needs_confirmation: true, summary: p.summary, payload: p.payload };
+    // Tell the model plainly that nothing has happened yet, so it doesn't claim the change is done.
+    return {
+      ok: true,
+      result: { action: "proposed", needs_confirmation: true, summary: p.summary,
+        note: "Not applied yet. The phone shows a card; the change runs only after the user taps Confirm." },
+      deviceAction: action,
+    };
+  }
+  if (!spec.toRpc) return { ok: false, error: `unknown_tool: ${name}` };
   const call = spec.toRpc(parsed.data);
   const { data, error } = await rpc(call.fn, call.args);
   if (error) return { ok: false, error: error.message };

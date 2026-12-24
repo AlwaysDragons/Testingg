@@ -40,7 +40,8 @@ function metricTitle(m: Record<string, unknown>): string | null {
 
 function cardFor(name: string, r: Record<string, any>): ChangeCard | null {
   const action = str(r.action);
-  if (!action || action === "none" || action === "exists" || action === "kept_manual") return null;
+  // "proposed": a Hevy or Calendar change waiting for Confirm on the phone (shown from device_actions, not as a card).
+  if (!action || action === "none" || action === "exists" || action === "kept_manual" || action === "proposed") return null;
   const deleted = action === "deleted" || action === "pending_delete";
   const act = deleted ? "deleted" : action;
 
