@@ -70,6 +70,7 @@ struct SearchView: View {
                 } header: { SectionHeader(title: label(type)) }
                 .listRowBackground(DS.Palette.surface)
             }
+            LawnBrosSearchSection(query: query)   // Lawn Bros jobs, customers, leads (only when signed in)
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
