@@ -25,4 +25,15 @@ final class PolishTests: XCTestCase {
         XCTAssertEqual(WeeklyVolumeChart.typicalVolumeKg(weeks, now: now, calendar: cal), 2000)
         XCTAssertNil(WeeklyVolumeChart.typicalVolumeKg([week(1, 3000, 3), week(0, 500, 1)], now: now, calendar: cal))
     }
+
+    // Item 81: "Things to remember" keeps memories that name the person, not lookalike words.
+    func testPersonMemoryMatching() {
+        XCTAssertTrue(PersonMemoriesSection.mentions("Jake's birthday is in May", name: "Jake"))
+        XCTAssertTrue(PersonMemoriesSection.mentions("Met jake at work", name: "Jake Smith"))
+        XCTAssertTrue(PersonMemoriesSection.mentions("Jake Smith: has two kids", name: "Jake Smith"))
+        XCTAssertFalse(PersonMemoriesSection.mentions("Order from Jakes Pizza", name: "Jake"))
+        XCTAssertFalse(PersonMemoriesSection.mentions("Also call the bank", name: "Al"))
+        XCTAssertTrue(PersonMemoriesSection.mentions("Al likes golf", name: "Al"))
+        XCTAssertFalse(PersonMemoriesSection.mentions("anything", name: "  "))
+    }
 }

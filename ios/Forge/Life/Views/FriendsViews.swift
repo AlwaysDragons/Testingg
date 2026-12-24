@@ -154,6 +154,8 @@ struct PersonDetailView: View {
                 Section { Text(notes).font(DS.Typo.body) } header: { SectionHeader(title: "Notes") }
                     .listRowBackground(DS.Palette.surface)
             }
+
+            if let name = person?.name ?? friend?.name { PersonMemoriesSection(name: name) }
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
