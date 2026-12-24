@@ -95,6 +95,7 @@ struct ChatSheet: View {
                                        undoing: chat.undoingId == m.id,
                                        onUndo: { DS.Haptics.tap(); undoError = nil; undoTarget = m },
                                        onConfirm: { pid in
+                                           guard chat.canConfirm(m.id, pid) else { return }   // double tap: one run, one haptic
                                            DS.Haptics.tap()
                                            Task { if await chat.confirm(m.id, pid) { DS.Haptics.success() } else { DS.Haptics.warning() } }
                                        },

@@ -259,6 +259,8 @@ struct LBRepeatSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var every = 14
     @State private var count = 4
+    /// Save tapped: a second tap while the sheet closes must not add the visits twice.
+    @State private var saved = false
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     var body: some View {
@@ -280,10 +282,13 @@ struct LBRepeatSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
+                        guard !saved else { return }
+                        saved = true
                         let added = LawnBrosLogic.repeats(of: job, every: every, count: count)
                         dismiss()
                         Task { await lb.addJobs(added) }
                     }
+                    .disabled(saved)
                 }
             }
         }

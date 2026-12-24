@@ -33,16 +33,10 @@ struct NutritionPageSections: View {
         .listRowBackground(DS.Palette.surface)
 
         Section {
-            HStack(spacing: DS.Space.s) {
-                ForEach(WaterAmount.quickAmounts(imperial: imperial), id: \.label) { q in
-                    Button(q.label) {
-                        DS.Haptics.tap()
-                        Task { await store.addMetric(to: area, name: "water_ml", value: q.ml, unit: "ml") }
-                    }
-                    .buttonStyle(.bordered)
-                    .tint(accent)
-                    .frame(maxWidth: .infinity, minHeight: 44)
-                }
+            // Side by side; stacked at large text sizes so "+24 fl oz" never truncates.
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: DS.Space.s) { waterButtons }
+                VStack(spacing: DS.Space.s) { waterButtons }
             }
         } header: { SectionHeader(title: "Water") }
         .listRowBackground(DS.Palette.surface)
@@ -81,6 +75,18 @@ struct NutritionPageSections: View {
         }
     }
 
+    @ViewBuilder private var waterButtons: some View {
+        ForEach(WaterAmount.quickAmounts(imperial: imperial), id: \.label) { q in
+            Button(q.label) {
+                DS.Haptics.tap()
+                Task { await store.addMetric(to: area, name: "water_ml", value: q.ml, unit: "ml") }
+            }
+            .buttonStyle(.dsSecondary(accent, size: .small))
+            .frame(maxWidth: .infinity)
+            .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
+        }
+    }
+
     private func targetColumn(_ t: Nutrition.Target) -> some View {
         let p = NutritionGoals.progress(today: t.today, goal: t.goal)
         let isWater = t.metric == "water_ml"
@@ -106,10 +112,10 @@ struct NutritionPageSections: View {
         let busy = repeating.contains(meal.id)
         let when = Summaries.relative(meal.loggedAt, now: Date()).capitalizedFirst
         return ListRow(title: meal.note, subtitle: [meal.detail, when].compactMap { $0 }.joined(separator: " · "), symbol: "fork.knife") {
-            Button(busy ? "Logging" : "Repeat") { repeatMeal(meal) }
-                .buttonStyle(.bordered)
-                .tint(accent)
-                .disabled(busy)
+            Button("Repeat") { repeatMeal(meal) }
+                .buttonStyle(.dsSecondary(accent, size: .small))
+                .dsLoading(busy)
+                .fixedSize()
                 .accessibilityLabel("Repeat \(meal.note)")
         }
     }

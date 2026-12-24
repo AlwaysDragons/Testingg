@@ -143,6 +143,19 @@ final class NutritionHealthPageTests: XCTestCase {
         XCTAssertEqual(WaterAmount.goalMl(2000, imperial: false), 2000)
     }
 
+    /// WaterAmount is an alias over WaterUnits: every screen shows the same number for the same water.
+    func testWaterAmountMatchesWaterUnits() {
+        for ml in [0.0, 150, 236.6, 999, 1900, 2500, 4321] {
+            for imperial in [true, false] {
+                XCTAssertEqual(WaterAmount.text(ml: ml, imperial: imperial), WaterUnits.text(ml: ml, imperial: imperial))
+                XCTAssertEqual(WaterAmount.number(ml: ml, imperial: imperial), WaterUnits.number(ml: ml, imperial: imperial))
+            }
+        }
+        XCTAssertEqual(WaterAmount.mlPerFlOz, WaterUnits.mlPerFlOz)
+        XCTAssertEqual(WaterAmount.quickAmounts(imperial: true).map(\.label), ["+8 fl oz", "+16 fl oz", "+24 fl oz"])
+        XCTAssertEqual(WaterAmount.quickAmounts(imperial: false).map(\.label), ["+250 ml", "+500 ml", "+750 ml"])
+    }
+
     // MARK: Health page
 
     func testStepsWeekKeepsMissingDaysEmpty() {

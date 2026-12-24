@@ -118,36 +118,29 @@ enum RecentMeals {
     }
 }
 
-/// Water in the user's units. Stored in ml always.
-// TODO unify with units helper (fl oz for imperial is being added app-wide; switch to it once it lands).
+/// Water in the user's units: a thin alias over `WaterUnits` (the one source of the conversion and
+/// formatting), kept for the callers that want labelled quick-add buttons and goals in ml.
 enum WaterAmount {
-    static let mlPerFlOz = 29.5735
+    static var mlPerFlOz: Double { WaterUnits.mlPerFlOz }
 
-    static func flOz(_ ml: Double) -> Double { ml / mlPerFlOz }
-    static func ml(flOz: Double) -> Double { flOz * mlPerFlOz }
+    static func flOz(_ ml: Double) -> Double { WaterUnits.display(ml: ml, imperial: true) }
+    static func ml(flOz: Double) -> Double { WaterUnits.toMl(flOz, imperial: true) }
 
     /// "750 ml" / "25 fl oz".
-    static func text(ml: Double, imperial: Bool) -> String {
-        "\(number(ml: ml, imperial: imperial)) \(unit(imperial: imperial))"
-    }
+    static func text(ml: Double, imperial: Bool) -> String { WaterUnits.text(ml: ml, imperial: imperial) }
 
     /// Just the number in the user's unit ("750" / "25").
-    static func number(ml: Double, imperial: Bool) -> String {
-        guard imperial else { return Summaries.number(ml.rounded()) }
-        let oz = flOz(ml)
-        return Summaries.number(oz < 10 ? (oz * 10).rounded() / 10 : oz.rounded())
-    }
+    static func number(ml: Double, imperial: Bool) -> String { WaterUnits.number(ml: ml, imperial: imperial) }
 
-    static func unit(imperial: Bool) -> String { imperial ? "fl oz" : "ml" }
+    static func unit(imperial: Bool) -> String { WaterUnits.unit(imperial: imperial) }
 
     /// Quick-add buttons: a glass, a bottle, a big bottle. Values are ml to store.
     static func quickAmounts(imperial: Bool) -> [(label: String, ml: Double)] {
-        if imperial {
-            return [8.0, 16, 24].map { oz in (label: "+\(Int(oz)) fl oz", ml: (oz * mlPerFlOz).rounded()) }
+        WaterUnits.quickAmounts(imperial: imperial).map { v in
+            (label: "+\(Int(v)) \(WaterUnits.unit(imperial: imperial))", ml: WaterUnits.toMl(v, imperial: imperial).rounded())
         }
-        return [250.0, 500, 750].map { v in (label: "+\(Int(v)) ml", ml: v) }
     }
 
     /// A goal typed in the user's unit, as ml to store.
-    static func goalMl(_ typed: Double, imperial: Bool) -> Double { imperial ? ml(flOz: typed).rounded() : typed }
+    static func goalMl(_ typed: Double, imperial: Bool) -> Double { WaterUnits.toMl(typed, imperial: imperial).rounded() }
 }

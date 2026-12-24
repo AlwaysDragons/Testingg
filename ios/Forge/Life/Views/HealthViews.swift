@@ -147,16 +147,24 @@ struct NutritionSection: View {
     let area: Area
     @State private var showLog = false
 
+    /// The number and "of goal" text for a target column. Water is stored in ml and converted once here
+    /// (fl oz when imperial is on); converting a target already in display units would show 32 fl oz as "1".
+    static func columnText(_ t: Nutrition.Target, imperial: Bool) -> (today: String, goal: String) {
+        if WaterUnits.isMl(t.unit) {
+            return (WaterUnits.number(ml: t.today, imperial: imperial), WaterUnits.text(ml: t.goal, imperial: imperial))
+        }
+        return (Summaries.number(t.today), "\(Summaries.number(t.goal)) \(t.unit)")
+    }
+
     var body: some View {
         let accent = DS.Palette.area(for: area)
-        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area)).map { $0.inDisplayUnits(imperial: model.useLbs) }
+        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
         Section {
             HStack {
                 ForEach(targets) { t in
-                    // Water in fl oz when imperial is on (stored in ml).
-                    let water = t.metric == "water_ml"
-                    let today = water ? WaterAmount.number(ml: t.today, imperial: model.useLbs) : Summaries.number(t.today)
-                    let goal = water ? WaterAmount.text(ml: t.goal, imperial: model.useLbs) : "\(Summaries.number(t.goal)) \(t.unit)"
+                    let text = Self.columnText(t, imperial: model.useLbs)
+                    let today = text.today
+                    let goal = text.goal
                     VStack(spacing: DS.Space.xs) {
                         ProgressRing(progress: t.progress, accent: accent, lineWidth: 5, size: 44)
                         Text(today).font(DS.Typo.bodyEmphasis).monospacedDigit()
@@ -198,7 +206,7 @@ struct NutritionLogSheet: View {
                     HStack {
                         ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
                             Button(q.label) { log("water_ml", q.ml, "ml") }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.dsSecondary(size: .small))
                                 .frame(maxWidth: .infinity)
                         }
                     }

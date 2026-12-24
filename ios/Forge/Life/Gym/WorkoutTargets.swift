@@ -61,6 +61,11 @@ struct NextWorkoutSection: View {
     var body: some View {
         let lbs = model.useLbs
         Section {
+            // The one-line reason gets its own row instead of stretching the header to three lines.
+            if let why = plan.subtitle {
+                Text(why).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
             ForEach(Array(plan.exercises.enumerated()), id: \.offset) { _, e in
                 let t = WorkoutTargets.target(for: e, workouts: model.workouts, lbs: lbs)
                 if let lift = model.analysis.lifts.first(where: { $0.title == e.title }) {
@@ -70,7 +75,7 @@ struct NextWorkoutSection: View {
                 }
             }
         } header: {
-            SectionHeader(title: "Next workout · \(plan.title)" + (plan.subtitle.map { " · \($0)" } ?? ""))
+            SectionHeader(title: "Next workout · \(plan.title)")
         } footer: {
             Text(model.useLbs
                  ? "All reps hit last time: +5 lb upper body, +10 lb lower body. Missed reps: same weight. Missed twice in a row: 10% lighter."
@@ -92,11 +97,12 @@ struct NextWorkoutSection: View {
         .accessibilityHint(t.map(reason) ?? "")
     }
 
-    /// "Last 135 × 8, 8, 8 · Dec 17 · all reps"
+    /// "Last 135 × 8, 8, 8 · Dec 17" (one line: the arrow and colour on the right say up / hold / down,
+    /// and VoiceOver reads the reason).
     private func detail(_ t: Progression.Target) -> String {
         let reps = t.lastReps.map(String.init).joined(separator: ", ")
         let when = t.lastDate.formatted(.dateTime.month(.abbreviated).day())
-        return "Last \(Progression.format(t.lastWeight)) × \(reps) · \(when) · " + reason(t)
+        return "Last \(Progression.format(t.lastWeight)) × \(reps) · \(when)"
     }
 
     private func reason(_ t: Progression.Target) -> String {

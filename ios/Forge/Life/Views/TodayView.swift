@@ -45,7 +45,7 @@ struct TodayView: View {
             .refreshable { await store.reloadAll() }
             .environment(undo)
             .duplicateLinkSync()   // linked season-plan tasks and reminders finish together
-            .safeAreaInset(edge: .bottom) { UndoBar(undo: undo) }
+            .dsBottomDock(isPresented: undo.pending != nil) { UndoBar(undo: undo) }
             .sheet(item: $editingReminder) { ReminderEditor(reminder: $0) }
             .sheet(isPresented: $showPlan) { PlanDaySheet() }
             .sheet(item: $reviewQueue) { OverdueReviewSheet(ids: $0.ids) }

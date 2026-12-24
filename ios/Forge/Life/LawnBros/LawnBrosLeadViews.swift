@@ -61,9 +61,44 @@ struct LBCallTextButtons: View {
                 .foregroundStyle(DS.Palette.accent)
                 .frame(width: 36, height: 36)
                 .background(DS.Palette.accent.opacity(0.12), in: Circle())
+                .frame(minWidth: 44, minHeight: 44)   // 44 pt touch target around the 36 pt badge
+                .contentShape(Rectangle())
         }
         .buttonStyle(.borderless)
         .accessibilityLabel(label)
+    }
+}
+
+/// Call and Text for a row without putting more controls on it: long-press menu and a leading swipe.
+/// Both only open Phone / Messages (the text prefilled); nothing is sent. No phone, no actions.
+struct LBContactActions: ViewModifier {
+    let phone: String
+    var text: String? = nil
+    @Environment(\.openURL) private var openURL
+
+    func body(content: Content) -> some View {
+        let tel = LawnBrosLogic.digits(phone).isEmpty ? nil : LawnBrosLogic.telURL(phone)
+        let sms = LawnBrosLogic.digits(phone).isEmpty ? nil : LawnBrosLogic.smsURL(phone, body: text)
+        if tel == nil && sms == nil {
+            content
+        } else {
+            content
+                .contextMenu {
+                    if let tel { Button("Call", systemImage: "phone") { openURL(tel) } }
+                    if let sms { Button("Text", systemImage: "message") { openURL(sms) } }
+                }
+                .swipeActions(edge: .leading) {
+                    if let sms { Button("Text", systemImage: "message") { openURL(sms) }.tint(DS.Palette.accent) }
+                    if let tel { Button("Call", systemImage: "phone") { openURL(tel) }.tint(DS.Palette.positive) }
+                }
+        }
+    }
+}
+
+extension View {
+    /// Call / Text in the long-press menu and a leading swipe (opens Phone or Messages; you press send).
+    func lbContactActions(phone: String, text: String? = nil) -> some View {
+        modifier(LBContactActions(phone: phone, text: text))
     }
 }
 
@@ -87,9 +122,9 @@ struct LBWrapRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(DS.Typo.body)
                     .foregroundStyle(dimmed ? DS.Palette.secondary : DS.Palette.primary)
-                    .lineLimit(2)
+                    .dsLineLimit(2)   // more lines at accessibility text sizes
                 if let subtitle {
-                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(2)
+                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)

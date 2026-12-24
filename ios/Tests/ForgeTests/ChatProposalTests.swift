@@ -82,7 +82,7 @@ final class ChatProposalTests: XCTestCase {
     }
 
     func testRenameKeepsEveryExerciseAndSet() throws {
-        let body = HevyWriter.workoutUpdateBody(existing: hevyWorkout, title: "Onelife day 31")
+        let body = try HevyWriter.workoutUpdateBody(existing: hevyWorkout, title: "Onelife day 31")
         let w = try XCTUnwrap(body["workout"] as? [String: Any])
         XCTAssertEqual(w["title"] as? String, "Onelife day 31")
         XCTAssertEqual(w["description"] as? String, "Felt strong")
@@ -113,14 +113,42 @@ final class ChatProposalTests: XCTestCase {
     }
 
     func testUpdateBodyChangesOnlyWhatWasAsked() throws {
-        let cleared = HevyWriter.workoutUpdateBody(existing: hevyWorkout, description: .some(nil), startTime: "2026-12-23T22:00:00Z")
+        let cleared = try HevyWriter.workoutUpdateBody(existing: hevyWorkout, description: .some(nil), startTime: "2026-12-23T22:00:00Z")
         let w = try XCTUnwrap(cleared["workout"] as? [String: Any])
         XCTAssertEqual(w["title"] as? String, "Push")
         XCTAssertTrue(w["description"] is NSNull)
         XCTAssertEqual(w["start_time"] as? String, "2026-12-23T22:00:00Z")
         XCTAssertEqual(w["end_time"] as? String, "2026-12-24T00:10:00+00:00")
-        let replaced = HevyWriter.workoutUpdateBody(existing: hevyWorkout, exercises: [["exercise_template_id": "X", "sets": [Any]()]])
+        let replaced = try HevyWriter.workoutUpdateBody(existing: hevyWorkout, exercises: [["exercise_template_id": "X", "sets": [Any]()]])
         XCTAssertEqual(((replaced["workout"] as? [String: Any])?["exercises"] as? [[String: Any]])?.count, 1)
+    }
+
+    /// A PUT replaces the whole workout, so a copy Hevy sent without readable exercises or sets is never sent back.
+    func testIncompleteCopyNeverSendsAnEmptyList() throws {
+        var noExercises = hevyWorkout; noExercises["exercises"] = nil
+        var empty = hevyWorkout; empty["exercises"] = [Any]()
+        var garbled = hevyWorkout; garbled["exercises"] = "oops"
+        var mixed = hevyWorkout; mixed["exercises"] = [(hevyWorkout["exercises"] as! [Any])[0], 42]
+        var noSets = hevyWorkout
+        var ex = hevyWorkout["exercises"] as! [[String: Any]]; ex[1]["sets"] = nil; noSets["exercises"] = ex
+        var noTemplate = hevyWorkout
+        var ex2 = hevyWorkout["exercises"] as! [[String: Any]]; ex2[0]["exercise_template_id"] = NSNull(); noTemplate["exercises"] = ex2
+        for broken in [noExercises, empty, garbled, mixed, noSets, noTemplate] {
+            XCTAssertThrowsError(try HevyWriter.workoutUpdateBody(existing: broken, title: "x")) {
+                XCTAssertEqual($0 as? HevyWriter.WriteError, .incomplete("the workout"))
+            }
+        }
+        XCTAssertThrowsError(try HevyWriter.routineUpdateBody(existing: ["id": "r1", "title": "Push A"], title: "Push B"))
+        // An explicit, confirmed exercise list doesn't depend on Hevy's copy.
+        XCTAssertNoThrow(try HevyWriter.workoutUpdateBody(existing: noExercises, exercises: [["exercise_template_id": "X", "sets": [Any]()]]))
+    }
+
+    func testKeyNeverInErrorText() {
+        let key = "hevy-secret-key-123456"
+        XCTAssertEqual(HevyWriter.redacting(key, in: "bad key hevy-secret-key-123456"), "bad key •••")
+        let message = HevyWriter.WriteError.http(500, HevyWriter.redacting(key, in: "echo: \(key)")).errorDescription ?? ""
+        XCTAssertFalse(message.contains(key))
+        XCTAssertFalse((HevyWriter.WriteError.http(401, key).errorDescription ?? "").contains(key))
     }
 
     func testRequestBuilding() throws {
@@ -175,7 +203,7 @@ final class ChatProposalTests: XCTestCase {
         let set: [String: Any] = ["index": 0, "type": "normal", "weight_kg": 80, "reps": 8]
         let exercise: [String: Any] = ["index": 0, "title": "Bench", "exercise_template_id": "79D0BB3A", "rest_seconds": 120, "sets": [set]]
         let existing: [String: Any] = ["id": "r1", "title": "Push A", "notes": "Heavy", "folder_id": 4, "exercises": [exercise]]
-        let r = try XCTUnwrap(HevyWriter.routineUpdateBody(existing: existing, title: "Push B")["routine"] as? [String: Any])
+        let r = try XCTUnwrap(try HevyWriter.routineUpdateBody(existing: existing, title: "Push B")["routine"] as? [String: Any])
         XCTAssertEqual(r["title"] as? String, "Push B")
         XCTAssertEqual(r["notes"] as? String, "Heavy")
         XCTAssertNil(r["folder_id"])
@@ -221,6 +249,20 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(ChatStore.proposalError(CalendarService.ProposalError.eventNotFound), "Couldn't find that event. It may have been moved or deleted.")
         XCTAssertEqual(ChatStore.proposalError(APIError.missingKey("Hevy")), "Add your Hevy API key in Settings first.")
         XCTAssertEqual(ChatStore.proposalError(NSError(domain: "x", code: 1)), "That didn't work. Try again.")
+    }
+
+    /// A new workout or routine that timed out may already be in Hevy: say so instead of inviting a duplicate.
+    func testTimedOutCreateWarnsBeforeRetry() {
+        let log = ProposedAction(id: "1", kind: .hevyWorkoutCreate, summary: "Log", payload: [:])
+        let newRoutine = ProposedAction(id: "2", kind: .hevyRoutineUpsert, summary: "Save", payload: ["title": .string("Push A")])
+        let editRoutine = ProposedAction(id: "3", kind: .hevyRoutineUpsert, summary: "Save", payload: ["routine": .string("Push A")])
+        let rename = ProposedAction(id: "4", kind: .hevyWorkoutUpdate, summary: "Rename", payload: ["title": .string("x")])
+        let timeout = URLError(.timedOut)
+        XCTAssertTrue(ChatStore.proposalError(timeout, for: log).hasPrefix("Hevy may have saved it"))
+        XCTAssertTrue(ChatStore.proposalError(URLError(.networkConnectionLost), for: newRoutine).hasPrefix("Hevy may have saved it"))
+        XCTAssertEqual(ChatStore.proposalError(timeout, for: editRoutine), ChatStore.proposalError(timeout))   // a PUT is safe to repeat
+        XCTAssertEqual(ChatStore.proposalError(timeout, for: rename), ChatStore.proposalError(timeout))
+        XCTAssertEqual(ChatStore.proposalError(HevyWriter.WriteError.http(401, ""), for: log), "Hevy didn't accept the API key. Check it in Settings.")
     }
 
     func testChatLineKeepsProposalsWhenTheSavedRowReplacesIt() {

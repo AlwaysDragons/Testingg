@@ -439,6 +439,12 @@ final class ChatStore {
         messageIndex(messageId, proposalId).flatMap { i in messages[i].proposals.first { $0.id == proposalId } }
     }
 
+    /// True while the card can still run (waiting or failed): a second tap during a run is ignored.
+    func canConfirm(_ messageId: UUID, _ proposalId: String) -> Bool {
+        guard let p = proposal(messageId, proposalId) else { return false }
+        switch p.state { case .pending, .failed: return true; default: return false }
+    }
+
     /// You tapped Confirm: run the change on this phone and show how it went on the card. Returns true on success.
     @discardableResult
     func confirm(_ messageId: UUID, _ proposalId: String) async -> Bool {
@@ -454,9 +460,19 @@ final class ChatStore {
             updateProposal(messageId, proposalId) { $0.state = .done(out.message); $0.undo = out.undo }
             return true
         } catch {
-            updateProposal(messageId, proposalId) { $0.state = .failed(Self.proposalError(error)) }
+            updateProposal(messageId, proposalId) { $0.state = .failed(Self.proposalError(error, for: p)) }
             return false
         }
+    }
+
+    /// Like `proposalError`, but a new Hevy workout or routine whose request timed out or lost its connection
+    /// may already be saved (Hevy can't delete through its API), so "Try again" would make a duplicate.
+    nonisolated static func proposalError(_ error: Error, for p: ProposedAction) -> String {
+        let creates = p.kind == .hevyWorkoutCreate || (p.kind == .hevyRoutineUpsert && p.string("routine") == nil)
+        let code = (error as? URLError)?.code
+        let uncertain = code == .timedOut || code == .networkConnectionLost || mayStillBeRunning(error)
+        if creates && uncertain { return "Hevy may have saved it before the connection dropped. Check Hevy before trying again." }
+        return proposalError(error)
     }
 
     func cancel(_ messageId: UUID, _ proposalId: String) {

@@ -49,6 +49,11 @@ struct SearchView: View {
                                actionTitle: "Ask the assistant") { chat.open() }
                 }
                 .listRowBackground(DS.Palette.surface)
+            } else if results.isEmpty && smart.isSearching && !LawnBrosSearchSection.hasHits(query) {
+                // First search still running: a skeleton instead of a blank page.
+                Section { DSSkeleton(lines: 2, showsBadge: false).padding(.vertical, DS.Space.xs) }
+                    .listRowBackground(DS.Palette.surface)
+                    .accessibilityLabel("Searching")
             } else if results.isEmpty && !smart.isSearching && !LawnBrosSearchSection.hasHits(query) {   // Lawn Bros results count as matches
                 Section {
                     EmptyState(symbol: "magnifyingglass", title: "No matches for \"\(query)\"", message: "The assistant can look across everything and answer questions.",
@@ -110,8 +115,11 @@ struct SearchView: View {
                 .padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.s)
                 .foregroundStyle(selected ? Color.white : DS.Palette.primary)
                 .background(selected ? DS.Palette.accent : DS.Palette.surface, in: Capsule())
+                .frame(minHeight: DS.Layout.minTouch)   // 44 pt touch target around the chip
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     @ViewBuilder

@@ -43,6 +43,7 @@ struct LawnBrosTodaySection: View {
                 Section {
                     ForEach(jobs) { j in
                         Button { sheet = .job(j.id) } label: { LBTodayJobRow(job: j, accent: accent) }.buttonStyle(.plain)
+                            .lbContactActions(phone: j.phone)   // long-press / swipe: call or text the customer
                     }
                     ForEach(tasks) { t in LBTaskRow(task: t, accent: accent) }
                     if let area {

@@ -55,4 +55,16 @@ final class WaterUnitsTests: XCTestCase {
         XCTAssertEqual(710 * chart.scale, 24, accuracy: 0.1)
         XCTAssertEqual(ChartSeries.displayUnit("ml", lbs: false).unit, "ml")
     }
+
+    /// Nutrition card on Health / Area: water shows in fl oz once, never converted twice.
+    func testNutritionColumnConvertsWaterOnce() {
+        let water = Nutrition.Target(metric: "water_ml", label: "Water", unit: "ml", goal: 2500, today: 946.35)
+        XCTAssertEqual(NutritionSection.columnText(water, imperial: true).today, "32")
+        XCTAssertEqual(NutritionSection.columnText(water, imperial: true).goal, "85 fl oz")
+        XCTAssertEqual(NutritionSection.columnText(water, imperial: false).today, "946")
+        XCTAssertEqual(NutritionSection.columnText(water, imperial: false).goal, "2500 ml")
+        let protein = Nutrition.Target(metric: "protein_g", label: "Protein", unit: "g", goal: 140, today: 80)
+        XCTAssertEqual(NutritionSection.columnText(protein, imperial: true).today, "80")
+        XCTAssertEqual(NutritionSection.columnText(protein, imperial: true).goal, "140 g")
+    }
 }

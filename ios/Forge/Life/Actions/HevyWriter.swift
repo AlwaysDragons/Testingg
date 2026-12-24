@@ -16,6 +16,8 @@ struct HevyWriter {
         case unknownExercise(String)
         case http(Int, String)
         case badResponse
+        /// Hevy's copy came back without readable exercises or sets: nothing is sent, so a PUT can't drop them.
+        case incomplete(String)
 
         var errorDescription: String? {
             switch self {
@@ -28,6 +30,7 @@ struct HevyWriter {
                 if code == 429 { return "Hevy is busy. Try again in a minute." }
                 return message.isEmpty ? "Hevy returned an error (\(code))." : "Hevy: \(message)"
             case .badResponse: return "Hevy sent an unexpected response."
+            case .incomplete(let what): return "Hevy sent \(what) without all its exercises, so nothing was changed."
             }
         }
     }
@@ -55,7 +58,9 @@ struct HevyWriter {
         let data = try body.map { try JSONSerialization.data(withJSONObject: $0) }
         let (out, resp) = try await session.data(for: Self.request(method, path, apiKey: apiKey, query: query, body: data))
         guard let http = resp as? HTTPURLResponse else { throw WriteError.badResponse }
-        guard (200..<300).contains(http.statusCode) else { throw WriteError.http(http.statusCode, Self.errorText(out)) }
+        guard (200..<300).contains(http.statusCode) else {
+            throw WriteError.http(http.statusCode, Self.redacting(apiKey, in: Self.errorText(out)))
+        }
         if out.isEmpty { return [String: Any]() }
         return (try? JSONSerialization.jsonObject(with: out)) ?? [String: Any]()
     }
@@ -64,6 +69,11 @@ struct HevyWriter {
     static func errorText(_ data: Data) -> String {
         if let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any], let e = o["error"] as? String { return String(e.prefix(200)) }
         return String(String(decoding: data, as: UTF8.self).prefix(200))
+    }
+
+    /// The key never shows in error text, even if a response echoes it back.
+    static func redacting(_ key: String, in text: String) -> String {
+        key.count >= 8 ? text.replacingOccurrences(of: key, with: "•••") : text
     }
 
     // MARK: Reading
@@ -173,11 +183,25 @@ struct HevyWriter {
         return out
     }
 
+    /// Every exercise and set from Hevy's copy, ready to send back. Throws (so nothing is sent) when the copy has
+    /// no exercises, one that isn't readable, one without a template id, or one whose sets aren't readable:
+    /// Hevy's PUT replaces the whole list, so a partial copy would delete the rest.
+    static func keptExercises(_ existing: [String: Any], routine: Bool) throws -> [[String: Any]] {
+        let what = routine ? "the routine" : "the workout"
+        guard let list = existing["exercises"] as? [[String: Any]], !list.isEmpty else { throw WriteError.incomplete(what) }
+        return try list.map { e in
+            guard let template = e["exercise_template_id"] as? String, !template.isEmpty,
+                  e["sets"] is [[String: Any]] else { throw WriteError.incomplete(what) }
+            return exerciseBody(e, routine: routine)
+        }
+    }
+
     /// The PUT body for a workout: everything from Hevy's copy, with only the changed fields replaced.
-    /// `description`: nil leaves it, `.some(nil)` clears it. `exercises` nil keeps every exercise and set unchanged.
+    /// `description`: nil leaves it, `.some(nil)` clears it. `exercises` nil keeps every exercise and set unchanged
+    /// (and throws if Hevy's copy of them isn't complete).
     static func workoutUpdateBody(existing: [String: Any], title: String? = nil, description: String?? = nil,
-                                  startTime: String? = nil, endTime: String? = nil, exercises: [[String: Any]]? = nil) -> [String: Any] {
-        let current = ((existing["exercises"] as? [[String: Any]]) ?? []).map { exerciseBody($0, routine: false) }
+                                  startTime: String? = nil, endTime: String? = nil, exercises: [[String: Any]]? = nil) throws -> [String: Any] {
+        let current = try exercises ?? keptExercises(existing, routine: false)
         let workout: [String: Any] = [
             "title": title ?? (existing["title"] as? String) ?? "Workout",
             "description": description.map { value($0) } ?? value(existing["description"]),
@@ -185,7 +209,7 @@ struct HevyWriter {
             "end_time": endTime.map { $0 as Any } ?? value(existing["end_time"]),
             // Hevy's read API may not return it; a workout you made private stays private only if it does.
             "is_private": (existing["is_private"] as? Bool) ?? false,
-            "exercises": exercises ?? current,
+            "exercises": current,
         ]
         return ["workout": workout]
     }
@@ -197,12 +221,12 @@ struct HevyWriter {
     }
 
     /// The PUT body for a routine (Hevy doesn't take folder_id on update).
-    static func routineUpdateBody(existing: [String: Any], title: String? = nil, notes: String?? = nil, exercises: [[String: Any]]? = nil) -> [String: Any] {
-        let current = ((existing["exercises"] as? [[String: Any]]) ?? []).map { exerciseBody($0, routine: true) }
+    static func routineUpdateBody(existing: [String: Any], title: String? = nil, notes: String?? = nil, exercises: [[String: Any]]? = nil) throws -> [String: Any] {
+        let current = try exercises ?? keptExercises(existing, routine: true)
         return ["routine": [
             "title": title ?? (existing["title"] as? String) ?? "Routine",
             "notes": notes.map { value($0) } ?? value(existing["notes"]),
-            "exercises": exercises ?? current,
+            "exercises": current,
         ] as [String: Any]]
     }
 

@@ -10,6 +10,18 @@ final class LawnBrosTests: XCTestCase {
                     "duration": .int(duration), "oneTime": .bool(oneTime)])
     }
 
+    // MARK: Call / text links (open Phone or Messages prefilled; never sent)
+
+    func testContactLinksArePrefilledNotSent() {
+        XCTAssertEqual(LawnBrosLogic.telURL("+1 (205) 555-0142")?.absoluteString, "tel:2055550142")
+        let sms = LawnBrosLogic.smsURL("205-555-0142", body: "Hi Ann, about the mowing & edging?")?.absoluteString ?? ""
+        XCTAssertTrue(sms.hasPrefix("sms:2055550142&body="))
+        XCTAssertFalse(sms.contains(" "))
+        XCTAssertTrue(sms.contains("%26"))   // "&" in the text is encoded, so the body isn't cut off
+        XCTAssertEqual(LawnBrosLogic.smsURL("2055550142")?.absoluteString, "sms:2055550142")
+        XCTAssertEqual(LawnBrosLogic.digits("no phone"), "")
+    }
+
     // MARK: Rebook list
 
     func testRebookListSkipsOneTimeCustomers() {
