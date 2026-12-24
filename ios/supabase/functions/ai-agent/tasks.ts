@@ -151,6 +151,8 @@ TASKS.weekly_review = {
   Start each with its area name and a colon, e.g. "Gym: 3 of 4 workouts" or "Lawn Bros: 2 overdue jobs", so the week reads area by area. Cover each active area at most once per list.
 - focus: one sentence suggesting next week's focus.
 - suggestions: up to 5 concrete items for next week, each with an existing area name and a short title. Only suggest; don't create anything.
+- areas: the same week grouped by area, one entry per active area that had something to report (up to 8), using the area's exact name.
+  Each has wins and misses (up to 3 each, short phrases without the area prefix) and next: one short next step for that area. Leave a list empty rather than pad it.
 - Never invent numbers; quote only what the tool returned.`,
   prompt: (p) => `Weekly review${typeof p.week_start === "string" ? ` for the week starting ${p.week_start}` : ""}.`,
   tools: READ_ONLY_TOOLS,
@@ -160,6 +162,13 @@ TASKS.weekly_review = {
     misses: z.array(z.string().max(120)).max(5),
     focus: z.string().trim().max(240),
     suggestions: z.array(z.strictObject({ area: z.string().max(60), title: z.string().trim().min(1).max(120) })).max(5),
+    // Optional so older prompts/results still validate; older apps ignore it.
+    areas: z.array(z.strictObject({
+      area: z.string().trim().min(1).max(60),
+      wins: z.array(z.string().trim().min(1).max(120)).max(3),
+      misses: z.array(z.string().trim().min(1).max(120)).max(3),
+      next: z.string().trim().max(160),
+    })).max(8).optional(),
   })),
   effort: "medium",
 };

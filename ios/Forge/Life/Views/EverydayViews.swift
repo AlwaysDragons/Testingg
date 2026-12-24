@@ -324,14 +324,43 @@ struct WeeklyReviewView: View {
 }
 
 /// Summary, wins, misses and next week's focus (shared by this week and past weeks).
+/// With a per-area breakdown from the server, wins, misses and a next step show grouped by area.
 private struct ReviewSections: View {
     let review: WeeklyReview
+    @Environment(LifeStore.self) private var store
+
+    private func accent(_ name: String) -> Color {
+        let a = store.area(named: name)
+        return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
+    }
 
     var body: some View {
         if !review.summary.isEmpty {
             Section { Text(review.summary).font(DS.Typo.body) }
                 .listRowBackground(DS.Palette.surface)
         }
+        let groups = review.areaGroups
+        if !groups.isEmpty {
+            ForEach(groups, id: \.self) { g in
+                Section {
+                    ForEach(g.wins, id: \.self) { ListRow(title: $0, symbol: "checkmark", accent: DS.Palette.positive) }
+                    ForEach(g.misses, id: \.self) { ListRow(title: $0, symbol: "circle.dashed") }
+                    if !g.next.isEmpty { ListRow(title: g.next, subtitle: "Next step", symbol: "arrow.right.circle", accent: accent(g.area)) }
+                } header: { SectionHeader(title: g.area) }
+                .listRowBackground(DS.Palette.surface)
+            }
+        } else {
+            flatLists
+        }
+        if !review.focus.isEmpty {
+            Section {
+                Text(review.focus).font(DS.Typo.body)
+            } header: { SectionHeader(title: groups.isEmpty ? "Next step" : "Next week's focus") }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    @ViewBuilder private var flatLists: some View {
         if !review.wins.isEmpty {
             Section {
                 ForEach(review.wins, id: \.self) { ListRow(title: $0, symbol: "checkmark", accent: DS.Palette.positive) }
@@ -342,12 +371,6 @@ private struct ReviewSections: View {
             Section {
                 ForEach(review.misses, id: \.self) { ListRow(title: $0, symbol: "circle.dashed") }
             } header: { SectionHeader(title: "Missed") }
-            .listRowBackground(DS.Palette.surface)
-        }
-        if !review.focus.isEmpty {
-            Section {
-                Text(review.focus).font(DS.Typo.body)
-            } header: { SectionHeader(title: "Next step") }
             .listRowBackground(DS.Palette.surface)
         }
     }
@@ -388,6 +411,8 @@ private struct WeeklyReviewEditor: View {
                         r.summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
                         r.wins = Self.lines(wins)
                         r.misses = Self.lines(misses)
+                        // Edited wins or misses replace the per-area breakdown, so your edits are what shows.
+                        if r.wins != review.wins || r.misses != review.misses { r.areas = nil }
                         r.focus = focus.trimmingCharacters(in: .whitespacesAndNewlines)
                         onSave(r)
                         DS.Haptics.success()
