@@ -97,3 +97,7 @@
 - Chat replies are easier to read: paragraphs get spacing, bullets get a hanging indent with bold labels, numbered steps line up, and **bold** shows as bold instead of asterisks.
 - The assistant gets your weight unit (lb or kg) and answers in it only; longer answers are a short lead line, a few one-line bullets and one next step (server change: redeploy ai-agent).
 - Gym is part of the app now: the gym area links to native Lifts (search, 1RM chart with tap-to-inspect, top set per session), History (by month, workout detail with every set), Muscle balance (sets per muscle vs a 10-set line, gaps), Recovery plan and Ask the coach, all in the dashboard's design. The original training app is still there under "Classic training view".
+- Fixed: readiness no longer shows 100 from training load alone. It needs HRV, resting heart rate or sleep from the last 2 days; otherwise it says "Not enough data", lists each input's last reading and links to fixing Apple Health. The score uses green/amber/red with a word and opens a breakdown of each input, its date and sub-score.
+- Fixed: the assistant sees the same reminders Home does, with exact counts (all overdue listed, or "showing 15 of N"), times in 12-hour format.
+- Fixed: one weekly gym target everywhere (the gym area's weekly_target, else your training days), and the assistant is told the same number and where it comes from.
+- The assistant is told your units (lb, inches, 12-hour time).

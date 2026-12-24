@@ -78,20 +78,27 @@ enum ReminderDefaults {
 
 /// A short line for the assistant: overdue and today's open reminders (includes ones synced from Apple Reminders).
 enum ReminderContext {
+    /// The same open reminders Home and Today show (the dashboard, synced with Apple Reminders),
+    /// with exact counts so the assistant lists them all or says "N of M".
     static func line(_ reminders: [Reminder], now: Date = Date(), calendar: Calendar = .current) -> String? {
         let open = reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" }
         let endOfToday = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
         let overdue = open.filter { ($0.remindAt ?? .distantFuture) < now }.sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
         let today = open.filter { guard let at = $0.remindAt else { return false }; return at >= now && at < endOfToday }
             .sorted { ($0.remindAt ?? now) < ($1.remindAt ?? now) }
-        guard !overdue.isEmpty || !today.isEmpty else { return nil }
+        guard !overdue.isEmpty || !today.isEmpty else { return "Dashboard reminders: none overdue or due today" }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = calendar.timeZone
-        f.dateFormat = "HH:mm"
+        f.dateFormat = "h:mm a"
+        let limit = 15
+        func list(_ rs: [Reminder], time: Bool) -> String {
+            let shown = rs.prefix(limit).map { r in time ? "\(f.string(from: r.remindAt ?? now)) \(r.title)" : r.title }.joined(separator: "; ")
+            return rs.count > limit ? shown + " (showing \(limit) of \(rs.count))" : shown
+        }
         var parts: [String] = []
-        if !overdue.isEmpty { parts.append("overdue \(overdue.count): " + overdue.prefix(5).map(\.title).joined(separator: "; ")) }
-        if !today.isEmpty { parts.append("today: " + today.prefix(8).map { "\(f.string(from: $0.remindAt ?? now)) \($0.title)" }.joined(separator: "; ")) }
-        return "Reminders " + parts.joined(separator: ". ")
+        if !overdue.isEmpty { parts.append("\(overdue.count) overdue: " + list(overdue, time: false)) }
+        if !today.isEmpty { parts.append("\(today.count) due later today: " + list(today, time: true)) }
+        return "Dashboard reminders (the same list Home shows, synced with Apple Reminders; give these exact counts): " + parts.joined(separator: ". ")
     }
 }

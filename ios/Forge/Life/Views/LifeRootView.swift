@@ -222,7 +222,11 @@ extension LifeTabs {
             if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
         }
         if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
-        parts.append(model.useLbs ? "Weight unit: lb (Hevy stores kg; show lb)" : "Weight unit: kg")
+        if let gymArea = store.areas.first(where: { $0.kind == "gym" }) {
+            let t = GymTarget.effective(config: gymArea.config, trainingDays: model.trainingDays)
+            parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")
+        }
+        parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
         if let r = ReminderContext.line(store.reminders) { parts.append(r) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }

@@ -51,3 +51,13 @@ extension AppModel {
     var readinessCheck: ReadinessGate.Result { ReadinessGate.evaluate(health: health, analysis: analysis) }
     var trustedReadiness: Readiness? { demoMode ? readiness : readinessCheck.readiness }
 }
+
+/// The one weekly gym target every screen and the assistant use: the gym area's stored
+/// `weekly_target` when set, else the number of training days, else 3.
+enum GymTarget {
+    static func effective(config: JSONValue, trainingDays: Set<Int>) -> (value: Int, source: String) {
+        if let t = config["weekly_target"]?.int, t > 0 { return (t, "set as the gym area's weekly_target") }
+        if !trainingDays.isEmpty { return (trainingDays.count, "from the training days in Settings; not stored as weekly_target yet") }
+        return (3, "default; not set")
+    }
+}

@@ -11,7 +11,7 @@ enum WidgetBridge {
             if AreaLock.isLocked(area) {
                 return .init(id: area.id.uuidString, name: area.name, symbol: area.symbol, accentHex: area.accentHex, value: "–", label: "locked", progress: nil)
             }
-            let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, max(1, model.trainingDays.count)) : nil
+            let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, GymTarget.effective(config: area.config, trainingDays: model.trainingDays).value) : nil
             let h = Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
             return .init(id: area.id.uuidString, name: area.name, symbol: area.symbol, accentHex: area.accentHex,
                          value: h.value, label: h.secondary ?? h.label, progress: h.progress)
