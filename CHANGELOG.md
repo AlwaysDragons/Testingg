@@ -191,3 +191,5 @@
 - Search opens with the keyboard up.
 - Lawn Bros: always in Home's ••• menu (creates the Lawn Bros area the first time); pin it in Edit Home to get a Home card.
 - Appearance: background styles instead of plain black (Settings → Appearance → Background): Plain, Aurora (default, slow drifting colour; still with Reduce Motion or Low Power), Glow, Dusk, Area tint, plus an Accent colour. Cards are slightly see-through; text stays 4.5:1 or better.
+- Assistant: knows today's and tomorrow's Lawn Bros jobs, waiting leads and season earnings when signed in (read-only, hidden while locked, never sends messages).
+- Weekly review: wins, misses and a next step for each area.
