@@ -166,6 +166,9 @@ struct HomeView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             Text(Summaries.greeting()).font(DS.Typo.title)
+            if let late = Summaries.lateNightLine(events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil) {
+                Text(late).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
             Text(briefingText)
                 .font(DS.Typo.body)
                 .foregroundStyle(DS.Palette.secondary)

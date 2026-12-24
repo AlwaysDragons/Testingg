@@ -76,7 +76,7 @@ enum Timeline {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = calendar.timeZone
-        f.dateFormat = "HH:mm"
+        f.dateFormat = "h:mm a"
         let list = todays.prefix(12).map { $0.isAllDay ? "\($0.title) (all day)" : "\(f.string(from: $0.start))-\(f.string(from: $0.end)) \($0.title)" }
         let endOfDay = calendar.date(bySettingHour: 23, minute: 0, second: 0, of: now) ?? now   // until 23:00
         let free = freeSlots(events: todays, from: now, until: endOfDay, minMinutes: 30).prefix(6)

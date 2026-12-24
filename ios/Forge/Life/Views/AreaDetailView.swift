@@ -155,7 +155,7 @@ struct AreaDetailView: View {
         if !reminders.isEmpty {
             Section {
                 ForEach(reminders.prefix(5)) { r in
-                    ListRow(title: r.title, subtitle: r.remindAt.map { $0.formatted(date: .abbreviated, time: .shortened) }, symbol: "bell")
+                    ListRow(title: r.title, subtitle: r.remindAt.map { ReminderDates.label($0) }, symbol: "bell")
                 }
             } header: { SectionHeader(title: "Reminders") }
             .listRowBackground(DS.Palette.surface)
@@ -190,7 +190,7 @@ struct AreaDetailView: View {
         if !reminders.isEmpty {
             Section {
                 ForEach(reminders.prefix(5)) { r in
-                    ListRow(title: r.title, subtitle: r.remindAt.map { $0.formatted(date: .abbreviated, time: .shortened) }, symbol: "bell")
+                    ListRow(title: r.title, subtitle: r.remindAt.map { ReminderDates.label($0) }, symbol: "bell")
                 }
             } header: { SectionHeader(title: "Reminders") }
             .listRowBackground(DS.Palette.surface)

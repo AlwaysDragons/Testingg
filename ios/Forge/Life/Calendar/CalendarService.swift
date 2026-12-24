@@ -1,4 +1,5 @@
 import EventKit
+import CoreGraphics
 import Foundation
 import Observation
 
@@ -51,8 +52,15 @@ final class CalendarService {
         today = eventStore.events(matching: predicate).sorted { $0.startDate < $1.startDate }.map { e in
             // Occurrences of a repeating event share an identifier; the start time keeps list ids unique.
             CalEvent(id: (e.eventIdentifier ?? UUID().uuidString) + "@\(Int(e.startDate.timeIntervalSince1970))", title: e.title ?? "Event", start: e.startDate, end: e.endDate,
-                     isAllDay: e.isAllDay, calendarTitle: e.calendar?.title ?? "", colorHex: nil)
+                     isAllDay: e.isAllDay, calendarTitle: e.calendar?.title ?? "", colorHex: Self.hex(e.calendar?.cgColor))
         }
+    }
+
+    /// The calendar's own color as "#RRGGBB" (nil if it isn't plain RGB).
+    private static func hex(_ c: CGColor?) -> String? {
+        guard let comps = c?.converted(to: CGColorSpace(name: CGColorSpace.sRGB)!, intent: .defaultIntent, options: nil)?.components,
+              comps.count >= 3 else { return nil }
+        return RGB(red: Double(comps[0]), green: Double(comps[1]), blue: Double(comps[2])).hex
     }
 
     func isShown(_ c: EKCalendar) -> Bool { !hidden.contains(c.calendarIdentifier) }

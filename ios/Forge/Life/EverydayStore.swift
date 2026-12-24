@@ -50,6 +50,7 @@ final class EverydayStore {
             // Signed out: the cached weekly review is that account's; don't show it to the next one.
             checkins = []; journal = []; review = nil
             UserDefaults.standard.removeObject(forKey: Self.reviewKey)
+            UserDefaults.standard.removeObject(forKey: "life.weeklyReview.archive")   // WeeklyReviewArchive (edited past weeks)
             return
         }
         let repo = LifeRepository(client: client)

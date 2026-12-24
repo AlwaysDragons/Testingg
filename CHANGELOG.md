@@ -136,3 +136,13 @@
 - Logs can be edited, carry a number and date, and deleting an item asks first.
 - Item editor: title, Done, due and notes first, the rest under More; status, progress and Done stay consistent; repeat options; tag chips.
 - Measurements default to your units, prefill the last value, take a date and several at once, and show change since last time. Progress photos stay on this device unless you turn on private cloud backup.
+- Fixed: reminders with only a date show just the day (no "12:00 AM"), aren't overdue until that day ends, stay date-only in Apple Reminders, and alert at 9 AM.
+- Fixed: the greeting says "Up late" from midnight to 5 AM, with your first event tomorrow; afternoon ends at 5 PM.
+- Fixed: the check-in opened from Today returns to Today when closed.
+- Reminders: checkbox rows, short dates ("3 days late", "Today 4 PM"), swipe to Done, Snooze or Delete with Undo, and "Review N overdue" stepping through each one.
+- "Bros:" reminders can be added to Lawn Bros with one confirm; the area replaces the prefix in the list.
+- Reminder editor: multi-line title, optional time, quick date chips, Mark done, Snooze, Delete, richer repeat, Save only after a change, unsaved edits confirmed.
+- Today is ordered Overdue, Now/Next, Later today with free gaps, Any time, then a collapsed all-day strip; events use their calendar's color; "Plan my day" is a visible button.
+- Check-in: labeled scales, clear selection, all optional, today's overdue and due items as tap-to-pick priorities.
+- Weekly review: "Generate my review" with loading, editable results, past weeks kept on this device (cleared on sign-out).
+- The assistant sees calendar times in 12-hour format.
