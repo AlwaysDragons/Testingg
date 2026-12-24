@@ -50,7 +50,7 @@ struct RemindersView: View {
                     Button { prefixOffer = offer } label: {
                         ListRow(title: "Add \(offer.reminders.count) to \(offer.area.name)?",
                                 subtitle: "\(offer.reminders.count == 1 ? "1 reminder starts" : "\(offer.reminders.count) reminders start") with \"\(offer.prefix):\"",
-                                symbol: offer.area.symbol, accent: DS.Palette.area(hex: offer.area.color, kind: offer.area.kind))
+                                symbol: offer.area.symbol, accent: DS.Palette.area(for: offer.area))
                     }
                     .buttonStyle(.plain)
                     .swipeActions { Button("Not now") { dismissOffer(offer.area.id) } }
@@ -543,7 +543,7 @@ struct ReminderEditor: View {
                     if areaId == nil, let suggested = AreaPrefix.area(for: title, in: store.visibleAreas), let p = AreaPrefix.prefix(of: title) {
                         Button { areaId = suggested.id } label: {
                             ListRow(title: "Add to \(suggested.name)", subtitle: "The title starts with \"\(p):\"", symbol: suggested.symbol,
-                                    accent: DS.Palette.area(hex: suggested.color, kind: suggested.kind))
+                                    accent: DS.Palette.area(for: suggested))
                         }
                         .buttonStyle(.plain)
                     }

@@ -226,7 +226,7 @@ struct TodayView: View {
                     timeText(time)
                     let area = store.area(item.areaId)
                     ListRow(title: item.title, subtitle: area?.name, symbol: area?.symbol ?? "circle",
-                            accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom"))
+                            accent: DS.Palette.area(for: area))
                 }
                 .accessibilityElement(children: .combine)
             }
@@ -296,7 +296,7 @@ struct TodayView: View {
         NavigationLink { ItemDetailView(item: item) } label: {
             let area = store.area(item.areaId)
             ListRow(title: item.title, subtitle: area?.name, symbol: area?.symbol,
-                    accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom")) {
+                    accent: DS.Palette.area(for: area)) {
                 if let due = item.dueDate {
                     let late = Summaries.isOverdue(item, now: now, calendar: .current)
                     RowValue(text: Self.itemDueLabel(due, now: now), color: late ? DS.Palette.critical : DS.Palette.secondary)

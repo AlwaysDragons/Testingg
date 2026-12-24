@@ -170,7 +170,7 @@ struct ItemDetailView: View {
                             Task { await store.setDone(child, !child.isDone) }
                         } label: {
                             ListRow(title: child.title, symbol: child.isDone ? "checkmark.circle.fill" : "circle",
-                                    accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom"), isDone: child.isDone)
+                                    accent: DS.Palette.area(for: area), isDone: child.isDone)
                         }
                         .buttonStyle(.plain)
                     }

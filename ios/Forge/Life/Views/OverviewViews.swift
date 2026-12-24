@@ -117,7 +117,7 @@ struct HomeEditor: View {
         return Toggle(isOn: Binding(get: { area.pinned },
                                     set: { on in Task { await store.updateArea(area, ["pinned": .bool(on)]) } })) {
             Button { editingArea = area.id } label: {
-                ListRow(title: area.name, subtitle: subtitle, symbol: area.symbol, accent: DS.Palette.area(hex: area.color, kind: area.kind))
+                ListRow(title: area.name, subtitle: subtitle, symbol: area.symbol, accent: DS.Palette.area(for: area))
             }
             .buttonStyle(.borderless)
             .accessibilityHint("Choose what this card shows")

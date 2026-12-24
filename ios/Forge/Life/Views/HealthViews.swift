@@ -147,7 +147,7 @@ struct NutritionSection: View {
     @State private var showLog = false
 
     var body: some View {
-        let accent = DS.Palette.area(hex: area.color, kind: area.kind)
+        let accent = DS.Palette.area(for: area)
         let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
         Section {
             HStack {
