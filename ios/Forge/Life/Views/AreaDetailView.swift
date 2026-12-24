@@ -311,11 +311,14 @@ struct AreaDetailView: View {
             if !lifts.isEmpty {
                 Section {
                     ForEach(Array(lifts)) { l in
-                        ListRow(title: l.title, subtitle: "Best \(Fmt.weight(l.bestE1RM, lbs: model.useLbs)) · last " + l.lastDate.formatted(.dateTime.month(.abbreviated).day())) {
-                            if l.isStalled {
-                                RowValue(text: "Stalled")
-                            } else if let t = l.trendPct {
-                                RowValue(text: String(format: "%+.0f%%", t), color: GymTrend.color(t))
+                        // Opens the lift's chart, like the Lifts list; same "no change" rule (under 0.5% shows nothing).
+                        NavigationLink { GymLiftDetailView(lift: l, accent: accent) } label: {
+                            ListRow(title: l.title, subtitle: "Best \(Fmt.weight(l.bestE1RM, lbs: model.useLbs)) · last " + l.lastDate.formatted(.dateTime.month(.abbreviated).day())) {
+                                if l.isStalled {
+                                    RowValue(text: "Stalled")
+                                } else if let t = l.trendPct, abs(t) >= 0.5 {
+                                    RowValue(text: String(format: "%+.0f%%", t), color: GymTrend.color(t))
+                                }
                             }
                         }
                     }
