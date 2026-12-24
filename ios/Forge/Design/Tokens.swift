@@ -111,6 +111,13 @@ extension View {
             .background(DS.Palette.background.ignoresSafeArea())
     }
 
+    /// Free-standing text field (outside a Form): same surface and 20pt radius as cards, so fields
+    /// read the same as the rounded Form rows on other sheets.
+    func dsField() -> some View {
+        self.padding(DS.Space.m)
+            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+    }
+
     /// Card surface: padding, one step off the background, 20pt radius, no border or shadow.
     func dsCard(padding: CGFloat = DS.Space.m) -> some View {
         self.padding(padding)

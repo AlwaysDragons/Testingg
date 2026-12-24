@@ -30,8 +30,7 @@ struct CheckinSheet: View {
                         Text(type == "morning" ? "Top priority" : "Wins").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, axis: .vertical)
                             .lineLimit(1...3)
-                            .padding(DS.Space.m)
-                            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .dsField()
                         if type == "morning", !priorityChoices.isEmpty { priorityPicker }
                     }
                     if let e = everyday.lastError {
