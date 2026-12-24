@@ -103,7 +103,7 @@ final class EverydayStore {
 
     @discardableResult
     func submitCheckin(type: String, mood: Int?, energy: Int?, wins: String?, notes: String?) async -> Bool {
-        guard let client else { return false }
+        guard let client else { lastError = "Sign in (Settings → Cloud sync) to save this."; return false }
         var p: [String: JSONValue] = ["type": .string(type), "date": .string(LifeCoding.dayString(Date()))]
         if let mood { p["mood"] = .int(mood) }
         if let energy { p["energy"] = .int(energy) }
@@ -168,7 +168,7 @@ final class EverydayStore {
     /// Your own edit: saved as source "manual", so the AI never overwrites it.
     @discardableResult
     func saveJournal(_ content: String, for day: Date) async -> Bool {
-        guard let client else { return false }
+        guard let client else { lastError = "Sign in (Settings → Cloud sync) to save this."; return false }
         let row: Row = ["date": .string(LifeCoding.dayString(day)), "content": .string(content), "source": .string("manual")]
         do {
             try await client.rest("POST", "journal_entries", query: [.init(name: "on_conflict", value: "user_id,date")],
