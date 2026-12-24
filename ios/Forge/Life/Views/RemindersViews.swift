@@ -1,6 +1,7 @@
 import SwiftUI
 import EventKit
 import UIKit
+import UserNotifications
 
 /// Reminders grouped Overdue / Today / Upcoming / Done. Tap the circle to finish one; swipe right for
 /// Done, left for Snooze and Delete, each with Undo. Quick add with a bell toggle.
@@ -853,6 +854,8 @@ struct ReminderEditor: View {
 struct RemindersSettingsView: View {
     @Environment(LifeStore.self) private var store
     @Environment(ReminderSync.self) private var sync
+    /// iOS has notifications turned off for Forge, so the toggle alone can't deliver anything.
+    @State private var systemDenied = false
 
     var body: some View {
         Form {
@@ -864,8 +867,14 @@ struct RemindersSettingsView: View {
                         Task {
                             if on { await NotificationScheduler.shared.requestPermission() }
                             await store.updateSettings(["notifications_enabled": .bool(on)])
+                            await checkSystemPermission()
                         }
                     }))
+                if systemDenied && (store.settings?.notificationsEnabled ?? false) {
+                    Button("Notifications are off for Forge in iOS Settings. Open Settings") { SystemAccess.openSettings() }
+                        .font(DS.Typo.caption)
+                        .foregroundStyle(DS.Palette.critical)
+                }
                 Picker("Default for new reminders", selection: Binding(
                     get: { store.settings?.defaultNotifyMode ?? "app" },
                     set: { v in Task { await store.updateSettings(["default_notify_mode": .string(v)]) } })) {
@@ -921,6 +930,11 @@ struct RemindersSettingsView: View {
         .navigationTitle("Reminders")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear { sync.refreshLists() }
+        .task { await checkSystemPermission() }
+    }
+
+    private func checkSystemPermission() async {
+        systemDenied = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus == .denied
     }
 
     /// An optional time-of-day setting stored as a Postgres `time`.
