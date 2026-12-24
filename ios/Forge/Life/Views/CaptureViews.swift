@@ -2,103 +2,10 @@ import AVFoundation
 import Speech
 import SwiftUI
 
-/// One-tap capture: type or dictate, save, and see where it landed (with undo). Under 10 seconds.
+/// One-tap capture, now the quick add for everything: type or dictate, see a preview of what it will
+/// create (kind, area, date), save, and undo. Unclear text still goes to the assistant's capture flow.
 struct CaptureSheet: View {
-    @Environment(CaptureStore.self) private var captures
-    @Environment(LifeStore.self) private var store
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    @State private var dictation = Dictation()
-    @State private var state: Phase = .editing
-    @State private var undoing = false
-    @FocusState private var focused: Bool
-
-    enum Phase: Equatable { case editing, saving, done(id: UUID, summary: String, sorted: Bool), failed }
-
-    var body: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: DS.Space.m) {
-                switch state {
-                case .editing, .saving:
-                    TextField("What's on your mind?", text: $text, axis: .vertical)
-                        .font(DS.Typo.body)
-                        .lineLimit(3...8)
-                        .focused($focused)
-                        .padding(DS.Space.m)
-                        .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-                    if let e = dictation.error { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }
-                    Spacer()
-                    Button { save() } label: {
-                        if state == .saving { ProgressView().tint(.white) } else { Text("Save") }
-                    }
-                    .buttonStyle(PrimaryButtonStyle())
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || state == .saving)
-                case .done(let id, let summary, let sorted):
-                    VStack(alignment: .leading, spacing: DS.Space.s) {
-                        Text(sorted ? "Sorted" : "Saved to inbox").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        Text(summary).font(DS.Typo.title)
-                    }
-                    Spacer()
-                    if sorted {
-                        Button("Undo") {
-                            undoing = true
-                            Task {
-                                await captures.undo(id)
-                                await store.reloadAll()
-                                dismiss()
-                            }
-                        }
-                        .font(DS.Typo.body)
-                        .frame(maxWidth: .infinity)
-                        .disabled(undoing)
-                    }
-                case .failed:
-                    Text("Couldn't save. Check your connection and try again.").font(DS.Typo.body).foregroundStyle(DS.Palette.critical)
-                    Spacer()
-                    Button("Try again") { state = .editing }  // the text is kept
-                        .buttonStyle(PrimaryButtonStyle())
-                }
-            }
-            .padding(DS.Space.m)
-            .dsScreen()
-            .navigationTitle("Capture")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
-                if state == .editing {
-                    ToolbarItem(placement: .confirmationAction) {
-                        Button {
-                            Task { await dictation.toggle { text = $0 } }
-                        } label: {
-                            Image(systemName: dictation.isRecording ? "stop.circle" : "mic")
-                        }
-                        .accessibilityLabel(dictation.isRecording ? "Stop dictation" : "Dictate")
-                    }
-                }
-            }
-            .onAppear {
-                text = captures.prefill
-                focused = true
-            }
-            .onDisappear { dictation.stop() }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
-    private func save() {
-        dictation.stop()
-        state = .saving
-        let source = dictation.used ? "voice" : "text"
-        Task {
-            guard let saved = await captures.capture(text, source: source) else { state = .failed; return }
-            let (id, outcome) = saved
-            DS.Haptics.success()
-            state = .done(id: id, summary: outcome?.summary ?? "Saved. It will be sorted later.", sorted: outcome?.sorted ?? false)
-            await store.reloadAll()
-            try? await Task.sleep(nanoseconds: 4_000_000_000)
-            if case .done = state, !undoing { dismiss() }
-        }
-    }
+    var body: some View { QuickAddSheet() }
 }
 
 /// On-device dictation with the Speech framework. Permission is asked on first use.
@@ -204,7 +111,7 @@ struct InboxView: View {
                             Button("Delete", systemImage: "trash", role: .destructive) { Task { await captures.delete(c) } }
                         }
                     }
-                } header: { SectionHeader(title: "To sort") } footer: {
+                } header: { SectionHeader(title: "To sort · \(captures.inbox.count)") } footer: {
                     Text("Quick captures the assistant couldn't place yet. Tap File and it picks the area; swipe left to delete.")
                 }
                 .listRowBackground(DS.Palette.surface)
