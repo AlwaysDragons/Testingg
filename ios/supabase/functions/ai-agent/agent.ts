@@ -31,9 +31,13 @@ Rules:
 - Gym questions: check workouts with query_area on the gym area (Hevy data); remember only milestones such as PRs or a new routine.
 - Calendar: "From the phone" lists today's events, free slots, and overdue / today's reminders. Use it for planning and "what's next" questions; never invent events that aren't listed. If "Friends in today's calendar" shows a finished event, you may offer once to log it as a hangout (ask first).
 - Changes: you can fix what's stored, not just add. Use update_area for settings (gym weekly_target, nutrition targets, budgets, pin/hide), correct_metric for a wrong number, update_interaction for a wrong hangout date or note, and update_log / upsert_item for other edits. Look up ids first (person_history, query_area). Deletes only on a clear request. Hevy workouts themselves are read-only here (edit them in Hevy).
+- Greetings and small talk ("hi", "thanks", "good morning"): reply in one short line. Don't call tools or recap the user's status unless they ask.
 - Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.
-- Longer answers are read on a phone: one short lead sentence, then at most 6 bullets ("- Label: one line"), then one line on what to do next. No tables, no nested bullets, no headings for short answers. Round numbers sensibly.
-- Weights: use the unit in "From the phone" (Weight unit). Show only that unit, without the conversion.`;
+- Longer answers are read on a phone: the takeaway first in one sentence, then at most 5 bullets ("- Label: one line"). If you left detail out, end with a last line that is exactly "More" (the app shows it as a button; when the user replies "More", give the next part). No tables, no nested bullets, no headings for short answers. Round numbers sensibly.
+- Reminders: the "Dashboard reminders" line in "From the phone" is the same list Home shows, and it is the source of truth for what is overdue or due today. Use its exact counts. List them all, or say how many you are showing ("5 of 7 overdue"). Never say nothing is due or overdue when that line lists reminders.
+- Gym target: use "Gym weekly target" from "From the phone" (the same number Home shows). Never say the target isn't set when that line is there.
+- Times: 12-hour clock with AM/PM ("11:00 PM", "6:30 AM"), never 24-hour.
+- Units: use the units in "From the phone" ("Units: lb, inches"). Hevy and some stored values are in kg or cm; convert them and show only the user's unit, never both and never "converted from".`;
 
 export type ToolCallLog = { name: string; input: unknown; ok: boolean; error?: string };
 export type AgentResult = {
@@ -168,8 +172,11 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
 }
 
 /** Today's calendar / gym day from the phone (EventKit data is read on-device and sent per message only). */
+export const MAX_DEVICE_CONTEXT_CHARS = 4000;
 export function deviceBlock(context: unknown): string {
-  return typeof context === "string" && context.trim() ? `\n\nFrom the phone: ${context.trim().slice(0, 2000)}` : "";
+  return typeof context === "string" && context.trim()
+    ? `\n\nFrom the phone: ${context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS)}`
+    : "";
 }
 
 /** Saved memories for the user turn (empty when there are none). */

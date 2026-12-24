@@ -9,7 +9,7 @@
 // Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium).
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
-import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, memoryBlock, nowLine, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
 import { taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
@@ -56,7 +56,7 @@ Deno.serve(async (req) => {
     message = typeof body?.message === "string" ? body.message.trim() : "";
     if (typeof body?.mode === "string") mode = body.mode;
     if (body?.params && typeof body.params === "object") params = body.params;
-    if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, 2000);
+    if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
