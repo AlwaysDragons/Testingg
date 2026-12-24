@@ -53,6 +53,18 @@ extension LifeStore {
         await reload(["reminders"])
     }
 
+    /// Puts reminders in an area after you confirm (e.g. every "Bros:" reminder → Lawn Bros).
+    /// Only area_id changes: it isn't an Apple Reminders field, so nothing is pushed to Apple.
+    @discardableResult
+    func assignArea(_ rs: [Reminder], to area: Area) async -> Bool {
+        let ids = rs.map(\.id)
+        let ok = await perform { repo in
+            for id in ids { try await repo.patch("reminders", id: id, ["area_id": .of(area.id)]) }
+        }
+        await reload(["reminders"])
+        return ok
+    }
+
     /// Reminders grouped for the Reminders view and Today. `overdue` uses the shared date-only rule
     /// (a reminder with no time isn't late until its day ends); `today` is the rest due before tomorrow.
     func reminderGroups(now: Date = Date(), calendar: Calendar = .current) -> (overdue: [Reminder], today: [Reminder], upcoming: [Reminder], done: [Reminder]) {

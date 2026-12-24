@@ -1,7 +1,8 @@
 import SwiftUI
 import EventKit
 
-/// Reminders grouped Today / Upcoming / Done. Swipe to complete or snooze; quick add with a bell toggle.
+/// Reminders grouped Overdue / Today / Upcoming / Done. Tap the circle to finish one; swipe right for
+/// Done, left for Snooze and Delete, each with Undo. Quick add with a bell toggle.
 struct RemindersView: View {
     @Environment(LifeStore.self) private var store
     @Environment(ReminderSync.self) private var sync
@@ -9,13 +10,19 @@ struct RemindersView: View {
     @State private var newTitle = ""
     @State private var notify = true
     @State private var editing: Reminder?
+    @State private var undo = ReminderUndo()
+    @State private var reviewIds: OverdueQueue?
+    @State private var prefixOffer: PrefixOffer?
+    /// Area ids whose "Bros:"-style offer you dismissed (comma-separated, this device).
+    @AppStorage("reminders.prefixOfferDismissed") private var dismissedOffers = ""
 
     var body: some View {
         let groups = store.reminderGroups()
-        // Reminders in Face ID-locked areas stay hidden until the area is unlocked.
+        // Reminders in Face ID-locked areas stay hidden until the area is unlocked; deletes waiting on Undo too.
         let locked = Set(store.areas.filter { !areaLock.isOpen($0) }.map(\.id))
+        let hidden = undo.hiddenIds
         let shown: ([Reminder]) -> [Reminder] = { list in
-            locked.isEmpty ? list : list.filter { $0.areaId.map { !locked.contains($0) } ?? true }
+            list.filter { r in !hidden.contains(r.id) && (r.areaId.map { !locked.contains($0) } ?? true) }
         }
         let overdue = shown(groups.overdue), today = shown(groups.today), upcoming = shown(groups.upcoming), done = shown(groups.done)
         List {
@@ -26,20 +33,41 @@ struct RemindersView: View {
                         .onSubmit(add)
                     Button { notify.toggle() } label: {
                         Image(systemName: notify ? "bell" : "bell.slash").foregroundStyle(notify ? DS.Palette.primary : DS.Palette.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(notify ? "Notify on" : "Notify off")
                 }
             } footer: {
-                Text("Added for \(ReminderDefaults.nextSlot().formatted(date: .omitted, time: .shortened)). Tap a reminder to change it.")
+                Text("Added for \(ReminderDates.label(ReminderDefaults.nextSlot())). Tap a reminder to change it.")
             }
             .listRowBackground(DS.Palette.surface)
+
+            if let offer = currentOffer(overdue + today + upcoming) {
+                Section {
+                    Button { prefixOffer = offer } label: {
+                        ListRow(title: "Add \(offer.reminders.count) to \(offer.area.name)?",
+                                subtitle: "\(offer.reminders.count == 1 ? "1 reminder starts" : "\(offer.reminders.count) reminders start") with \"\(offer.prefix):\"",
+                                symbol: offer.area.symbol, accent: DS.Palette.area(hex: offer.area.color, kind: offer.area.kind))
+                    }
+                    .buttonStyle(.plain)
+                    .swipeActions { Button("Not now") { dismissOffer(offer.area.id) } }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
 
             if overdue.isEmpty && today.isEmpty && upcoming.isEmpty && done.isEmpty {
                 Section { EmptyState(symbol: "bell", title: "No reminders", message: "Add one above, or ask the assistant.") }
                     .listRowBackground(DS.Palette.surface)
             }
-            section("Overdue", overdue)
+            if !overdue.isEmpty {
+                Section {
+                    ForEach(overdue) { r in ReminderRow(reminder: r) { editing = r } }
+                } header: {
+                    SectionHeader(title: "Overdue", actionTitle: "Review \(overdue.count)") { reviewIds = OverdueQueue(ids: overdue.map(\.id)) }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
             section("Today", today)
             section("Upcoming", upcoming)
             section("Done", Array(done.prefix(20)))
@@ -51,7 +79,24 @@ struct RemindersView: View {
             await store.reload(["reminders"])
             await sync.sync()
         }
+        .environment(undo)
+        .safeAreaInset(edge: .bottom) { UndoBar(undo: undo) }
         .sheet(item: $editing) { ReminderEditor(reminder: $0) }
+        .sheet(item: $reviewIds) { OverdueReviewSheet(ids: $0.ids) }
+        .confirmationDialog(prefixOffer.map { "Add \($0.reminders.count) reminders to \($0.area.name)?" } ?? "",
+                            isPresented: Binding(get: { prefixOffer != nil }, set: { if !$0 { prefixOffer = nil } }),
+                            titleVisibility: .visible, presenting: prefixOffer) { offer in
+            Button("Add to \(offer.area.name)") {
+                Task {
+                    if await store.assignArea(offer.reminders, to: offer.area) { DS.Haptics.success() }
+                }
+            }
+            Button("Not now", role: .cancel) {}
+        } message: { offer in
+            Text("Only reminders whose title starts with \"\(offer.prefix):\" and have no area. Titles stay as they are.")
+        }
+        .onDisappear { Task { await undo.commit() } }
+        .onAppear { undo.store = store }
     }
 
     @ViewBuilder
@@ -64,6 +109,25 @@ struct RemindersView: View {
         }
     }
 
+    /// The largest group of open, area-less reminders whose title prefix names an area.
+    private func currentOffer(_ open: [Reminder]) -> PrefixOffer? {
+        let dismissed = Set(dismissedOffers.split(separator: ",").map(String.init))
+        var byArea: [UUID: (Area, String, [Reminder])] = [:]
+        for r in open where r.areaId == nil {
+            guard let area = AreaPrefix.area(for: r.title, in: store.visibleAreas), let p = AreaPrefix.prefix(of: r.title),
+                  !dismissed.contains(area.id.uuidString) else { continue }
+            byArea[area.id, default: (area, p, [])].2.append(r)
+        }
+        guard let best = byArea.values.max(by: { $0.2.count < $1.2.count }) else { return nil }
+        return PrefixOffer(area: best.0, prefix: best.1, reminders: best.2)
+    }
+
+    private func dismissOffer(_ id: UUID) {
+        var set = Set(dismissedOffers.split(separator: ",").map(String.init))
+        set.insert(id.uuidString)
+        dismissedOffers = set.sorted().joined(separator: ",")
+    }
+
     private func add() {
         let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }   // Return on an empty field shouldn't prompt for notifications
@@ -71,79 +135,361 @@ struct RemindersView: View {
         let mode = notify ? (store.settings?.defaultNotifyMode == "none" ? "app" : store.settings?.defaultNotifyMode ?? "app") : "none"
         Task {
             if mode == "app" { await NotificationScheduler.shared.requestPermission() }
-            if !(await store.createReminder(title: title, at: ReminderDefaults.nextSlot(), notifyMode: mode)), newTitle.isEmpty { newTitle = title }
+            // A quick-added reminder always has a time (12:00 AM would read as date-only).
+            let at = ReminderDates.keepTimed(ReminderDefaults.nextSlot())
+            if !(await store.createReminder(title: title, at: at, notifyMode: mode)), newTitle.isEmpty { newTitle = title }
         }
     }
 }
 
-/// One reminder with swipe actions (done / snooze / delete).
+/// "12 reminders start with "Bros:" → add them to Lawn Bros?"
+struct PrefixOffer: Identifiable {
+    var area: Area
+    var prefix: String
+    var reminders: [Reminder]
+    var id: UUID { area.id }
+}
+
+/// The overdue reminders to step through, fixed when the review opens.
+struct OverdueQueue: Identifiable {
+    let id = UUID()
+    let ids: [UUID]
+}
+
+// MARK: - Undo
+
+/// The last reminder action, undoable for a few seconds. A delete waits until the Undo window
+/// closes before it runs, so Undo never has to bring anything back from Apple Reminders.
+@Observable
+@MainActor
+final class ReminderUndo {
+    enum Kind: Equatable { case completed(previousAt: Date?), moved(previousAt: Date?), deleted }
+    struct Pending: Identifiable, Equatable {
+        let id = UUID()
+        let message: String
+        let reminder: Reminder
+        let kind: Kind
+    }
+
+    private(set) var pending: Pending?
+    /// Reminders hidden while their delete can still be undone.
+    private(set) var hiddenIds: Set<UUID> = []
+    @ObservationIgnored weak var store: LifeStore?
+    @ObservationIgnored private var timer: Task<Void, Never>?
+    private static let window: UInt64 = 5_000_000_000
+
+    func complete(_ r: Reminder, store: LifeStore) {
+        DS.Haptics.success()
+        show(Pending(message: SimpleRRule(r.repeatRule) == nil ? "Done" : "Done · moved to next time", reminder: r, kind: .completed(previousAt: r.remindAt)), store: store)
+        Task { await store.completeReminder(r) }
+    }
+
+    func move(_ r: Reminder, to date: Date, store: LifeStore) {
+        DS.Haptics.tap()
+        show(Pending(message: "Moved to \(ReminderDates.label(date))", reminder: r, kind: .moved(previousAt: r.remindAt)), store: store)
+        Task { await store.snooze(r, until: date) }
+    }
+
+    func delete(_ r: Reminder, store: LifeStore) {
+        DS.Haptics.warning()
+        hiddenIds.insert(r.id)
+        show(Pending(message: "Deleted", reminder: r, kind: .deleted), store: store)
+    }
+
+    func undo() async {
+        timer?.cancel()
+        guard let p = pending, let store else { pending = nil; return }
+        pending = nil
+        switch p.kind {
+        case .deleted:
+            hiddenIds.remove(p.reminder.id)
+        case .completed(let at), .moved(let at):
+            await store.updateReminder(p.reminder, ["remind_at": .of(at), "completed_at": .null])
+        }
+        DS.Haptics.tap()
+    }
+
+    /// Ends the Undo window now: a waiting delete runs.
+    func commit() async {
+        timer?.cancel()
+        guard let p = pending else { return }
+        pending = nil
+        if p.kind == .deleted, let store {
+            await store.deleteReminder(p.reminder)
+            hiddenIds.remove(p.reminder.id)
+        }
+    }
+
+    private func show(_ p: Pending, store: LifeStore) {
+        self.store = store
+        let previous = pending
+        timer?.cancel()
+        pending = p
+        // A delete still waiting runs before the next action takes the Undo slot.
+        if let previous, previous.kind == .deleted {
+            Task {
+                await store.deleteReminder(previous.reminder)
+                self.hiddenIds.remove(previous.reminder.id)
+            }
+        }
+        timer = Task {
+            try? await Task.sleep(nanoseconds: Self.window)
+            guard !Task.isCancelled, self.pending?.id == p.id else { return }
+            await self.commit()
+        }
+    }
+}
+
+/// "Done · Undo" above the bottom edge while an action can be undone.
+struct UndoBar: View {
+    let undo: ReminderUndo
+
+    var body: some View {
+        if let p = undo.pending {
+            HStack {
+                Text(p.message).font(DS.Typo.body).lineLimit(1)
+                Spacer()
+                Button("Undo") { Task { await undo.undo() } }
+                    .font(DS.Typo.bodyEmphasis)
+                    .frame(minHeight: 44)
+            }
+            .padding(.horizontal, DS.Space.m)
+            .padding(.vertical, DS.Space.xs)
+            .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            .padding(.horizontal, DS.Space.m)
+            .padding(.bottom, DS.Space.s)
+            .transition(.move(edge: .bottom).combined(with: .opacity))
+            .animation(DS.Motion.spring, value: p.id)
+        }
+    }
+}
+
+// MARK: - Row
+
+/// One reminder: a circle to finish it, the title (area prefix shown as the area instead), and a short
+/// due label ("3 days late", "Today 4 PM"). Swipe right for Done, left for Snooze and Delete.
 struct ReminderRow: View {
     @Environment(LifeStore.self) private var store
+    @Environment(ReminderUndo.self) private var undo: ReminderUndo?
     let reminder: Reminder
+    /// The timeline shows the time in its own left column instead of the trailing label.
+    var timeColumn: String?
     let onTap: () -> Void
+    @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
+
+    init(reminder: Reminder, timeColumn: String? = nil, onTap: @escaping () -> Void) {
+        self.reminder = reminder
+        self.timeColumn = timeColumn
+        self.onTap = onTap
+    }
 
     var body: some View {
         let area = store.area(reminder.areaId)
         let overdue = ReminderDates.isOverdue(reminder)
-        Button(action: onTap) {
-            ListRow(title: reminder.title, subtitle: subtitle(area), symbol: reminder.isDone ? "checkmark.circle.fill" : modeSymbol,
-                    accent: reminder.isDone ? DS.Palette.positive : DS.Palette.secondary, isDone: reminder.isDone) {
-                if let at = reminder.remindAt, !reminder.isDone {
-                    // "3 days late", "Today 4 PM", "Tomorrow": short, and a date-only reminder shows just its day.
+        HStack(spacing: DS.Space.s) {
+            if let timeColumn {
+                Text(timeColumn)
+                    .font(DS.Typo.caption).monospacedDigit()
+                    .foregroundStyle(DS.Palette.secondary)
+                    .frame(width: timeWidth, alignment: .leading)
+            }
+            Button(action: toggle) {
+                Image(systemName: reminder.isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.title3.weight(DS.symbolWeight))
+                    .foregroundStyle(reminder.isDone ? DS.Palette.positive : overdue ? DS.Palette.critical : DS.Palette.secondary)
+                    .frame(width: 44, height: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(reminder.isDone ? "Mark not done" : "Mark done")
+            ListRow(title: AreaPrefix.displayTitle(reminder.title, area: area), subtitle: subtitle(area), isDone: reminder.isDone) {
+                if timeColumn == nil, let at = reminder.remindAt, !reminder.isDone {
                     RowValue(text: ReminderDates.label(at), color: overdue ? DS.Palette.critical : DS.Palette.secondary)
                         .lineLimit(1)
+                        .fixedSize()
                         .accessibilityLabel(ReminderDates.accessibilityLabel(at))
                 }
             }
+            .onTapGesture(perform: onTap)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityHint("Edit")
         }
-        .buttonStyle(.plain)
         .swipeActions(edge: .leading) {
             if reminder.isDone {
                 Button("Reopen", systemImage: "arrow.uturn.backward") { Task { await store.reopenReminder(reminder) } }
             } else {
-                Button("Done", systemImage: "checkmark") {
-                    DS.Haptics.success()
-                    Task { await store.completeReminder(reminder) }
-                }
-                .tint(DS.Palette.positive)
+                Button("Done", systemImage: "checkmark") { complete() }
+                    .tint(DS.Palette.positive)
             }
         }
-        .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.deleteReminder(reminder) } }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            Button("Delete", systemImage: "trash", role: .destructive) { delete() }
             if !reminder.isDone {
-                Button("Snooze 1 hour", systemImage: "clock") { snooze(3600) }
+                Button("Tomorrow", systemImage: "sunrise") { move(TodayLayout.moveToTomorrow(reminder.remindAt ?? Date())) }
+                    .tint(DS.Palette.accent)
+                Button("1 hour", systemImage: "clock") { move(ReminderDates.keepTimed(Date().addingTimeInterval(3600))) }
                     .tint(DS.Palette.warning)
             }
         }
         .contextMenu {
             if !reminder.isDone {
-                Button("Snooze 10 minutes", systemImage: "clock") { snooze(600) }
-                Button("Snooze 1 hour", systemImage: "clock") { snooze(3600) }
-                Button("Tomorrow", systemImage: "sunrise") {
-                    Task { await store.snooze(reminder, until: Calendar.current.date(byAdding: .day, value: 1, to: max(reminder.remindAt ?? Date(), Date())) ?? Date()) }
-                }
+                Button("Done", systemImage: "checkmark") { complete() }
+                Button("Snooze 1 hour", systemImage: "clock") { move(ReminderDates.keepTimed(Date().addingTimeInterval(3600))) }
+                Button("Later today", systemImage: "clock.arrow.circlepath") { move(TodayLayout.laterToday()) }
+                Button("Tomorrow", systemImage: "sunrise") { move(TodayLayout.moveToTomorrow(reminder.remindAt ?? Date())) }
+                Button("Next week", systemImage: "calendar") { move(TodayLayout.moveToNextWeek(reminder.remindAt ?? Date())) }
             }
+            Button("Delete", systemImage: "trash", role: .destructive) { delete() }
         }
     }
 
-    private var modeSymbol: String {
-        switch reminder.notifyMode {
-        case "none": return "bell.slash"
-        case "reminders_app": return "list.bullet"
-        default: return "bell"
-        }
-    }
-
+    /// The area as a label ("Lawn Bros"), plus the repeat rule.
     private func subtitle(_ area: Area?) -> String? {
         [area?.name, SimpleRRule(reminder.repeatRule)?.label].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
 
-    private func snooze(_ seconds: TimeInterval) {
-        Task { await store.snooze(reminder, until: Date().addingTimeInterval(seconds)) }
+    private func toggle() {
+        if reminder.isDone {
+            DS.Haptics.tap()
+            Task { await store.reopenReminder(reminder) }
+        } else {
+            complete()
+        }
+    }
+
+    private func complete() {
+        if let undo { undo.complete(reminder, store: store) } else { DS.Haptics.success(); Task { await store.completeReminder(reminder) } }
+    }
+
+    private func move(_ date: Date) {
+        if let undo { undo.move(reminder, to: date, store: store) } else { Task { await store.snooze(reminder, until: date) } }
+    }
+
+    private func delete() {
+        if let undo { undo.delete(reminder, store: store) } else { Task { await store.deleteReminder(reminder) } }
     }
 }
 
-/// Edit a reminder: title, time, repeat, notify mode, area, notes.
+// MARK: - Review overdue
+
+/// Steps through overdue reminders one at a time: Done, Today, Tomorrow, Pick date, or Delete (confirmed).
+struct OverdueReviewSheet: View {
+    @Environment(LifeStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let ids: [UUID]
+    @State private var handled: Set<UUID> = []
+    @State private var picking = false
+    @State private var pickDate = Date()
+    @State private var confirmDelete = false
+    @State private var busy = false
+
+    private var queue: [Reminder] {
+        ids.compactMap { id in store.reminders.first { $0.id == id } }
+            .filter { ReminderDates.isOpen($0) && !handled.contains($0.id) }
+    }
+
+    var body: some View {
+        NavigationStack {
+            VStack(alignment: .leading, spacing: DS.Space.l) {
+                if let r = queue.first {
+                    card(r)
+                } else {
+                    Spacer()
+                    EmptyState(symbol: "checkmark.circle", title: "All caught up",
+                               message: handled.isEmpty ? "Nothing overdue." : "\(handled.count) reviewed.",
+                               actionTitle: "Close") { dismiss() }
+                    Spacer()
+                }
+            }
+            .padding(DS.Space.m)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .dsScreen()
+            .navigationTitle("Review overdue")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+        }
+        .presentationDetents([.large])
+    }
+
+    @ViewBuilder
+    private func card(_ r: Reminder) -> some View {
+        let area = store.area(r.areaId)
+        let total = handled.count + queue.count
+        Text("\(handled.count + 1) of \(total)").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Text(AreaPrefix.displayTitle(r.title, area: area)).font(DS.Typo.title).fixedSize(horizontal: false, vertical: true)
+            if let at = r.remindAt {
+                Text(ReminderDates.label(at)).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+            }
+            if let area { Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+            if let notes = r.notes, !notes.isEmpty {
+                Text(notes).font(DS.Typo.body).foregroundStyle(DS.Palette.secondary).lineLimit(4)
+            }
+        }
+        .dsCard()
+        if picking {
+            DatePicker("New date", selection: $pickDate,
+                       displayedComponents: ReminderDates.isDateOnly(r) ? [.date] : [.date, .hourAndMinute])
+                .datePickerStyle(.graphical)
+            HStack {
+                Button("Cancel") { picking = false }.buttonStyle(.bordered)
+                Spacer()
+                Button("Move") {
+                    let date = ReminderDates.isDateOnly(r) ? ReminderDates.dateOnly(pickDate) : ReminderDates.keepTimed(pickDate)
+                    act(r) { await store.snooze(r, until: date) }
+                }
+                .buttonStyle(.borderedProminent)
+            }
+        } else {
+            Spacer()
+            Button("Done") { act(r) { await store.completeReminder(r) }; DS.Haptics.success() }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(busy)
+            HStack(spacing: DS.Space.s) {
+                Button("Today") { act(r) { await store.snooze(r, until: TodayLayout.moveToToday(r.remindAt ?? Date())) } }
+                    .frame(maxWidth: .infinity)
+                Button("Tomorrow") { act(r) { await store.snooze(r, until: TodayLayout.moveToTomorrow(r.remindAt ?? Date())) } }
+                    .frame(maxWidth: .infinity)
+                Button("Pick date") {
+                    pickDate = TodayLayout.moveToTomorrow(r.remindAt ?? Date())
+                    picking = true
+                }
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(.bordered)
+            .disabled(busy)
+            HStack {
+                Button("Delete", role: .destructive) { confirmDelete = true }
+                Spacer()
+                Button("Skip") { handled.insert(r.id) }
+            }
+            .frame(minHeight: 44)
+            .disabled(busy)
+            .confirmationDialog("Delete \"\(r.title)\"?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) { act(r) { await store.deleteReminder(r) } }
+            } message: {
+                Text(r.appleReminderId != nil ? "It's also deleted from Apple Reminders." : "This can't be undone.")
+            }
+        }
+    }
+
+    /// Runs one action, then moves to the next reminder.
+    private func act(_ r: Reminder, _ work: @escaping () async -> Void) {
+        guard !busy else { return }
+        busy = true
+        Task {
+            await work()
+            if store.lastError == nil { handled.insert(r.id) }
+            picking = false
+            busy = false
+        }
+    }
+}
+
+// MARK: - Editor
+
+/// Edit a reminder: title, day and optional time, repeat, notify mode, area, notes. Save turns on
+/// once something changed; closing with unsaved edits asks first.
 struct ReminderEditor: View {
     @Environment(LifeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -151,29 +497,73 @@ struct ReminderEditor: View {
 
     @State private var title = ""
     @State private var at = Date()
-    @State private var repeatRule = ""
+    @State private var hasTime = true
+    @State private var repeatChoice = ""
+    @State private var customFreq = SimpleRRule.Freq.weekly
+    @State private var customInterval = 1
+    @State private var customDays: Set<Int> = []
     @State private var mode = "app"
     @State private var areaId: UUID?
     @State private var notes = ""
     @State private var loaded = false
     @State private var saving = false
     @State private var failed = false
+    @State private var confirmDiscard = false
+    @State private var confirmDelete = false
+    @State private var original = Snapshot()
 
-    private let repeats: [(String, String)] = [("", "Never"), ("FREQ=DAILY", "Every day"), ("FREQ=WEEKLY", "Every week"),
-                                               ("FREQ=MONTHLY", "Every month"), ("FREQ=YEARLY", "Every year")]
+    /// The values as loaded, to tell whether anything changed.
+    private struct Snapshot: Equatable {
+        var title = ""
+        var at: Date?
+        var rule = ""
+        var mode = "app"
+        var areaId: UUID?
+        var notes = ""
+    }
+
+    private static let weekdaysRule = SimpleRRule(freq: .weekly, byDay: [2, 3, 4, 5, 6]).string
+    private static let custom = "custom"
+    private let repeats: [(String, String)] = [("", "Never"), ("FREQ=DAILY", "Every day"), (ReminderEditor.weekdaysRule, "Weekdays"),
+                                               ("FREQ=WEEKLY", "Every week"), ("FREQ=MONTHLY", "Every month"), ("FREQ=YEARLY", "Every year")]
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $title)
-                    DatePicker("When", selection: $at)
-                    Picker("Repeat", selection: $repeatRule) {
-                        ForEach(repeats, id: \.0) { Text($0.1).tag($0.0) }
-                        if !repeats.contains(where: { $0.0 == repeatRule }) { Text(SimpleRRule(repeatRule)?.label ?? repeatRule).tag(repeatRule) }
+                    TextField("Title", text: $title, axis: .vertical)
+                        .lineLimit(1...6)
+                    if areaId == nil, let suggested = AreaPrefix.area(for: title, in: store.visibleAreas), let p = AreaPrefix.prefix(of: title) {
+                        Button { areaId = suggested.id } label: {
+                            ListRow(title: "Add to \(suggested.name)", subtitle: "The title starts with \"\(p):\"", symbol: suggested.symbol,
+                                    accent: DS.Palette.area(hex: suggested.color, kind: suggested.kind))
+                        }
+                        .buttonStyle(.plain)
                     }
                 }
                 .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    DatePicker("Date", selection: $at, displayedComponents: hasTime ? [.date, .hourAndMinute] : [.date])
+                    Toggle("Time", isOn: $hasTime)
+                    HStack(spacing: DS.Space.s) {
+                        chip("Later today") { at = TodayLayout.laterToday(); hasTime = true }
+                        chip("Tomorrow") { at = TodayLayout.moveToTomorrow(effectiveAt) }
+                        chip("Next week") { at = TodayLayout.moveToNextWeek(effectiveAt) }
+                    }
+                    Picker("Repeat", selection: $repeatChoice) {
+                        ForEach(repeats, id: \.0) { Text($0.1).tag($0.0) }
+                        Text("Custom").tag(Self.custom)
+                        if !repeatChoice.isEmpty, repeatChoice != Self.custom, !repeats.contains(where: { $0.0 == repeatChoice }) {
+                            Text(SimpleRRule(repeatChoice)?.label ?? repeatChoice).tag(repeatChoice)
+                        }
+                    }
+                    if repeatChoice == Self.custom { customRepeat }
+                } header: { Text("When") } footer: {
+                    Text(hasTime ? "Alerts at the time you set." : "No time: shows on that day and isn't overdue until the day ends.")
+                }
+                .listRowBackground(DS.Palette.surface)
+
                 Section {
                     Picker("Notify", selection: $mode) {
                         Text("App notification").tag("app")
@@ -184,9 +574,34 @@ struct ReminderEditor: View {
                         Text("None").tag(UUID?.none)
                         ForEach(store.visibleAreas) { Text($0.name).tag(UUID?.some($0.id)) }
                     }
-                    TextField("Notes", text: $notes, axis: .vertical)
                 }
                 .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    TextField("Add notes", text: $notes, axis: .vertical)
+                        .lineLimit(2...8)
+                } header: { Text("Notes") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    if !reminder.isDone {
+                        Button("Mark done", systemImage: "checkmark.circle") {
+                            Task {
+                                await store.completeReminder(reminder)
+                                if store.lastError == nil { DS.Haptics.success(); dismiss() }
+                            }
+                        }
+                        Button("Snooze 1 hour", systemImage: "clock") {
+                            Task {
+                                await store.snooze(reminder, until: ReminderDates.keepTimed(Date().addingTimeInterval(3600)))
+                                if store.lastError == nil { dismiss() }
+                            }
+                        }
+                    }
+                    Button("Delete reminder", systemImage: "trash", role: .destructive) { confirmDelete = true }
+                }
+                .listRowBackground(DS.Palette.surface)
+
                 if failed, let e = store.lastError {
                     Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
@@ -195,36 +610,152 @@ struct ReminderEditor: View {
             .dsScreen()
             .navigationTitle("Reminder")
             .navigationBarTitleDisplayMode(.inline)
+            .interactiveDismissDisabled(isDirty)   // swipe-down can't drop edits; Cancel asks first
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
-                ToolbarItem(placement: .confirmationAction) { Button("Save") { Task { await save() } }.disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || saving) }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel") { if isDirty { confirmDiscard = true } else { dismiss() } }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") { Task { await save() } }
+                        .disabled(!isDirty || title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || saving)
+                }
             }
-            .onAppear {
-                guard !loaded else { return }   // never reset edits if the view reappears
-                loaded = true
-                title = reminder.title
-                at = reminder.remindAt ?? ReminderDefaults.nextSlot()
-                repeatRule = reminder.repeatRule ?? ""
-                mode = reminder.notifyMode
-                areaId = reminder.areaId
-                notes = reminder.notes ?? ""
+            .confirmationDialog("Discard your changes?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard changes", role: .destructive) { dismiss() }
+                Button("Keep editing", role: .cancel) {}
+            }
+            .confirmationDialog("Delete this reminder?", isPresented: $confirmDelete, titleVisibility: .visible) {
+                Button("Delete", role: .destructive) {
+                    Task {
+                        await store.deleteReminder(reminder)
+                        if store.lastError == nil { dismiss() }
+                    }
+                }
+            } message: {
+                Text(reminder.appleReminderId != nil ? "It's also deleted from Apple Reminders." : "This can't be undone.")
+            }
+            .onChange(of: hasTime) { _, on in
+                // Turning the time on for a date-only reminder starts at 9 AM, not midnight.
+                if on, ReminderDates.isDateOnly(at), let nine = Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: at) { at = nine }
+            }
+            .onAppear(perform: load)
+        }
+    }
+
+    private var customRepeat: some View {
+        Group {
+            Picker("Every", selection: $customFreq) {
+                Text("Day").tag(SimpleRRule.Freq.daily)
+                Text("Week").tag(SimpleRRule.Freq.weekly)
+                Text("Month").tag(SimpleRRule.Freq.monthly)
+                Text("Year").tag(SimpleRRule.Freq.yearly)
+            }
+            Stepper(customInterval == 1 ? "Every \(unitName(customFreq))" : "Every \(customInterval) \(unitName(customFreq))s",
+                    value: $customInterval, in: 1...99)
+            if customFreq == .weekly {
+                HStack(spacing: DS.Space.xs) {
+                    ForEach(1...7, id: \.self) { d in
+                        let on = customDays.contains(d)
+                        Button {
+                            if on { customDays.remove(d) } else { customDays.insert(d) }
+                        } label: {
+                            Text(Calendar.current.veryShortWeekdaySymbols[d - 1])
+                                .font(DS.Typo.caption)
+                                .frame(maxWidth: .infinity, minHeight: 44)
+                                .foregroundStyle(on ? DS.Palette.primary : DS.Palette.secondary)
+                                .background(on ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                        }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Calendar.current.weekdaySymbols[d - 1])
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
             }
         }
+    }
+
+    private func unitName(_ f: SimpleRRule.Freq) -> String {
+        switch f { case .daily: return "day"; case .weekly: return "week"; case .monthly: return "month"; case .yearly: return "year" }
+    }
+
+    private func chip(_ label: String, action: @escaping () -> Void) -> some View {
+        Button(label, action: action)
+            .font(DS.Typo.caption)
+            .buttonStyle(.bordered)
+            .frame(maxWidth: .infinity)
+    }
+
+    /// What will be saved: local midnight for a date-only reminder, never midnight for a timed one.
+    private var effectiveAt: Date { hasTime ? ReminderDates.keepTimed(at) : ReminderDates.dateOnly(at) }
+
+    private var rule: String {
+        guard repeatChoice == Self.custom else { return repeatChoice }
+        return SimpleRRule(freq: customFreq, interval: customInterval, byDay: customFreq == .weekly ? customDays.sorted() : []).string
+    }
+
+    private var current: Snapshot {
+        Snapshot(title: title.trimmingCharacters(in: .whitespacesAndNewlines),
+                 at: original.at == nil && !dateChanged ? nil : effectiveAt,
+                 rule: rule, mode: mode, areaId: areaId, notes: notes.trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    /// A reminder with no date stays dateless until you change the date.
+    @State private var loadedAt = Date()
+    @State private var loadedHasTime = true
+    private var dateChanged: Bool { at != loadedAt || hasTime != loadedHasTime }
+
+    private var isDirty: Bool { loaded && current != original }
+
+    private func load() {
+        guard !loaded else { return }   // never reset edits if the view reappears
+        title = reminder.title
+        let dateOnly = ReminderDates.isDateOnly(reminder)
+        hasTime = !dateOnly
+        loadedHasTime = !dateOnly
+        let start = reminder.remindAt ?? ReminderDefaults.nextSlot()
+        at = start
+        loadedAt = start
+        let r = reminder.repeatRule ?? ""
+        var originalRule = r
+        if r.isEmpty || repeats.contains(where: { $0.0 == r }) {
+            repeatChoice = r
+        } else if let parsed = SimpleRRule(r), parsed.string == r.uppercased().replacingOccurrences(of: "RRULE:", with: "") {
+            repeatChoice = Self.custom
+            customFreq = parsed.freq
+            customInterval = parsed.interval
+            customDays = Set(parsed.byDay)
+            originalRule = parsed.string
+        } else {
+            repeatChoice = r   // a rule this editor can't build (e.g. with an end date) is kept as is
+        }
+        mode = reminder.notifyMode
+        areaId = reminder.areaId
+        notes = reminder.notes ?? ""
+        original = Snapshot(title: reminder.title.trimmingCharacters(in: .whitespacesAndNewlines),
+                            at: reminder.remindAt.map { dateOnly ? ReminderDates.dateOnly($0) : $0 },
+                            rule: originalRule, mode: reminder.notifyMode, areaId: reminder.areaId,
+                            notes: (reminder.notes ?? "").trimmingCharacters(in: .whitespacesAndNewlines))
+        loaded = true
     }
 
     private func save() async {
         guard !saving else { return }
         saving = true   // one tap, one save
         defer { saving = false }
-        if mode == "app" { await NotificationScheduler.shared.requestPermission() }
-        let trimmedNotes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
-        await store.updateReminder(reminder, [
-            "title": .string(title.trimmingCharacters(in: .whitespacesAndNewlines)), "remind_at": .of(at),
-            "repeat_rule": repeatRule.isEmpty ? .null : .string(repeatRule), "notify_mode": .string(mode),
-            "area_id": .of(areaId), "notes": trimmedNotes.isEmpty ? .null : .string(trimmedNotes),
-        ])
+        let now = current
+        // Only what changed is written, so an untouched field (or an unusual repeat rule) is never rewritten.
+        var fields: Row = [:]
+        if now.title != original.title { fields["title"] = .string(now.title) }
+        if now.at != original.at, let d = now.at { fields["remind_at"] = .of(d) }
+        if now.rule != original.rule { fields["repeat_rule"] = now.rule.isEmpty ? .null : .string(now.rule) }
+        if now.mode != original.mode { fields["notify_mode"] = .string(now.mode) }
+        if now.areaId != original.areaId { fields["area_id"] = .of(now.areaId) }
+        if now.notes != original.notes { fields["notes"] = now.notes.isEmpty ? .null : .string(now.notes) }
+        guard !fields.isEmpty else { dismiss(); return }
+        if now.mode == "app" { await NotificationScheduler.shared.requestPermission() }
+        await store.updateReminder(reminder, fields)
         failed = store.lastError != nil
-        if !failed { dismiss() }   // stays open with the error, so edits aren't lost
+        if !failed { DS.Haptics.success(); dismiss() }   // stays open with the error, so edits aren't lost
     }
 }
 
