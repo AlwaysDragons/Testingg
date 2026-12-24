@@ -60,7 +60,7 @@ struct CheckinSheet: View {
                         .accessibilityHidden(!isEmpty)
                 }
                 .padding(DS.Space.m)
-                .background(DS.Palette.background)
+                .background(.bar)
             }
             .dsScreen()
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")

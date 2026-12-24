@@ -62,6 +62,8 @@ struct LifeSettingsView: View {
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
+                    DSBackgroundStylePicker()
+                    DSBackgroundAccentPicker()
                     Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
                         row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
                     }
