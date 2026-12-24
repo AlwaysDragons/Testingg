@@ -332,3 +332,13 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
   lead alerts (new Nextdoor leads, unreplied 20 h) as local notifications, grouped, rate-limited, quiet hours,
   only when signed in, the global notifications toggle is on, and "Lead alerts" is on (⋯ menu).
 - Manual: sign in once with your PIN on the phone; allow notifications when asked.
+
+## Fix pass, items 1-50 sweep (Dec 24, agent branch)
+- 14: Home's calendar row opens the exact event (`EventDetailHost`, EKEventViewController, read-only); the gym row opens the gym
+  area, whose Today tab now links today's split to your last session of it (`GymToday.lastSession`).
+- 27: `SimilarEntries` + `ReminderEventLinks` (on-device): the reminder editor suggests linking a look-alike event on the same day.
+  Never merges. Today's timeline doesn't use the links yet (TodayView was off-limits in this pass).
+- 11: Gym History rows open the workout. 12: remaining "12:00 AM"/overdue leaks fixed (item detail, chat starters).
+- 6: remaining locale-dependent times switched to the 12-hour clock.
+- Still open: 15 (tabs, your call), 41 per-area review (needs an ai-agent output change), 49 Start button (no verified Hevy
+  deep link), 54 goal line (no stored volume goal).

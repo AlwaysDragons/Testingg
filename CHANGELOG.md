@@ -1,4 +1,11 @@
 # Changelog (auto-improve loop)
+- Home: the calendar row opens that exact event (time, place, notes, invitees, read-only) instead of the whole Today tab; "Event not found" with a way to Today if it was moved or deleted.
+- Reminders: the editor suggests "Also on your calendar" when a reminder looks like an event on its day (e.g. a "Bros:" reminder and the all-day event of the same name). You choose Link or Not the same; nothing is merged, and links stay on this device.
+- Gym Today: "Today: Push day" opens your last push session, with its date, sets, minutes and volume.
+- Gym History: each workout opens its sets.
+- Times: workout, to-do history, log, chat action, timeline and day-plan rows always use 12-hour time (they followed the region setting, so could show 23:00).
+- Item detail: a linked date-only reminder shows just its day ("Tomorrow") instead of "12:00 AM".
+- Chat: the "Clear my overdue" starter uses the shared overdue count, so a date-only reminder due today no longer counts as overdue.
 - Inbox: each capture shows a suggested area (an area named in the text, or the gym/finance area for a workout set or an expense); one tap on File puts it there, press and hold for "File in…" any area or "Let the assistant pick". The ai-agent capture task takes the chosen area as an optional `area` hint (1-60 chars, else `area_invalid`).
 - Home: ••• → Edit Home (also on a card's long-press) chooses which areas show as cards, drag to reorder, and brings hidden areas back.
 - Home: pinned areas with nothing in them yet fold into one "Nothing yet" row (tap to open one) instead of a grid of "–" cards.
