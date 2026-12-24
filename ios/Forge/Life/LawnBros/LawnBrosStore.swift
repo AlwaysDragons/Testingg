@@ -12,11 +12,46 @@ enum LBOp: Codable, Hashable, Sendable {
     case markDone([String])
     case quoteUpdate(id: String, fields: [String: JSONValue])
     case leadStatus(postId: String, status: String)
+    /// A new Quotes-sheet lead (`quote` post), shown under a temporary "local_" id until the server answers.
+    case addQuote(localId: String, fields: [String: JSONValue])
+    case deleteQuote(String)
+    /// A Nextdoor lead (`leads_delete`).
+    case deleteNextdoor(postId: String)
+    /// Adds or updates a website review (merged onto the stored copy).
+    case saveReview(LBReview)
+    case deleteReview(String)
+    /// One crew member's status on one day ("" clears it).
+    case setAvailability(date: String, member: String, value: String)
 
     var isJobChange: Bool {
         switch self {
-        case .quoteUpdate, .leadStatus: return false
-        default: return true
+        case .upsertJob, .addJobs, .deleteJob, .setOneTime, .markDone: return true
+        default: return false
+        }
+    }
+
+    /// Changes saved inside the admin state (jobs, reviews, availability).
+    var isStateChange: Bool {
+        switch self {
+        case .saveReview, .deleteReview, .setAvailability: return true
+        default: return isJobChange
+        }
+    }
+
+    /// The website lead this change is about, if any.
+    var quoteId: String? {
+        switch self {
+        case .addQuote(let id, _), .deleteQuote(let id), .quoteUpdate(let id, _): return id
+        default: return nil
+        }
+    }
+
+    /// The same change pointed at the lead's real id once the server has given one.
+    func remappingQuote(from old: String, to new: String) -> LBOp {
+        switch self {
+        case .quoteUpdate(let id, let f) where id == old: return .quoteUpdate(id: new, fields: f)
+        case .deleteQuote(let id) where id == old: return .deleteQuote(new)
+        default: return self
         }
     }
 
@@ -45,9 +80,55 @@ enum LBOp: Codable, Hashable, Sendable {
         case .markDone(let ids):
             let set = Set(ids)
             return jobs.map { set.contains(id($0)) ? $0.setting("status", .string("completed")) : $0 }
-        case .quoteUpdate, .leadStatus:
+        default:
             return jobs
         }
+    }
+
+    /// Applies a review change to the raw `reviews` array (merge on save, like app.js `Object.assign`).
+    static func applyReviews(_ op: LBOp, to reviews: [JSONValue]) -> [JSONValue] {
+        func id(_ v: JSONValue) -> String { v.object["id"]?.lbText ?? "" }
+        switch op {
+        case .saveReview(let r):
+            var out = reviews
+            if let i = out.firstIndex(where: { id($0) == r.id }) {
+                var merged = out[i].object
+                for (k, v) in r.raw { merged[k] = v }
+                out[i] = .object(merged)
+            } else {
+                out.append(.object(r.raw))
+            }
+            return out
+        case .deleteReview(let rid):
+            return reviews.filter { id($0) != rid }
+        default:
+            return reviews
+        }
+    }
+
+    /// Applies an availability change to one day's `{member: status}` object (other members and keys stay).
+    static func applyAvailability(_ op: LBOp, to day: [String: JSONValue]) -> [String: JSONValue] {
+        guard case .setAvailability(_, let member, let value) = op else { return day }
+        var out = day
+        if value.isEmpty { out.removeValue(forKey: member) } else { out[member] = .string(value) }
+        return out
+    }
+
+    /// Applies any admin-state change to a local copy (jobs, reviews or availability).
+    static func applyState(_ op: LBOp, to data: LBAdminData) -> LBAdminData {
+        var d = data
+        switch op {
+        case .saveReview, .deleteReview:
+            d.raw["reviews"] = .array(applyReviews(op, to: d.rawReviews))
+        case .setAvailability(let date, _, _):
+            var all = d.raw["availability"]?.object ?? [:]
+            let day = applyAvailability(op, to: all[date]?.object ?? [:])
+            if day.isEmpty { all.removeValue(forKey: date) } else { all[date] = .object(day) }
+            d.raw["availability"] = .object(all)
+        default:
+            if op.isJobChange { d.raw["jobs"] = .array(apply(op, to: d.rawJobs)) }
+        }
+        return d
     }
 }
 
@@ -106,6 +187,8 @@ final class LawnBrosStore {
         static let tasksDone = "lawnbros.tasks_done"
         static let seenLeads = "lawnbros.seen_leads"
         static let lastNewAlert = "lawnbros.last_new_alert"
+        static let singleNewLead = "lawnbros.single_new_lead"
+        static let goal = "lawnbros.goal."
     }
 
     private var lastLoad: Date?
@@ -185,7 +268,7 @@ final class LawnBrosStore {
             let freshQuotes = try await q
             let freshLeads = await l
             // Offline edits not yet saved stay visible on top of the server copy.
-            for op in pending where op.isJobChange { fresh.raw["jobs"] = .array(LBOp.apply(op, to: fresh.rawJobs)) }
+            for op in pending where op.isStateChange { fresh = LBOp.applyState(op, to: fresh) }
             data = fresh
             quotes = freshQuotes
             if let freshLeads { leads = freshLeads.leads; runs = freshLeads.runs }
@@ -209,9 +292,24 @@ final class LawnBrosStore {
                 if let i = quotes.firstIndex(where: { $0.id == id }) { Self.patch(&quotes[i], fields) }
             case .leadStatus(let pid, let st):
                 if let i = leads.firstIndex(where: { $0.postId == pid }) { leads[i].status = st }
+            case .addQuote(let localId, let fields):
+                if !quotes.contains(where: { $0.id == localId }) { quotes.insert(Self.localQuote(localId, fields), at: 0) }
+            case .deleteQuote(let id):
+                quotes.removeAll { $0.id == id }
+            case .deleteNextdoor(let pid):
+                leads.removeAll { $0.postId == pid }
             default: break
             }
         }
+    }
+
+    /// The lead as it shows before the server has it (status New, stamped now).
+    nonisolated static func localQuote(_ id: String, _ fields: [String: JSONValue], now: Date = Date()) -> LBQuote {
+        var o = fields
+        o["id"] = .string(id)
+        o["status"] = .string("new")
+        o["timestamp"] = .string(ISO8601DateFormatter().string(from: now))
+        return LBQuote(json: o)
     }
 
     private static func patch(_ q: inout LBQuote, _ fields: [String: JSONValue]) {
@@ -222,7 +320,7 @@ final class LawnBrosStore {
     // MARK: Saving (optimistic, queued when offline)
 
     private func enqueue(_ op: LBOp) async {
-        if op.isJobChange { data.raw["jobs"] = .array(LBOp.apply(op, to: data.rawJobs)) }
+        if op.isStateChange { data = LBOp.applyState(op, to: data) }
         pending.append(op)
         LBCache.savePending(pending)
         saveCache()
@@ -237,8 +335,14 @@ final class LawnBrosStore {
         while let op = pending.first {
             sync = .saving
             do {
-                try await send(op)
+                let realId = try await send(op)
                 pending.removeFirst()
+                if case .addQuote(let localId, _) = op, let realId, !realId.isEmpty {
+                    // Later changes to the new lead now go to its real row.
+                    pending = pending.map { $0.remappingQuote(from: localId, to: realId) }
+                    if let i = quotes.firstIndex(where: { $0.id == localId }) { quotes[i].id = realId }
+                    quoteAlias[localId] = realId
+                }
                 LBCache.savePending(pending)
                 lastSync = Date()
             } catch LawnBrosClient.Failure.loginRequired {
@@ -248,6 +352,11 @@ final class LawnBrosStore {
             } catch LawnBrosClient.Failure.server(let e) {
                 // The server refused this change: drop it so the queue doesn't stick forever.
                 pending.removeFirst()
+                if case .addQuote(let localId, _) = op {
+                    // The lead never made it: its follow-up changes can't either.
+                    pending.removeAll { $0.quoteId == localId }
+                    quotes.removeAll { $0.id == localId }
+                }
                 LBCache.savePending(pending)
                 notice = "Couldn't save a change" + (e.isEmpty ? "." : ": \(e)")
             } catch {
@@ -260,7 +369,8 @@ final class LawnBrosStore {
         saveCache()
     }
 
-    private func send(_ op: LBOp) async throws {
+    /// Sends one change. Returns the server's id for a new lead.
+    private func send(_ op: LBOp) async throws -> String? {
         let c = client
         switch op {
         case .quoteUpdate(let id, let fields):
@@ -269,12 +379,38 @@ final class LawnBrosStore {
             _ = try await c.post("quote_update", body)
         case .leadStatus(let pid, let status):
             _ = try await c.post("lead_status", ["postId": .string(pid), "status": .string(status)])
+        case .addQuote(_, let fields):
+            let r = try await c.post("quote", fields)
+            return r["id"]?.lbText
+        case .deleteQuote(let id):
+            _ = try await c.post("quote_delete", ["id": .string(id)])
+        case .deleteNextdoor(let pid):
+            _ = try await c.post("leads_delete", ["postId": .string(pid)])
+        case .saveReview, .deleteReview:
+            let fresh = try await c.save("reviews", user: who) { latest in .array(LBOp.applyReviews(op, to: latest.rawReviews)) }
+            show(fresh)
+        case .setAvailability(let date, let member, let value):
+            // Read-modify-write on that day only; the backend merges days and members, so a clear is
+            // also sent as `_availabilityDeletes` (same as app.js `availSave`).
+            let fresh = try await c.saveData(user: who) { latest in
+                let day = LBOp.applyAvailability(op, to: latest.raw["availability"]?[date]?.object ?? [:])
+                var out: [String: JSONValue] = ["availability": .object([date: .object(day)])]
+                if value.isEmpty { out["_availabilityDeletes"] = .array([.object(["date": .string(date), "member": .string(member)])]) }
+                return out
+            }
+            show(fresh)
         default:
             let fresh = try await c.save("jobs", user: who) { latest in .array(LBOp.apply(op, to: latest.rawJobs)) }
-            var shown = fresh
-            for later in pending.dropFirst() where later.isJobChange { shown.raw["jobs"] = .array(LBOp.apply(later, to: shown.rawJobs)) }
-            data = shown
+            show(fresh)
         }
+        return nil
+    }
+
+    /// The server copy plus the changes still waiting behind the one just saved.
+    private func show(_ fresh: LBAdminData) {
+        var shown = fresh
+        for later in pending.dropFirst() where later.isStateChange { shown = LBOp.applyState(later, to: shown) }
+        data = shown
     }
 
     // MARK: Jobs
@@ -313,27 +449,53 @@ final class LawnBrosStore {
         await enqueue(.quoteUpdate(id: q.id, fields: fields))
     }
 
-    /// Needs a connection (removes the row from the Quotes sheet).
+    /// Removes the lead from the Quotes sheet (queued when offline). Always true: the change is kept.
+    @discardableResult
     func deleteQuote(_ q: LBQuote) async -> Bool {
-        do {
-            _ = try await client.post("quote_delete", ["id": .string(q.id)])
-            quotes.removeAll { $0.id == q.id }
-            saveCache()
-            return true
-        } catch { notice = "Couldn't delete the lead."; return false }
+        await deleteQuotes([q.id])
+        return true
+    }
+
+    /// Bulk delete (Clean up leads). A lead not yet sent is just dropped from the queue.
+    func deleteQuotes(_ ids: [String]) async {
+        let set = Set(ids)
+        guard !set.isEmpty else { return }
+        quotes.removeAll { set.contains($0.id) }
+        let unsent = Set(pending.compactMap { op -> String? in if case .addQuote(let id, _) = op { return id } else { return nil } }).intersection(set)
+        if !unsent.isEmpty {
+            pending.removeAll { $0.quoteId.map(unsent.contains) ?? false }
+            LBCache.savePending(pending)
+        }
+        let toSend = ids.filter { !unsent.contains($0) }
+        if toSend.isEmpty { saveCache(); return }
+        for id in toSend {
+            pending.append(.deleteQuote(id))
+        }
+        LBCache.savePending(pending)
+        saveCache()
+        await flush()
     }
 
     /// Adds a lead to the Quotes sheet (same `quote` post the web admin and website use).
+    /// Shows right away and is queued when offline.
+    @discardableResult
     func addLead(name: String, phone: String, address: String, services: String, notes: String) async -> Bool {
-        do {
-            _ = try await client.post("quote", ["name": .string(name), "phone": .string(phone), "address": .string(address),
-                                                "services": .string(services), "notes": .string(notes)])
-            await refresh(force: true)
-            return true
-        } catch { notice = "Couldn't save the lead."; return false }
+        let localId = "local_\(Int(Date().timeIntervalSince1970 * 1000))"
+        let fields: [String: JSONValue] = ["name": .string(name), "phone": .string(phone), "address": .string(address),
+                                           "services": .string(services), "notes": .string(notes)]
+        quotes.insert(Self.localQuote(localId, fields), at: 0)
+        await enqueue(.addQuote(localId: localId, fields: fields))
+        return true
     }
 
-    func quote(_ id: String) -> LBQuote? { quotes.first { $0.id == id } }
+    /// A lead saved here keeps answering to its first (local) id after the server renames it.
+    private var quoteAlias: [String: String] = [:]
+
+    func quote(_ id: String) -> LBQuote? {
+        let real = quoteAlias[id] ?? id
+        return quotes.first { $0.id == real }
+    }
+
 
     // MARK: Nextdoor leads
 
@@ -349,17 +511,64 @@ final class LawnBrosStore {
         if !l.postId.isEmpty { await enqueue(.leadStatus(postId: l.postId, status: status)) } else { saveCache() }
     }
 
+    /// Removes a Nextdoor lead from the sheet (queued when offline).
+    @discardableResult
     func deleteLead(_ l: LBNextdoorLead) async -> Bool {
         guard !l.postId.isEmpty else { return false }
-        do {
-            _ = try await client.post("leads_delete", ["postId": .string(l.postId)])
-            leads.removeAll { $0.key == l.key }
-            saveCache()
-            return true
-        } catch { notice = "Couldn't delete the lead."; return false }
+        leads.removeAll { $0.key == l.key }
+        NotificationScheduler.shared.cancel(ids: ["lawnbros.nudge." + l.key])
+        await enqueue(.deleteNextdoor(postId: l.postId))
+        return true
     }
 
     func lead(_ key: String) -> LBNextdoorLead? { leads.first { $0.key == key } }
+
+    // MARK: Reviews and availability (admin state, queued like jobs)
+
+    var reviews: [LBReview] { data.reviews }
+    func review(_ id: String) -> LBReview? { reviews.first { $0.id == id } }
+    func saveReview(_ r: LBReview) async { await enqueue(.saveReview(r)) }
+    func deleteReview(_ id: String) async { await enqueue(.deleteReview(id)) }
+
+    /// The signed-in crew member (the web admin falls back to Raoul).
+    var me: String { who.isEmpty ? "raoul" : who }
+
+    /// Tap a day: Available → Maybe → Busy → Off → not set.
+    func cycleAvailability(_ day: String) async {
+        let next = LBAvail.next(after: data.availability(on: day, member: me))
+        DS.Haptics.tap()
+        await enqueue(.setAvailability(date: day, member: me, value: next))
+    }
+
+    // MARK: Money goal (this phone only, like the web admin's `lb2_goal_<year>`)
+
+    private(set) var goals: [String: Double] = [:]
+
+    func goal(_ year: String) -> Double {
+        if let g = goals[year] { return g }
+        return UserDefaults.standard.double(forKey: Keys.goal + year)
+    }
+
+    /// 0 clears the goal.
+    func setGoal(_ year: String, _ value: Double) {
+        let v = max(0, value)
+        goals[year] = v
+        UserDefaults.standard.set(v, forKey: Keys.goal + year)
+    }
+
+    // MARK: Opening from a notification
+
+    /// What a tapped lead alert asked to open (presented over the app by `lawnBrosRefresh()`).
+    var openRequest: LBSheet?
+
+    /// Tap on a "lawnbros." notification: opens that lead, or the open-leads list.
+    func handleNotificationTap(_ requestId: String) {
+        guard isSignedIn, let target = LawnBrosLogic.notificationTarget(requestId, singleNewLead: UserDefaults.standard.string(forKey: Keys.singleNewLead)) else { return }
+        switch target {
+        case .lead(let key): openRequest = .nextdoor(key)
+        case .leads: openRequest = .openLeads
+        }
+    }
 
     // MARK: Season plan
 
@@ -405,6 +614,8 @@ final class LawnBrosStore {
         if !fresh.isEmpty, now.timeIntervalSince(last) > 15 * 60 {
             d.set(now, forKey: Keys.lastNewAlert)
             let first = open.first { fresh.contains($0.key) }
+            // Tapping the alert opens this lead when it's the only new one.
+            if fresh.count == 1, let k = first?.key { d.set(k, forKey: Keys.singleNewLead) } else { d.removeObject(forKey: Keys.singleNewLead) }
             let title = fresh.count == 1 ? "New Nextdoor lead" : "\(fresh.count) new Nextdoor leads"
             let body = fresh.count == 1 ? [first?.author, first?.services].compactMap { $0?.nilIfEmpty }.joined(separator: " · ") : "Open Lawn Bros to reply."
             let fire = QuietHours.adjust(now.addingTimeInterval(5), start: settings?.quietHoursStart, end: settings?.quietHoursEnd)

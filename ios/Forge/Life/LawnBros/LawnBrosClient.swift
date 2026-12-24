@@ -100,6 +100,13 @@ struct LawnBrosClient: Sendable {
         return LBAdminData(raw: r["data"]?.object ?? fresh.raw)
     }
 
+    /// Read-modify-write for saves that need more than one key (availability plus its deletes).
+    func saveData(user: String, mutate: (LBAdminData) -> [String: JSONValue]) async throws -> LBAdminData {
+        let fresh = try await loadAdmin()
+        let r = try await post("admin_save", ["user": .string(user.isEmpty ? "admin" : user), "data": .object(mutate(fresh))])
+        return LBAdminData(raw: r["data"]?.object ?? fresh.raw)
+    }
+
     func loadQuotes() async throws -> [LBQuote] {
         let r = try await get("quotes_load")
         return Array((r["quotes"]?.array ?? []).map { LBQuote(json: $0.object) }.reversed())   // newest first
