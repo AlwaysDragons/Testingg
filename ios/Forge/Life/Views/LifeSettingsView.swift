@@ -153,6 +153,7 @@ struct AreasSettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Areas")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) { EditButton() }
             ToolbarItem(placement: .bottomBar) { Button("New area", systemImage: "plus") { showNew = true } }
@@ -185,5 +186,6 @@ struct FeaturesSettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Features")
+        .navigationBarTitleDisplayMode(.inline)
     }
 }

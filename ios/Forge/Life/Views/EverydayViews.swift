@@ -266,6 +266,7 @@ struct WeeklyReviewView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Weekly review")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if current != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -461,6 +462,7 @@ struct JournalView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Journal")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await everyday.backfillYesterday() }
         .sheet(item: Binding(get: { editing.map(IdentifiedDate.init) }, set: { editing = $0?.date })) { d in
             JournalEditor(day: d.date)

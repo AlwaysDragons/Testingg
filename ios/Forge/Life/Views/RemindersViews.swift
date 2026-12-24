@@ -75,6 +75,7 @@ struct RemindersView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await store.reload(["reminders"])
             await sync.sync()
@@ -828,6 +829,7 @@ struct RemindersSettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { sync.refreshLists() }
     }
 
