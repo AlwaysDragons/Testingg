@@ -131,9 +131,9 @@ enum TodayLayout {
         items.compactMap { i -> (id: UUID, due: Date?)? in
             guard let due = i.dueDate else { return nil }
             switch move {
-            case .today: return (i.id, moveToToday(due, now: now, calendar: calendar))
-            case .tomorrow: return (i.id, moveToTomorrow(due, now: now, calendar: calendar))
-            case .clearDate: return (i.id, nil)
+            case .today: return (id: i.id, due: Optional(moveToToday(due, now: now, calendar: calendar)))
+            case .tomorrow: return (id: i.id, due: Optional(moveToTomorrow(due, now: now, calendar: calendar)))
+            case .clearDate: return (id: i.id, due: nil)
             }
         }
     }
