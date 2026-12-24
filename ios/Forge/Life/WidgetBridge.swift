@@ -107,6 +107,8 @@ enum WidgetBridge {
 
     /// Signed out: widgets stop showing the previous account's habits and numbers.
     static func clear() {
+        // Queued widget taps belong to the signed-out account; drop them so they never write into the next one.
+        PendingActions.mutate { $0.pending.removeAll() }
         if let current = WidgetSnapshot.load(), current.line != WidgetSnapshot.empty.line, WidgetSnapshot.empty.save() { WidgetCenter.shared.reloadAllTimelines() }
     }
 }
