@@ -37,6 +37,9 @@ enum AreaPalette {
         accents.firstIndex(of: hex).map { accentNames[$0] } ?? "Custom color"
     }
     static let fallback = "#5B8CFF"
+    /// The old default gray for kinds without a color. The app treats it as "no color" and uses the
+    /// area's signature color instead (`DS.Palette.area(name:kind:hex:)`), so no area shows gray.
+    static let neutralHex = "#8E8E93"
 
     /// The accent for an area kind when the area has no color set.
     static func defaultHex(forKind kind: String) -> String {
