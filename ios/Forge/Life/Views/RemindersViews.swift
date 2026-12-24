@@ -1,5 +1,6 @@
 import SwiftUI
 import EventKit
+import UIKit
 
 /// Reminders grouped Overdue / Today / Upcoming / Done. Tap the circle to finish one; swipe right for
 /// Done, left for Snooze and Delete, each with Undo. Quick add with a bell toggle.
@@ -13,6 +14,7 @@ struct RemindersView: View {
     @State private var undo = ReminderUndo()
     @State private var reviewIds: OverdueQueue?
     @State private var prefixOffer: PrefixOffer?
+    @FocusState private var addFocused: Bool
     /// Area ids whose "Bros:"-style offer you dismissed (comma-separated, this device).
     @AppStorage("reminders.prefixOfferDismissed") private var dismissedOffers = ""
 
@@ -29,16 +31,20 @@ struct RemindersView: View {
             Section {
                 HStack {
                     TextField("New reminder", text: $newTitle, prompt: Text.dsPrompt("New reminder"))
+                        .focused($addFocused)
                         .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                         .submitLabel(.done)
                         .onSubmit(add)
                     Button { notify.toggle() } label: {
-                        Image(systemName: notify ? "bell" : "bell.slash").foregroundStyle(notify ? DS.Palette.primary : DS.Palette.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
+                        Image(systemName: notify ? "bell" : "bell.slash")
+                            .font(DS.Typo.body.weight(DS.symbolWeight))
+                            .foregroundStyle(notify ? DS.Palette.accent : DS.Palette.secondary)
+                            .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
                             .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(notify ? "Notify on" : "Notify off")
+                    .accessibilityHint("Turns the alert for new reminders on or off")
                 }
             } footer: {
                 Text("Added for \(ReminderDates.label(ReminderDefaults.nextSlot())). Tap a reminder to change it.")
@@ -48,9 +54,13 @@ struct RemindersView: View {
             if let offer = currentOffer(overdue + today + upcoming) {
                 Section {
                     Button { prefixOffer = offer } label: {
-                        ListRow(title: "Add \(offer.reminders.count) to \(offer.area.name)?",
-                                subtitle: "\(offer.reminders.count == 1 ? "1 reminder starts" : "\(offer.reminders.count) reminders start") with \"\(offer.prefix):\"",
-                                symbol: offer.area.symbol, accent: DS.Palette.area(for: offer.area))
+                        HStack(spacing: DS.Space.sm) {
+                            DSIconBadge(symbol: offer.area.symbol, color: DS.Palette.area(for: offer.area))
+                            ListRow(title: "Add \(offer.reminders.count) to \(offer.area.name)?",
+                                    subtitle: "\(offer.reminders.count == 1 ? "1 reminder starts" : "\(offer.reminders.count) reminders start") with \"\(offer.prefix):\"") {
+                                DSChip("Suggested", color: DS.Palette.area(for: offer.area))
+                            }
+                        }
                     }
                     .buttonStyle(.plain)
                     .swipeActions { Button("Not now") { dismissOffer(offer.area.id) } }
@@ -59,14 +69,22 @@ struct RemindersView: View {
             }
 
             if overdue.isEmpty && today.isEmpty && upcoming.isEmpty && done.isEmpty {
-                Section { EmptyState(symbol: "bell", title: "No reminders", message: "Add one above, or ask the assistant.") }
-                    .listRowBackground(DS.Palette.surface)
+                Section {
+                    if store.hasLoaded {
+                        DSEmptyState(symbol: "bell", title: "No reminders", message: "Add one, or ask the assistant.",
+                                     color: DS.Palette.area(.tasks), actionTitle: "New reminder") { addFocused = true }
+                    } else {
+                        // First load: placeholder rows instead of a blank list.
+                        ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             if !overdue.isEmpty {
                 Section {
                     ForEach(overdue) { r in ReminderRow(reminder: r) { editing = r } }
                 } header: {
-                    SectionHeader(title: "Overdue", actionTitle: "Review \(overdue.count)") { reviewIds = OverdueQueue(ids: overdue.map(\.id)) }
+                    SectionHeader(title: "Overdue · \(overdue.count)", actionTitle: "Review") { reviewIds = OverdueQueue(ids: overdue.map(\.id)) }
                 }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -83,7 +101,9 @@ struct RemindersView: View {
             await sync.sync()
         }
         .environment(undo)
-        .safeAreaInset(edge: .bottom) { UndoBar(undo: undo) }
+        // Undo lives in the solid bottom dock, so rows never show through it.
+        .dsBottomDock(isPresented: undo.pending != nil) { UndoBar(undo: undo) }
+        .animation(DS.Motion.spring, value: undo.pending?.id)
         .sheet(item: $editing) { ReminderEditor(reminder: $0) }
         .sheet(item: $reviewIds) { OverdueReviewSheet(ids: $0.ids) }
         .confirmationDialog(prefixOffer.map { "Add \($0.reminders.count) reminders to \($0.area.name)?" } ?? "",
@@ -249,20 +269,29 @@ struct UndoBar: View {
 
     var body: some View {
         if let p = undo.pending {
-            HStack {
-                Text(p.message).font(DS.Typo.body).dsLineLimit(1)
-                Spacer()
+            HStack(spacing: DS.Space.sm) {
+                Image(systemName: p.kind == .deleted ? "trash" : "checkmark.circle")
+                    .font(DS.Typo.body.weight(DS.symbolWeight))
+                    .foregroundStyle(p.kind == .deleted ? DS.Palette.secondary : DS.Palette.positive)
+                    .accessibilityHidden(true)
+                Text(p.message).font(DS.Typo.body).dsLineLimit(2)
+                Spacer(minLength: DS.Space.s)
                 Button("Undo") { Task { await undo.undo() } }
-                    .font(DS.Typo.bodyEmphasis)
-                    .frame(minHeight: 44)
+                    .buttonStyle(.dsQuiet(size: .small))
+                    .accessibilityHint("Reverses the last change")
             }
-            .padding(.horizontal, DS.Space.m)
-            .padding(.vertical, DS.Space.xs)
-            .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            .padding(.leading, DS.Space.m)
+            .padding(.trailing, DS.Space.xs)
+            .padding(.vertical, DS.Space.xxs)
+            // Raised card inside the dock (or on its own where a screen still uses a plain inset).
+            .dsSurface(.raised, radius: DS.Radius.control)
             .padding(.horizontal, DS.Space.m)
             .padding(.bottom, DS.Space.s)
             .transition(.move(edge: .bottom).combined(with: .opacity))
             .animation(DS.Motion.spring, value: p.id)
+            .accessibilityElement(children: .contain)
+            .onAppear { UIAccessibility.post(notification: .announcement, argument: p.message) }
+            .onChange(of: p.id) { _, _ in UIAccessibility.post(notification: .announcement, argument: p.message) }
         }
     }
 }
@@ -307,8 +336,9 @@ struct ReminderRow: View {
             .accessibilityLabel(reminder.isDone ? "Mark not done" : "Mark done")
             ListRow(title: AreaPrefix.displayTitle(reminder.title, area: area), subtitle: subtitle(area), isDone: reminder.isDone) {
                 if timeColumn == nil, let at = reminder.remindAt, !reminder.isDone {
-                    RowValue(text: ReminderDates.label(at), color: overdue ? DS.Palette.critical : DS.Palette.secondary)
-                        .lineLimit(1)
+                    // One status chip: red only when it's late (a problem), neutral otherwise.
+                    DSChip(ReminderDates.label(at), symbol: overdue ? DSUrgency.urgent.symbol : nil,
+                           color: overdue ? DS.Palette.critical : DS.Palette.secondary)
                         .fixedSize()
                         .accessibilityLabel(ReminderDates.accessibilityLabel(at))
                 }
