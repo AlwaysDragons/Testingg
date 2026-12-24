@@ -8,6 +8,7 @@ struct SearchView: View {
     @Environment(AreaLock.self) private var areaLock
     @State private var query = ""
     @State private var filter: String?
+    @State private var searching = false   // opens with the keyboard up
     /// Last few searches, newest first (on this device only).
     @AppStorage("search.recents") private var recentsRaw = ""
     private var recents: [String] { recentsRaw.split(separator: "\n").map(String.init) }
@@ -76,7 +77,8 @@ struct SearchView: View {
         .dsScreen()
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
+        .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
+        .task { try? await Task.sleep(for: .milliseconds(350)); searching = true }
         .task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)   // debounce typing
             guard !Task.isCancelled else { return }
