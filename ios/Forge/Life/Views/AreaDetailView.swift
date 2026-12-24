@@ -167,7 +167,7 @@ struct AreaDetailView: View {
             } header: { SectionHeader(title: "Recent") }
             .listRowBackground(DS.Palette.surface)
         }
-        if current.kind != "gym", upcoming.isEmpty, reminders.isEmpty, recentLogs.isEmpty, store.metrics(in: current).isEmpty {
+        if current.kind != "gym", !Summaries.isHealthArea(current), upcoming.isEmpty, reminders.isEmpty, recentLogs.isEmpty, store.metrics(in: current).isEmpty {
             Section {
                 EmptyState(symbol: current.symbol, title: "Nothing here yet", message: "Add an item, or ask the assistant to track something.",
                            actionTitle: "Add item") { tab = .items }
