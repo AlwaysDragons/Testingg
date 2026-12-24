@@ -103,12 +103,15 @@ struct WidgetSources {
             if !lb.hasData { return .content }   // loading (or couldn't load): drawn by the widget at its own size
             return .choose(setup: nil, hasContent: lawnBros().hasContent, calmLine: "No leads or jobs waiting")
         case .paycheck:
+            if moneyLocked { return .shrink("Locked with Face ID") }
             if !PaycheckStore.shared.authorized { return .setup(.allowCalendar) }
             return (pay(spec, covered: covered)?.hasContent ?? false) ? .content : .shrink("No shifts found this period")
         case .gym:
+            if let a = store.areas.first(where: { $0.kind == "gym" }), !areaLock.isOpen(a) { return .shrink("Locked with Face ID") }
             if gym(spec) != nil { return .content }
             return model.hasHevy ? .shrink("No push, pull or legs sessions yet") : .setup(.connectHevy)
         case .nutrition:
+            if let a = nutritionArea, !areaLock.isOpen(a) { return .shrink("Locked with Face ID") }
             return nutritionArea == nil ? .setup(.createNutrition) : .content
         case .habits:
             return habitsSnapshot().hasContent ? .content : .setup(.addHabit)

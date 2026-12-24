@@ -181,6 +181,16 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertEqual(s.dueToday, 1)
     }
 
+    func testRightNowShiftHidesPayWhenMoneyIsLocked() {
+        let shift = PayShift(id: "s1", title: "Lifeguard", start: date(11), end: date(14), jobId: "lifeguard", hours: 3, pay: 44.55)
+        let open = RightNowPick.pick(events: [], shifts: [shift], overdue: [], gym: nil, isTrainingDay: false, now: date(10), calendar: cal)
+        XCTAssertTrue(open.detail?.contains("44.55") == true)
+        let locked = RightNowPick.pick(events: [], shifts: [shift], overdue: [], gym: nil, isTrainingDay: false, now: date(10),
+                                       calendar: cal, hidePay: true)
+        XCTAssertEqual(locked.target, .shift)
+        XCTAssertFalse(locked.detail?.contains("44") ?? true)
+    }
+
     func testNowNextLeavesOutWhatTheRightNowCardShows() {
         let e = CalEvent(id: "e1", title: "Learn and Play", start: date(9), end: date(11), isAllDay: false, calendarTitle: "Work")
         let n = CalEvent(id: "e2", title: "Shift", start: date(15), end: date(19), isAllDay: false, calendarTitle: "Work")

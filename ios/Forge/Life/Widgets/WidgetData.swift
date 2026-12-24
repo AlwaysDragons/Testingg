@@ -614,8 +614,9 @@ struct RightNowPick: Equatable, Sendable {
 
     /// Current event → shift within 2h → next event within 90 min → overdue task → next event today →
     /// gym when it's a training day and not trained yet → free.
+    /// `hidePay`: the Money area is locked with Face ID, so a shift shows no dollar amount.
     static func pick(events: [CalEvent]?, shifts: [PayShift], overdue: [WidgetTask], gym: GymSnapshot?, isTrainingDay: Bool,
-                     now: Date, calendar: Calendar) -> RightNowPick {
+                     now: Date, calendar: Calendar, hidePay: Bool = false) -> RightNowPick {
         let endOfDay = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
         let timed = (events ?? []).filter { !$0.isAllDay && $0.end > now && $0.start < endOfDay }.sorted { $0.start < $1.start }
         if let c = timed.first(where: { $0.start <= now }) {
@@ -627,7 +628,7 @@ struct RightNowPick: Equatable, Sendable {
         if let s = shifts.filter({ $0.start > now && $0.start.timeIntervalSince(now) <= 2 * 3600 }).min(by: { $0.start < $1.start }) {
             let mins = WidgetFormat.minutes(now, s.start)
             return RightNowPick(symbol: "figure.pool.swim", title: s.title,
-                                detail: "Shift in \(WidgetFormat.duration(minutes: mins)) · \(WidgetFormat.money(s.pay))",
+                                detail: "Shift in \(WidgetFormat.duration(minutes: mins))" + (hidePay ? "" : " · \(WidgetFormat.money(s.pay))"),
                                 urgency: mins <= 30 ? .attention : .normal, target: .shift, covered: ["shift:" + s.id, "event:" + s.id])
         }
         if let n = timed.first, n.start.timeIntervalSince(now) <= 90 * 60 {

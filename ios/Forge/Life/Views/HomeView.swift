@@ -265,11 +265,15 @@ struct HomeView: View {
 
     private var rightNow: RightNowPick {
         let now = Date()
-        let gym = GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
-                                    thisWeek: model.analysis.workoutsThisWeek, target: nil, swap: nil, now: now, calendar: .current)
+        // Face ID-locked Gym or Money areas stay out of the card, like their widgets.
+        let gymLocked = store.areas.first(where: { $0.kind == "gym" }).map { !areaLock.isOpen($0) } ?? false
+        let moneyLocked = store.areas.first(where: { $0.kind == "finance" }).map { !areaLock.isOpen($0) } ?? false
+        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) },
+                                                       suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
+                                                       target: nil, swap: nil, now: now, calendar: .current)
         let weekday = Calendar.current.component(.weekday, from: now)
         return RightNowPick.pick(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, overdue: overdueTasks, gym: gym,
-                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current)
+                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current, hidePay: moneyLocked)
     }
 
     private func openPick(_ pick: RightNowPick) {
