@@ -99,7 +99,8 @@ struct LawnBrosWidgetBody: View {
         let detail = [l.service.nilIfBlank, l.area.nilIfBlank, wait.map { "waiting " + $0 }].compactMap { $0 }.joined(separator: " · ")
         return HStack(spacing: DS.Space.s) {
             WidgetRowText(title: l.name, detail: detail.nilIfBlank)
-            if actions.contains(.text) {
+            // Nextdoor leads without a phone still get Text (copies the reply, opens the post); a quote needs a number.
+            if actions.contains(.text), !l.isQuote || !l.phone.isEmpty {
                 iconButton("message", "Text \(l.name)") { send(.action(.text, target: l.id)) }
             }
             if actions.contains(.call), !l.phone.isEmpty {
@@ -182,8 +183,7 @@ struct PayWidgetBody: View {
             Text("on " + payday).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
             bar
         }
-        .contentShape(Rectangle())
-        .onLongPressGesture { if actions.contains(.switchPeriod) { send(.action(.switchPeriod)) } }
+        // Switching periods on small is in the long-press menu (a long-press here would block that menu).
     }
 
     private var wide: some View {
