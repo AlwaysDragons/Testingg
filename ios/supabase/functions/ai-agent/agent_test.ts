@@ -288,7 +288,29 @@ Deno.test("device context block", async () => {
   if (deviceBlock("") !== "" || deviceBlock(undefined) !== "") throw new Error("empty");
   const b = deviceBlock(" Calendar today: 09:00-10:00 Standup ");
   if (!b.includes("From the phone: Calendar today: 09:00-10:00 Standup")) throw new Error(b);
-  if (deviceBlock("x".repeat(5000)).length > 2100) throw new Error("not capped");
+  if (deviceBlock("x".repeat(5000)).length > 4100) throw new Error("not capped");
+});
+
+Deno.test("device context keeps the reminder counts at the end of a long calendar", async () => {
+  const { deviceBlock } = await import("./agent.ts");
+  // Calendar, gym and units come first on the phone; the reminders line is last and must survive.
+  const calendar = "Calendar today: " + Array.from({ length: 30 }, (_, i) => `${i + 1}:00 PM Meeting number ${i}`).join("; ");
+  const reminders = "Dashboard reminders (the same list Home shows; give these exact counts): 7 overdue: " +
+    Array.from({ length: 7 }, (_, i) => `Reminder title ${i}`).join("; ");
+  const b = deviceBlock(`${calendar}. Gym weekly target: 3 workouts, 0 done this week (Settings). Units: lb, inches, 12-hour time. ${reminders}`);
+  assert(b.includes("7 overdue"), "reminder count cut off");
+  assert(b.includes("Reminder title 6"), "last reminder cut off");
+});
+
+Deno.test("system prompt: brief greetings, exact reminder counts, 12-hour time, user units, phone gym target", async () => {
+  const { SYSTEM_PROMPT } = await import("./agent.ts");
+  for (const phrase of ['"hi"', "at most 5 bullets", "takeaway first", '"5 of 7 overdue"', "Dashboard reminders",
+    "Never say nothing is due", "Gym weekly target", "Never say the target isn't set", "12-hour clock", "never 24-hour",
+    "never both", 'exactly "More"']) {
+    assert(SYSTEM_PROMPT.includes(phrase), phrase);
+  }
+  // The old, looser limits are gone.
+  assert(!SYSTEM_PROMPT.includes("at most 6 bullets"));
 });
 
 Deno.test("journal task saves the digest's local date, not the server's UTC date", async () => {
@@ -373,4 +395,33 @@ Deno.test("submit_checkin can back-fill a date", async () => {
   assert(out.ok);
   assertEquals(calls[0], ["ai_submit_checkin", { p: { type: "evening", mood: 4, date: "2026-12-20" } }]);
   assert(!(await runTool("submit_checkin", { type: "evening", date: "yesterday" }, rpc)).ok);
+});
+
+Deno.test("thread id: uuid, none (default chat) or invalid", async () => {
+  const { parseThreadId } = await import("./agent.ts");
+  assertEquals(parseThreadId(undefined), null);
+  assertEquals(parseThreadId(null), null);
+  assertEquals(parseThreadId(""), null);
+  assertEquals(parseThreadId(ID.toUpperCase()), ID);
+  assertEquals(parseThreadId("not-a-uuid"), "invalid");
+  assertEquals(parseThreadId(42), "invalid");
+});
+
+Deno.test("thread history: one chat only; the default chat falls back before the migration", async () => {
+  const { loadThreadHistory } = await import("./agent.ts");
+  const rows = [{ role: "user", content: "hi" }];
+  const asked: string[] = [];
+  // After the migration: the thread or the no-thread rows, never everything.
+  const ok = (f: "thread" | "default" | "all") => { asked.push(f); return Promise.resolve({ data: rows, error: null }); };
+  assertEquals(await loadThreadHistory(ID, ok), rows);
+  assertEquals(await loadThreadHistory(null, ok), rows);
+  assertEquals(asked, ["thread", "default"]);
+  // Before the migration (no thread_id column): the default chat reads all messages, as it used to.
+  asked.length = 0;
+  const old = (f: "thread" | "default" | "all") => {
+    asked.push(f);
+    return Promise.resolve(f === "all" ? { data: rows, error: null } : { data: null, error: { code: "42703" } });
+  };
+  assertEquals(await loadThreadHistory(null, old), rows);
+  assertEquals(asked, ["default", "all"]);
 });

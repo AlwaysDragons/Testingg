@@ -65,9 +65,12 @@ struct AgentClient {
         return k.isEmpty ? [:] : ["x-anthropic-key": k]
     }
 
-    func send(_ message: String, deviceContext: String? = nil) async throws -> Reply {
+    /// `threadId`: the chat this message belongs to (nil = the default chat, and before chat history exists).
+    func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil) async throws -> Reply {
         var fields = ["message": message]
-        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = String(deviceContext.prefix(2000)) }
+        if let threadId { fields["thread_id"] = threadId.uuidString.lowercased() }
+        // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the reminder counts come last and must fit.
+        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = String(deviceContext.prefix(4000)) }
         let body = try JSONEncoder().encode(fields)
         // Edge Functions can run ~150 s; a long multi-tool turn shouldn't time out on the phone first.
         let data = try await supabase.invoke("ai-agent", body: body, timeout: 150, headers: Self.keyHeader)

@@ -1,5 +1,5 @@
 // ai-agent Edge Function.
-// POST { "message": "..." } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
+// POST { "message": "...", "thread_id"?: uuid } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
 // Returns { reply, device_actions, tool_calls }.
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
@@ -9,7 +9,7 @@
 // Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium).
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
-import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, memoryBlock, nowLine, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
 import { taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
@@ -51,12 +51,16 @@ Deno.serve(async (req) => {
   let mode = "chat";
   let params: Record<string, unknown> = {};
   let deviceContext = "";
+  let threadId: string | null = null;
   try {
     const body = await req.json();
     message = typeof body?.message === "string" ? body.message.trim() : "";
     if (typeof body?.mode === "string") mode = body.mode;
     if (body?.params && typeof body.params === "object") params = body.params;
-    if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, 2000);
+    const t = parseThreadId(body?.thread_id);
+    if (t === "invalid") return json({ error: "invalid_thread" }, 400);
+    threadId = t;
+    if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
     return json({ error: "invalid_json" }, 400);
   }
@@ -69,19 +73,25 @@ Deno.serve(async (req) => {
   if (!message) return json({ error: "message_required" }, 400);
   if (message.length > MAX_MESSAGE_CHARS) return json({ error: "message_too_long" }, 400);
 
-  // Prior turns (newest N, then oldest first) and the user's settings.
-  const [{ data: rows }, { data: settings }, { data: memories }] = await Promise.all([
-    db.from("ai_messages").select("role, content").in("role", ["user", "assistant"])
-      .order("created_at", { ascending: false }).limit(HISTORY_LIMIT),
+  // Prior turns of this chat (newest N, then oldest first) and the user's settings.
+  const [rows, { data: settings }, { data: memories }] = await Promise.all([
+    loadThreadHistory(threadId, (filter) => {
+      const q = db.from("ai_messages").select("role, content").in("role", ["user", "assistant"]);
+      const scoped = filter === "thread" ? q.eq("thread_id", threadId) : filter === "default" ? q.is("thread_id", null) : q;
+      return scoped.order("created_at", { ascending: false }).limit(HISTORY_LIMIT);
+    }),
     db.from("user_settings").select("timezone, default_notify_mode").maybeSingle(),
     db.rpc("ai_memory_context"),
   ]);
-  const history = historyFrom((rows ?? []).reverse());
+  const history = historyFrom([...rows].reverse());
   // A trailing user turn means the last request failed before a reply; don't send two user turns.
   if (history.length && history[history.length - 1].role === "user") history.pop();
 
-  const { data: saved, error: saveError } = await db.from("ai_messages").insert({ role: "user", content: message }).select("id").single();
-  if (saveError) return json({ error: "save_failed" }, 500);
+  // thread_id only when the app sent one, so this works before the chat_threads migration too.
+  const inThread = threadId ? { thread_id: threadId } : {};
+  const { data: saved, error: saveError } = await db.from("ai_messages").insert({ role: "user", content: message, ...inThread })
+    .select("id").single();
+  if (saveError) return json({ error: saveError.code === "23503" ? "unknown_thread" : "save_failed" }, saveError.code === "23503" ? 400 : 500);
 
   // Per-request facts go in the user turn (not the system prompt) so the cached prefix stays stable.
   const context = nowLine(settings?.timezone, settings?.default_notify_mode) + memoryBlock(memories) + deviceBlock(deviceContext);
@@ -102,6 +112,7 @@ Deno.serve(async (req) => {
     const { error: replyError } = await db.from("ai_messages").insert({
       role: "assistant",
       content: result.reply,
+      ...inThread,
       tool_calls: result.toolCalls.length ? result.toolCalls : null,
     });
     // The reply still goes back to the app; it just won't be in the chat history.
