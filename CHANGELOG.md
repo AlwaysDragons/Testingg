@@ -1,4 +1,12 @@
 # Changelog (auto-improve loop)
+- Gym: the readiness verdict says "Go hard today" instead of "Push today", so "Push" only ever means the Push day split.
+- Gym: weekly volume shows a dashed "typical week" line (average of your finished training weeks, needs 2+), with a caption; weeks with no training stay dots on zero.
+- Settings: grouped as Account and sync, Home, Notifications, Calendars, Health and Hevy, Assistant, Appearance, Data; Reminders and Calendar rows show their status (alerts on/off, Apple Reminders last synced, calendars on Today, or needs access).
+- Settings → Data: optional "Lock Forge with Face ID" (off by default, this device only) covers the whole app, sheets included, when you come back to it; turning it on or off needs Face ID or the passcode.
+- People: each person has "Things to remember" (memories that name them, e.g. how you know each other); adding one saves it to Memory so the assistant knows it too.
+- Logs: attach a photo to a log (stays on this device); the row shows a photo icon and deleting the log removes the file.
+- Chat: attach a photo to a message from the input bar; it's sent to Claude with the message and not stored (history keeps "[Photo]"). The ai-agent accepts an optional `image` (`image/jpeg|png|webp|gif`, base64, max 5M chars, else `image_invalid`).
+- Return no longer swaps typed text for an autocorrect suggestion in the reminder, memory, shopping, packing and hangout fields.
 - Inbox: each capture shows a suggested area (an area named in the text, or the gym/finance area for a workout set or an expense); one tap on File puts it there, press and hold for "File in…" any area or "Let the assistant pick". The ai-agent capture task takes the chosen area as an optional `area` hint (1-60 chars, else `area_invalid`).
 - Home: ••• → Edit Home (also on a card's long-press) chooses which areas show as cards, drag to reorder, and brings hidden areas back.
 - Home: pinned areas with nothing in them yet fold into one "Nothing yet" row (tap to open one) instead of a grid of "–" cards.
