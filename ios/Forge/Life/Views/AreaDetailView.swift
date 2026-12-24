@@ -21,6 +21,9 @@ struct AreaDetailView: View {
     @State private var tagFilter: String?
     @State private var priorityFilter: Int?
     @State private var confirmDelete = false
+    @State private var showLogSheet = false
+    @State private var editingLog: LogEntry?
+    @AppStorage("life.chartRange") private var chartRange: ChartRange = .month
 
     private var current: Area { store.area(area.id) ?? area }
     private var accent: Color { DS.Palette.area(hex: current.color, kind: current.kind) }
@@ -82,6 +85,8 @@ struct AreaDetailView: View {
         }
         .sheet(isPresented: $showEditor) { AreaEditor(area: current) }
         .sheet(isPresented: $showLegacy) { LegacyForgeView() }
+        .sheet(isPresented: $showLogSheet) { LogEntrySheet(area: current) }
+        .sheet(item: $editingLog) { log in LogEntrySheet(area: current, editing: log) }
         .confirmationDialog("Delete \(current.name)?", isPresented: $confirmDelete, titleVisibility: .visible) {
             Button("Delete area and its items", role: .destructive) {
                 Task {
@@ -310,79 +315,47 @@ struct AreaDetailView: View {
 
     // MARK: Charts
 
+    /// Metric names in display order: Health signals first, then the rest alphabetically.
+    private var chartNames: [String] {
+        let names = Set(store.metrics(in: current).map(\.name))
+        let preferred = ["readiness", "sleep_hours", "steps", "active_energy", "resting_hr", "hrv", "bodyweight"]
+        return preferred.filter(names.contains) + names.subtracting(preferred).sorted()
+    }
+
+    /// One range control for the whole page; each metric is a chart, or one line when it has nothing in range.
     @ViewBuilder
     private var chartsSection: some View {
-        let names = Array(Set(store.metrics(in: current).map(\.name))).sorted()
+        let names = chartNames
         if names.isEmpty {
-            Section { EmptyState(symbol: "chart.xyaxis.line", title: "No metrics yet", message: "Numbers you record here show up as charts.") }
+            Section { emptyChartsRow }
                 .listRowBackground(DS.Palette.surface)
         } else {
+            Section { ChartRangePicker(range: $chartRange) }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.xs, bottom: 0, trailing: DS.Space.xs))
+            let all = store.metrics(in: current)
             ForEach(names, id: \.self) { name in
                 Section {
-                    MetricChart(metrics: store.metrics(in: current).filter { $0.name == name }, accent: accent)
-                } header: { SectionHeader(title: Summaries.label(forMetric: name).capitalizedFirst) }
+                    MetricChart(name: name, metrics: all.filter { $0.name == name }, range: chartRange, accent: accent)
+                } header: { SectionHeader(title: MetricNames.name(name)) }
                 .listRowBackground(DS.Palette.surface)
             }
         }
     }
-}
 
-/// Single-series chart with a range picker and tap-to-inspect.
-struct MetricChart: View {
-    let metrics: [Metric]
-    var accent: Color = DS.Palette.accent
-
-    enum Range: String, CaseIterable, Identifiable {
-        case week = "7D", month = "30D", quarter = "90D", year = "1Y"
-        var id: String { rawValue }
-        var days: Double { switch self { case .week: return 7; case .month: return 30; case .quarter: return 90; case .year: return 365 } }
-    }
-    @State private var range: Range = .month
-    @State private var selected: Date?
-
-    private var points: [Metric] {
-        let cutoff = Date().addingTimeInterval(-range.days * 86_400)
-        return metrics.filter { $0.recordedAt >= cutoff }.sorted { $0.recordedAt < $1.recordedAt }
-    }
-
-    private var selectedPoint: Metric? {
-        guard let selected else { return nil }
-        return points.min { abs($0.recordedAt.timeIntervalSince(selected)) < abs($1.recordedAt.timeIntervalSince(selected)) }
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack {
-                if let p = selectedPoint ?? points.last {
-                    Text(Summaries.number(p.value) + (p.unit.map { Summaries.unitSuffix($0) } ?? ""))
-                        .font(DS.Typo.bodyEmphasis).monospacedDigit()
-                    Text(p.recordedAt.formatted(date: .abbreviated, time: .omitted)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                }
-                Spacer()
+    /// No metrics at all: one line with the way to get some.
+    @ViewBuilder
+    private var emptyChartsRow: some View {
+        if Summaries.isHealthArea(current) {
+            NavigationLink { TrainingSettingsView() } label: {
+                ListRow(title: "Connect Apple Health", subtitle: "Steps, sleep, heart rate and weight show up here", symbol: "heart")
             }
-            if points.isEmpty {
-                Text("No data in this range").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).frame(height: 140)
-            } else {
-                Chart(points) { m in
-                    LineMark(x: .value("Date", m.recordedAt), y: .value("Value", m.value))
-                        .foregroundStyle(accent)
-                        .interpolationMethod(.monotone)
-                    if let s = selectedPoint, s.id == m.id {
-                        PointMark(x: .value("Date", m.recordedAt), y: .value("Value", m.value)).foregroundStyle(accent)
-                    }
-                }
-                .chartXSelection(value: $selected)
-                .chartYScale(domain: .automatic(includesZero: false))
-                .chartYAxis { AxisMarks { _ in AxisGridLine().foregroundStyle(DS.Palette.secondary.opacity(0.15)); AxisValueLabel() } }
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel() } }
-                .frame(height: 140)
+        } else {
+            Button { showLogSheet = true } label: {
+                ListRow(title: "Log a number", subtitle: "Numbers you log here show up as charts", symbol: "chart.xyaxis.line")
             }
-            Picker("Range", selection: $range) {
-                ForEach(Range.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            .buttonStyle(.plain)
         }
-        .padding(.vertical, DS.Space.s)
     }
 }
 
