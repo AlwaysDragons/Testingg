@@ -1,3 +1,4 @@
+import EventKit
 import Foundation
 import WidgetKit
 
@@ -25,9 +26,50 @@ enum WidgetBridge {
         }
         let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
                                       overdue: today.allOverdue, remindersDue: today.remindersAhead, habitsLeft: today.habitsLeft,
-                                      areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score)
-        guard snapshot != WidgetSnapshot.load().map({ var s = $0; s.updated = snapshot.updated; return s }) else { return }
+                                      areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score,
+                                      events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }))
+        // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
+        if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60 {
+            old.updated = snapshot.updated
+            if old == snapshot { return }
+        }
         if snapshot.save() { WidgetCenter.shared.reloadAllTimelines() }
+    }
+
+    // MARK: Next event and today's workout
+
+    private static let eventStore = EKEventStore()
+
+    /// The next few events from now through tomorrow, from the calendars shown in Today (same
+    /// "calendar.hidden" setting as CalendarService). Nil without Calendar access.
+    private static func upcomingEvents(now: Date = Date(), calendar: Calendar = .current) -> [WidgetSnapshot.Event]? {
+        guard EKEventStore.authorizationStatus(for: .event) == .fullAccess else { return nil }
+        let hidden = Set(UserDefaults.standard.stringArray(forKey: "calendar.hidden") ?? [])
+        let shown = eventStore.calendars(for: .event).filter { !hidden.contains($0.calendarIdentifier) }
+        guard !shown.isEmpty,
+              let end = calendar.date(byAdding: .day, value: 2, to: calendar.startOfDay(for: now)) else { return [] }
+        let predicate = eventStore.predicateForEvents(withStart: now, end: end, calendars: shown)
+        let events = eventStore.events(matching: predicate)
+            .filter { $0.endDate > now }
+            .sorted { $0.startDate < $1.startDate }
+            .map { WidgetSnapshot.Event(title: $0.title ?? "Event", start: $0.startDate, end: $0.endDate, isAllDay: $0.isAllDay) }
+        // All-day events first would crowd out timed ones; keep up to 2 all-day and 4 timed.
+        return Array(events.filter(\.isAllDay).prefix(2)) + Array(events.filter { !$0.isAllDay }.prefix(4))
+    }
+
+    /// Today's gym plan from the same sources as Gym and Home (model.plan, model.workouts).
+    /// Nil without Hevy data, or when the gym area is Face ID-locked.
+    private static func gymToday(model: AppModel, gymArea: Area?) -> WidgetSnapshot.Gym? {
+        if let gymArea, AreaLock.isLocked(gymArea) { return nil }
+        guard let g = model.overviewGym(area: gymArea) else { return nil }
+        let cal = Calendar.current
+        let today = model.plan.first { cal.isDateInToday($0.date) }
+        let last = model.workouts.max { $0.startTime < $1.startTime }
+        let done = model.workouts.filter { cal.isDateInToday($0.startTime) }.max { $0.startTime < $1.startTime }
+        let isTraining = today?.isTraining ?? g.trainingDays.contains(cal.component(.weekday, from: Date()))
+        return WidgetSnapshot.Gym(focus: isTraining ? (today?.focus?.display ?? g.todayFocus) : nil,
+                                  isTrainingDay: isTraining, trainedToday: g.trainedToday, doneTitle: done?.title,
+                                  lastWorkout: last?.startTime, lastTitle: last?.title, thisWeek: g.thisWeek, target: g.target)
     }
 
     /// Signed out: widgets stop showing the previous account's habits and numbers.

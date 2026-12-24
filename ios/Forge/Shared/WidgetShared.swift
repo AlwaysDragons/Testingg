@@ -31,6 +31,29 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var period: String? = nil
     }
 
+    /// A calendar event (on-device EventKit, shown calendars only). Times are absolute, so a widget can
+    /// drop one once it ends without the app running.
+    struct Event: Codable, Equatable, Sendable {
+        var title: String
+        var start: Date
+        var end: Date
+        var isAllDay: Bool
+    }
+
+    /// Today's gym plan from the existing Hevy analysis. Only valid for the day of `updated`.
+    struct Gym: Codable, Equatable, Sendable {
+        /// Planned split for today ("Push"), nil if unknown.
+        var focus: String?
+        var isTrainingDay: Bool
+        var trainedToday: Bool
+        /// Title of today's logged workout, if any.
+        var doneTitle: String?
+        var lastWorkout: Date?
+        var lastTitle: String?
+        var thisWeek: Int
+        var target: Int?
+    }
+
     var updated: Date
     var line: String
     var dueToday: Int
@@ -40,13 +63,39 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var areas: [AreaTile]
     var habits: [Habit]
     var readiness: Int?
+    // Added later: optional so snapshots written by older builds still decode.
+    /// Upcoming events (now through tomorrow), soonest first, at most a few.
+    var events: [Event]? = nil
+    var gym: Gym? = nil
+
+    /// Older than a day: widgets mark it instead of showing it as current.
+    func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }
+
+    /// The next event that hasn't ended at `date`: timed events today, then all-day today, then tomorrow's.
+    func nextEvent(at date: Date, calendar: Calendar = .current) -> Event? {
+        let upcoming = (events ?? []).filter { $0.end > date }.sorted { $0.start < $1.start }
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+        return upcoming.first { !$0.isAllDay && $0.start < tomorrow }
+            ?? upcoming.first { $0.isAllDay && $0.start < tomorrow }
+            ?? upcoming.first { !$0.isAllDay }
+            ?? upcoming.first
+    }
+
+    /// Today's gym plan, only if the snapshot was written today (yesterday's "done" isn't today's).
+    func gymToday(at date: Date, calendar: Calendar = .current) -> Gym? {
+        guard let gym, calendar.isDate(updated, inSameDayAs: date) else { return nil }
+        return gym
+    }
 
     static let placeholder = WidgetSnapshot(
         updated: Date(), line: "2 due today, 1 reminder.", dueToday: 2, overdue: 0, remindersDue: 1, habitsLeft: 1,
         areas: [AreaTile(id: "gym", name: "Gym", symbol: "dumbbell", accentHex: "#E86A5C", value: "3/4", label: "workouts", progress: 0.75),
                 AreaTile(id: "sleep", name: "Sleep", symbol: "bed.double", accentHex: "#4FB3D9", value: "7.4h", label: "last night", progress: nil)],
         habits: [Habit(id: "h1", title: "Stretch", doneToday: true), Habit(id: "h2", title: "Read 20 min", doneToday: false)],
-        readiness: 78)
+        readiness: 78,
+        events: [Event(title: "Team sync", start: Date().addingTimeInterval(45 * 60), end: Date().addingTimeInterval(75 * 60), isAllDay: false)],
+        gym: Gym(focus: "Push", isTrainingDay: true, trainedToday: false, doneTitle: nil,
+                 lastWorkout: Date().addingTimeInterval(-2 * 86_400), lastTitle: "Pull", thisWeek: 2, target: 4))
 
     /// Nothing to show (signed out, or the app hasn't written a snapshot yet): no made-up numbers.
     static let empty = WidgetSnapshot(updated: Date(), line: "Open Forge to get started.", dueToday: 0, overdue: 0,
