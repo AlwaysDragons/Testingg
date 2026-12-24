@@ -4,8 +4,30 @@ import SwiftUI
 // due season-plan tasks on Today, Lawn Bros matches in Search, and the refresh + lead alerts.
 // All of them stay hidden unless the Lawn Bros section is signed in.
 
+/// Lawn Bros jobs inside the Today timeline: today's timed jobs as events marked "Lawn Bros".
+@MainActor
+enum LawnBrosToday {
+    static func area(_ areas: [Area]) -> Area? { areas.first(where: LawnBrosView.handles) }
+
+    static func accent(_ areas: [Area]) -> Color {
+        let a = area(areas)
+        return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
+    }
+
+    /// Empty unless signed in, or while the Lawn Bros area is Face ID-locked (`hidden` area ids).
+    static func events(areas: [Area], hidden: Set<UUID> = [], now: Date = Date()) -> [CalEvent] {
+        let lb = LawnBrosStore.shared
+        guard lb.isSignedIn else { return [] }
+        let a = area(areas)
+        if let a, hidden.contains(a.id) { return [] }
+        return LawnBrosLogic.calEvents(lb.jobs, day: LawnBrosLogic.day(now), colorHex: a?.color)
+    }
+}
+
 /// Today's Lawn Bros jobs (marked "Lawn Bros") and season-plan tasks that are due, on the Today tab.
+/// With the timeline on, timed jobs are already in it, so only untimed jobs and tasks show here.
 struct LawnBrosTodaySection: View {
+    var timedJobsInTimeline = false
     @Environment(LifeStore.self) private var store
     @State private var sheet: LBSheet?
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
@@ -15,7 +37,7 @@ struct LawnBrosTodaySection: View {
 
     var body: some View {
         if lb.isSignedIn {
-            let jobs = LawnBrosLogic.jobs(on: lb.today, lb.jobs)
+            let jobs = LawnBrosLogic.jobs(on: lb.today, lb.jobs).filter { !timedJobsInTimeline || LawnBrosLogic.start(of: $0) == nil }
             let tasks = Array(LawnBrosLogic.seasonDue(LBSeasonTask.all, done: lb.tasksDone, today: lb.today).prefix(3))
             if !jobs.isEmpty || !tasks.isEmpty {
                 Section {
@@ -69,9 +91,19 @@ struct LawnBrosSearchSection: View {
         return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
     }
 
+    /// Lawn Bros matches for the query (none unless signed in and 2+ letters).
+    @MainActor static func hits(_ query: String) -> [LawnBrosLogic.SearchHit] {
+        let lb = LawnBrosStore.shared
+        guard lb.isSignedIn, query.trimmingCharacters(in: .whitespaces).count >= 2 else { return [] }
+        return LawnBrosLogic.search(query, jobs: lb.jobs, customers: lb.customers, leads: lb.leads, quotes: lb.quotes)
+    }
+
+    /// Search uses this so "No matches" never shows above Lawn Bros results.
+    @MainActor static func hasHits(_ query: String) -> Bool { !hits(query).isEmpty }
+
     var body: some View {
-        if lb.isSignedIn, query.trimmingCharacters(in: .whitespaces).count >= 2 {
-            let hits = LawnBrosLogic.search(query, jobs: lb.jobs, customers: lb.customers, leads: lb.leads, quotes: lb.quotes)
+        if lb.isSignedIn {
+            let hits = Self.hits(query)
             if !hits.isEmpty {
                 Section {
                     ForEach(hits) { h in
@@ -102,14 +134,21 @@ struct LawnBrosSearchSection: View {
 }
 
 /// Loads Lawn Bros on launch and when the app comes forward, then updates the lead alerts.
+@MainActor
 private struct LawnBrosRefresh: ViewModifier {
     @Environment(LifeStore.self) private var store
     @Environment(\.scenePhase) private var phase
 
     func body(content: Content) -> some View {
+        let lb = LawnBrosStore.shared
         content
             .task { await run() }
             .onChange(of: phase) { _, new in if new == .active { Task { await run() } } }
+            // A tapped lead alert opens that lead (or the open-leads list) over whatever is on screen.
+            .sheet(item: Binding(get: { lb.openRequest }, set: { lb.openRequest = $0 })) { s in
+                let accent = LawnBrosToday.accent(store.areas)
+                LBSheetView(sheet: s, accent: accent).tint(accent)
+            }
     }
 
     @MainActor private func run() async {
