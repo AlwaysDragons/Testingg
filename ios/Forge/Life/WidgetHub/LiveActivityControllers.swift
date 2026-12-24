@@ -24,8 +24,12 @@ final class ShiftActivityController {
         }
         let current = shifts.first { $0.start <= now && $0.end > now }
         let running = Activity<ShiftActivityAttributes>.activities
+            .filter { $0.activityState == .active || $0.activityState == .stale }
+        // Keep one activity for the shift on now; end the rest: shifts that are over (also ones left running
+        // when Forge was killed, ended here on the next launch), other shifts, and duplicates of this one.
+        let keep = running.first { $0.attributes.shiftId == current?.id && $0.attributes.end > now }
         Task {
-            for a in running where a.attributes.shiftId != current?.id || a.attributes.end <= now {
+            for a in running where a.id != keep?.id {
                 let last = ShiftActivityAttributes.ContentState(earned: a.attributes.pay, asOf: a.attributes.end)
                 await a.end(ActivityContent(state: last, staleDate: nil), dismissalPolicy: .default)
             }
@@ -34,7 +38,7 @@ final class ShiftActivityController {
         let state = ShiftActivityAttributes.ContentState(
             earned: ShiftEarnings.earned(pay: shift.pay, start: shift.start, end: shift.end, at: now), asOf: now)
         let content = ActivityContent(state: state, staleDate: shift.end)
-        if let existing = running.first(where: { $0.attributes.shiftId == shift.id && $0.attributes.end > now }) {
+        if let existing = keep {
             Task { await existing.update(content) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
             let attrs = ShiftActivityAttributes(shiftId: shift.id, jobName: shift.jobName, start: shift.start, end: shift.end, pay: shift.pay)
@@ -83,6 +87,19 @@ final class LawnJobTimer {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
         let attrs = LawnJobActivityAttributes(jobId: id, customer: LawnBrosLogic.firstName(customer), service: service)
         _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: LawnJobActivityAttributes.ContentState(startedAt: now), staleDate: nil))
+    }
+
+    /// Ends job Live Activities this phone isn't timing (Forge killed before a stop finished, or the timer was
+    /// cleared) and duplicates of the running one. Called on every snapshot write, so on each launch too.
+    func endOrphanedActivities() async {
+        var keptRunning = false
+        for a in Activity<LawnJobActivityAttributes>.activities {
+            if !keptRunning, startedAt != nil, a.attributes.jobId == jobId, a.activityState == .active || a.activityState == .stale {
+                keptRunning = true
+                continue
+            }
+            await a.end(nil, dismissalPolicy: .immediate)
+        }
     }
 
     /// Stops the timer and returns how long it ran.
