@@ -27,7 +27,8 @@ enum WidgetBridge {
         let snapshot = WidgetSnapshot(updated: Date(), line: briefing ?? Summaries.line(today), dueToday: today.dueToday,
                                       overdue: today.allOverdue, remindersDue: today.remindersAhead, habitsLeft: today.habitsLeft,
                                       areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score,
-                                      events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }))
+                                      events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }),
+                                      paycheck: paycheckSnapshot())
         // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
         if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60 {
             old.updated = snapshot.updated
@@ -70,6 +71,30 @@ enum WidgetBridge {
         return WidgetSnapshot.Gym(focus: isTraining ? (today?.focus?.display ?? g.todayFocus) : nil,
                                   isTrainingDay: isTraining, trainedToday: g.trainedToday, doneTitle: done?.title,
                                   lastWorkout: last?.startTime, lastTitle: last?.title, thisWeek: g.thisWeek, target: g.target)
+    }
+
+    // MARK: Next YMCA paycheck
+
+    /// The next paycheck from the same settings and Calendar shifts as the YMCA pay screen.
+    private static func paycheckSnapshot() -> WidgetSnapshot.Paycheck? {
+        let settings = PaySettings.decode(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "")
+        return paycheck(PayCalendar.estimates(settings: settings)?.next, weekendEarly: settings.weekendEarly)
+    }
+
+    private static func paycheck(_ e: PaycheckEstimate?, weekendEarly: Bool) -> WidgetSnapshot.Paycheck? {
+        guard let e else { return nil }
+        return WidgetSnapshot.Paycheck(date: e.payday, gross: e.gross, hours: e.hours, shifts: e.shifts.count, takeHome: e.takeHome,
+                                       earlyDate: weekendEarly ? PaycheckLogic.earlyFriday(for: e.payday) : nil)
+    }
+
+    /// Patches only the paycheck into the saved snapshot (after the YMCA pay settings or shifts change).
+    static func updatePaycheck(_ e: PaycheckEstimate?, weekendEarly: Bool) {
+        // Signed out (blank snapshot): leave it blank.
+        guard var snap = WidgetSnapshot.load(), snap.line != WidgetSnapshot.empty.line else { return }
+        let p = paycheck(e, weekendEarly: weekendEarly)
+        guard snap.paycheck != p else { return }
+        snap.paycheck = p
+        if snap.save() { WidgetCenter.shared.reloadTimelines(ofKind: "ForgeNextPaycheck") }
     }
 
     /// Signed out: widgets stop showing the previous account's habits and numbers.

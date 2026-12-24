@@ -1,0 +1,268 @@
+import Foundation
+
+// YMCA paycheck estimator: pure logic, no EventKit or UI, so it's unit-testable.
+// Pay schedule (from the user): paydays are the 15th and the last day of each month, about two weeks
+// behind. Hours worked the 1st–15th are paid on the last day of that month; hours worked the
+// 16th–end of month are paid on the 15th of the next month. Gross pay only: no taxes are guessed.
+
+/// One job with its hourly rate and the calendar-title keywords that mark its shifts.
+struct PayJob: Codable, Equatable, Hashable, Identifiable, Sendable {
+    var id: String
+    var name: String
+    /// Dollars per hour.
+    var rate: Double
+    /// Lowercased substrings matched against the event title (case- and accent-insensitive).
+    var keywords: [String]
+
+    static let lifeguard = PayJob(id: "lifeguard", name: "Lifeguard", rate: 14.85, keywords: ["lifeguard", "guard", "pool"])
+    static let learnPlay = PayJob(id: "learnplay", name: "Learn & Play / Child Watch", rate: 11.85,
+                                  keywords: ["learn", "play", "child watch", "childwatch", "kids"])
+}
+
+/// Everything the estimator can be told. Stored as JSON under `storageKey` (`@AppStorage`-compatible).
+struct PaySettings: Codable, Equatable, Sendable {
+    static let storageKey = "paycheck.settings"
+
+    var jobs: [PayJob] = [.lifeguard, .learnPlay]
+    /// Only read this calendar (e.g. "YMCA" or "Work"); nil = every calendar.
+    var calendarId: String? = nil
+    /// With a calendar chosen: events in it that match no keyword count as this job (nil = ignore them).
+    var fallbackJobId: String? = nil
+    /// Unpaid break taken out of every shift, in minutes.
+    var breakMinutes: Int = 0
+    /// Optional user-entered take-home share (e.g. 85 for 85%). Empty by default: never guessed.
+    var takeHomePercent: Double? = nil
+    /// Note that a weekend payday may arrive the Friday before.
+    var weekendEarly: Bool = false
+
+    init() {}
+
+    // Tolerant decoding so settings saved by an older build (fewer keys) still load.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        let d = PaySettings()
+        jobs = (try? c.decodeIfPresent([PayJob].self, forKey: .jobs)) ?? d.jobs
+        calendarId = try? c.decodeIfPresent(String.self, forKey: .calendarId)
+        fallbackJobId = try? c.decodeIfPresent(String.self, forKey: .fallbackJobId)
+        breakMinutes = (try? c.decodeIfPresent(Int.self, forKey: .breakMinutes)) ?? 0
+        takeHomePercent = try? c.decodeIfPresent(Double.self, forKey: .takeHomePercent)
+        weekendEarly = (try? c.decodeIfPresent(Bool.self, forKey: .weekendEarly)) ?? false
+    }
+
+    static func decode(_ raw: String) -> PaySettings {
+        guard let data = raw.data(using: .utf8), !data.isEmpty,
+              let s = try? JSONDecoder().decode(PaySettings.self, from: data) else { return PaySettings() }
+        return s
+    }
+
+    var encoded: String {
+        (try? JSONEncoder().encode(self)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+    }
+
+    func job(id: String?) -> PayJob? { id.flatMap { id in jobs.first { $0.id == id } } }
+}
+
+/// A calendar event as plain values (what the store reads from EventKit).
+struct PayEvent: Equatable, Sendable {
+    var id: String
+    var title: String
+    var start: Date
+    var end: Date
+    var isAllDay: Bool
+    var calendarId: String
+    var calendarTitle: String = ""
+}
+
+/// A matched, paid shift.
+struct PayShift: Identifiable, Equatable, Sendable {
+    var id: String
+    var title: String
+    var start: Date
+    var end: Date
+    var jobId: String
+    var hours: Double
+    var pay: Double
+}
+
+/// A half-month pay period: the 1st–15th or the 16th–end of a month.
+struct PayPeriod: Hashable, Comparable, Sendable, Identifiable {
+    let year: Int
+    let month: Int
+    let firstHalf: Bool
+
+    var id: String { "\(year)-\(month)-\(firstHalf ? 1 : 2)" }
+
+    /// The period a moment falls in (by its calendar day).
+    init(containing date: Date, calendar: Calendar = .current) {
+        let c = calendar.dateComponents([.year, .month, .day], from: date)
+        year = c.year ?? 2000
+        month = c.month ?? 1
+        firstHalf = (c.day ?? 1) <= 15
+    }
+
+    init(year: Int, month: Int, firstHalf: Bool) {
+        self.year = year; self.month = month; self.firstHalf = firstHalf
+    }
+
+    static func < (a: PayPeriod, b: PayPeriod) -> Bool {
+        (a.year, a.month, a.firstHalf ? 0 : 1) < (b.year, b.month, b.firstHalf ? 0 : 1)
+    }
+
+    var next: PayPeriod {
+        if firstHalf { return PayPeriod(year: year, month: month, firstHalf: false) }
+        return month == 12 ? PayPeriod(year: year + 1, month: 1, firstHalf: true) : PayPeriod(year: year, month: month + 1, firstHalf: true)
+    }
+
+    var previous: PayPeriod {
+        if !firstHalf { return PayPeriod(year: year, month: month, firstHalf: true) }
+        return month == 1 ? PayPeriod(year: year - 1, month: 12, firstHalf: false) : PayPeriod(year: year, month: month - 1, firstHalf: false)
+    }
+
+    private func day(_ d: Int, calendar: Calendar) -> Date {
+        calendar.date(from: DateComponents(year: year, month: month, day: d)) ?? Date(timeIntervalSince1970: 0)
+    }
+
+    /// Start of the period's first day.
+    func start(calendar: Calendar = .current) -> Date { day(firstHalf ? 1 : 16, calendar: calendar) }
+
+    /// Start of the day after the period's last day (exclusive end).
+    func end(calendar: Calendar = .current) -> Date { next.start(calendar: calendar) }
+
+    /// The period's last calendar day (15th, or the month's last day).
+    func lastDay(calendar: Calendar = .current) -> Date {
+        calendar.date(byAdding: .day, value: -1, to: end(calendar: calendar)) ?? end(calendar: calendar)
+    }
+
+    /// When this period's work is paid: 1st–15th → last day of the month; 16th–end → the 15th of next month.
+    func payday(calendar: Calendar = .current) -> Date {
+        // The next period always ends on the payday: 1st–15th's next period ends on the month's last day,
+        // 16th–end's next period ends on the 15th of the next month.
+        next.lastDay(calendar: calendar)
+    }
+
+    /// "Dec 1–15" / "Dec 16–31".
+    func label(calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.setLocalizedDateFormatFromTemplate("MMM")
+        let last = calendar.component(.day, from: lastDay(calendar: calendar))
+        return "\(f.string(from: start(calendar: calendar))) \(firstHalf ? 1 : 16)–\(last)"
+    }
+}
+
+/// One paycheck: a pay period's shifts and what they add up to.
+struct PaycheckEstimate: Identifiable, Equatable, Sendable {
+    var period: PayPeriod
+    var payday: Date
+    var shifts: [PayShift]
+    /// Gross pay (rate × hours). Never includes guessed taxes.
+    var gross: Double
+    var hours: Double
+    /// Hours per job id.
+    var hoursByJob: [String: Double]
+    /// gross × the user's take-home %, only when they entered one.
+    var takeHome: Double?
+
+    var id: PayPeriod { period }
+}
+
+enum PaycheckLogic {
+    // MARK: Matching
+
+    private static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+    }
+
+    /// The job an event title belongs to: the job with the longest matching keyword (ties go to the
+    /// first job listed). Nil when no keyword matches.
+    static func job(forTitle title: String, jobs: [PayJob]) -> PayJob? {
+        let t = fold(title)
+        var best: (job: PayJob, length: Int)?
+        for job in jobs {
+            for k in job.keywords {
+                let key = fold(k.trimmingCharacters(in: .whitespacesAndNewlines))
+                guard !key.isEmpty, t.contains(key) else { continue }
+                if key.count > (best?.length ?? 0) { best = (job, key.count) }
+            }
+        }
+        return best?.job
+    }
+
+    /// The job an event counts as, applying the calendar limit and the fallback job. All-day events never count.
+    static func job(for event: PayEvent, settings: PaySettings) -> PayJob? {
+        guard !event.isAllDay, event.end > event.start else { return nil }
+        if let cal = settings.calendarId, event.calendarId != cal { return nil }
+        if let j = job(forTitle: event.title, jobs: settings.jobs) { return j }
+        return settings.calendarId != nil ? settings.job(id: settings.fallbackJobId) : nil
+    }
+
+    /// Paid hours of one shift: its length minus the unpaid break, never below zero.
+    static func hours(start: Date, end: Date, breakMinutes: Int) -> Double {
+        max(0, end.timeIntervalSince(start) / 3600 - Double(max(0, breakMinutes)) / 60)
+    }
+
+    /// Events turned into paid shifts, soonest first.
+    static func shifts(_ events: [PayEvent], settings: PaySettings) -> [PayShift] {
+        events.compactMap { e -> PayShift? in
+            guard let j = job(for: e, settings: settings) else { return nil }
+            let h = hours(start: e.start, end: e.end, breakMinutes: settings.breakMinutes)
+            return PayShift(id: e.id, title: e.title, start: e.start, end: e.end, jobId: j.id, hours: h, pay: h * j.rate)
+        }
+        .sorted { $0.start < $1.start }
+    }
+
+    /// Unmatched timed events in the read range (for the "check your keywords" hint). Pure.
+    static func unmatched(_ events: [PayEvent], settings: PaySettings) -> [PayEvent] {
+        events.filter { !$0.isAllDay && job(for: $0, settings: settings) == nil
+            && (settings.calendarId == nil || $0.calendarId == settings.calendarId) }
+    }
+
+    // MARK: Periods and paychecks
+
+    /// The period whose paycheck comes next (payday today or later).
+    static func nextPaidPeriod(now: Date, calendar: Calendar = .current) -> PayPeriod {
+        let today = calendar.startOfDay(for: now)
+        var p = PayPeriod(containing: now, calendar: calendar).previous.previous
+        while p.payday(calendar: calendar) < today { p = p.next }
+        return p
+    }
+
+    /// A period's paycheck from shifts (each shift counts in the period of the day it starts, so an
+    /// overnight shift stays whole in the period it began).
+    static func estimate(_ period: PayPeriod, shifts: [PayShift], settings: PaySettings, calendar: Calendar = .current) -> PaycheckEstimate {
+        let mine = shifts.filter { PayPeriod(containing: $0.start, calendar: calendar) == period }
+        var byJob: [String: Double] = [:]
+        for s in mine { byJob[s.jobId, default: 0] += s.hours }
+        let gross = mine.reduce(0) { $0 + $1.pay }
+        let takeHome = settings.takeHomePercent.flatMap { $0 > 0 && $0 <= 100 ? gross * $0 / 100 : nil }
+        return PaycheckEstimate(period: period, payday: period.payday(calendar: calendar), shifts: mine, gross: gross,
+                                hours: mine.reduce(0) { $0 + $1.hours }, hoursByJob: byJob, takeHome: takeHome)
+    }
+
+    /// For a weekend payday: the Friday before (when the deposit may land early). Nil on weekdays.
+    static func earlyFriday(for payday: Date, calendar: Calendar = .current) -> Date? {
+        let wd = calendar.component(.weekday, from: payday)   // 1 = Sunday, 7 = Saturday
+        switch wd {
+        case 7: return calendar.date(byAdding: .day, value: -1, to: payday)
+        case 1: return calendar.date(byAdding: .day, value: -2, to: payday)
+        default: return nil
+        }
+    }
+
+    // MARK: Text
+
+    /// "4 hrs", "7.5 hrs", "1 hr".
+    static func hoursText(_ h: Double) -> String {
+        let rounded = (h * 100).rounded() / 100
+        let n = rounded.formatted(.number.precision(.fractionLength(0...2)))
+        return "\(n) \(rounded == 1 ? "hr" : "hrs")"
+    }
+
+    static func money(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
+
+    /// "N shifts · H hrs".
+    static func summary(shifts: Int, hours: Double) -> String {
+        "\(shifts) \(shifts == 1 ? "shift" : "shifts") · \(hoursText(hours))"
+    }
+}
