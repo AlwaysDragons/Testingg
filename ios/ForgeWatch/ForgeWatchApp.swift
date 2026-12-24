@@ -18,6 +18,14 @@ struct ForgeWatchApp: App {
                             if let s = model.snapshot {
                                 Text("\(s.dueToday) due · \(s.overdue) overdue · \(s.habitsLeft) habits left")
                                     .font(.caption2).foregroundStyle(.secondary)
+                                // Optional fields (newer iPhone builds); day-old data isn't shown as today's.
+                                if !s.isStale(at: Date()), let e = s.nextEvent(at: Date()) {
+                                    Label(e.title, systemImage: "calendar").font(.caption2).lineLimit(1)
+                                }
+                                if let g = s.gymToday(at: Date()) {
+                                    Label(g.trainedToday ? "Workout done" : g.isTrainingDay ? (g.focus.map { "\($0) day" } ?? "Gym day") : "Rest day",
+                                          systemImage: "dumbbell").font(.caption2).lineLimit(1)
+                                }
                             }
                         }
                     }
