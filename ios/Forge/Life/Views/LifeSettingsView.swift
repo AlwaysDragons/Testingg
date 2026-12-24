@@ -5,6 +5,9 @@ struct LifeSettingsView: View {
     @Environment(LifeStore.self) private var store
     @Environment(CloudSync.self) private var cloud
     @Environment(AppModel.self) private var model
+    @Environment(EverydayStore.self) private var everyday
+    @Environment(AdminStore.self) private var admin
+    @State private var exportURL: URL?
 
     var body: some View {
         NavigationStack {
@@ -50,6 +53,18 @@ struct LifeSettingsView: View {
                     NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
                     NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
                 } header: { Text("Assistant") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    if let url = exportURL {
+                        ShareLink(item: url) { row("Share export", "square.and.arrow.up", detail: url.lastPathComponent) }
+                    } else {
+                        Button { exportURL = DataExport.write(store: store, everyday: everyday, admin: admin) } label: {
+                            row("Export my data", "square.and.arrow.down", detail: "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
+                        }
+                        .buttonStyle(.plain)
+                    }
+                } header: { Text("Data") }
                 .listRowBackground(DS.Palette.surface)
             }
             .scrollContentBackground(.hidden)

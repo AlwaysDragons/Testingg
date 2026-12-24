@@ -116,3 +116,4 @@
 - API keys: a Test button checks each saved key with one read-only request (works, rejected, or offline). Keys stay in the iOS Keychain only.
 - Overdue and destructive red is now a crimson that no longer looks like the gym coral.
 - Home: when sync fails, a card says "Couldn't sync · showing data from 5 minutes ago" with Retry, instead of a raw red error line.
+- Settings → Data: Export my data writes one JSON file (areas, items, logs, metrics, reminders, check-ins, people) to share or save to Files. No keys included.
