@@ -165,7 +165,9 @@ final class ReminderSync {
         r.title = row.title
         r.notes = row.notes
         if let at = row.remindAt {
-            r.dueDateComponents = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+            // A date-only reminder stays date-only in Apple Reminders (no hour), instead of becoming "12:00 AM".
+            let parts: Set<Calendar.Component> = ReminderDates.isDateOnly(at) ? [.year, .month, .day] : [.year, .month, .day, .hour, .minute]
+            r.dueDateComponents = Calendar.current.dateComponents(parts, from: at)
         } else {
             r.dueDateComponents = nil
         }
@@ -173,7 +175,7 @@ final class ReminderSync {
         if row.isDone { r.completionDate = row.completedAt }
         // notify_mode "reminders_app": the Reminders app alerts; otherwise the app (or nothing) does.
         r.alarms?.forEach { r.removeAlarm($0) }
-        if row.notifyMode == "reminders_app", let at = row.remindAt { r.addAlarm(EKAlarm(absoluteDate: at)) }
+        if row.notifyMode == "reminders_app", let at = row.remindAt { r.addAlarm(EKAlarm(absoluteDate: ReminderDates.alertTime(at))) }
         r.recurrenceRules?.forEach { r.removeRecurrenceRule($0) }
         if let rule = SimpleRRule(row.repeatRule) {
             let freq: EKRecurrenceFrequency
