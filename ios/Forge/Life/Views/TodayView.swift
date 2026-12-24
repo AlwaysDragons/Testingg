@@ -112,6 +112,7 @@ struct TodayView: View {
             } else {
                 plainToday(now: now, reminders: reminders, groups: itemGroups)
             }
+            LawnBrosTodaySection()   // today's Lawn Bros jobs + due season tasks (only when signed in)
 
             // Tomorrow's to-dos (reminders for tomorrow live in the Reminders list).
             if let tomorrow = itemGroups.first(where: { $0.0 == .tomorrow })?.1, !tomorrow.isEmpty {

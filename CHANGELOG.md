@@ -6,6 +6,9 @@
 - Quick add: Home's "+" is one text box for everything. "text Sam Friday 5pm", "spent 12 on lunch", "bench 185x5" and "waist 32 in" are understood on-device and shown as a preview (kind, area, date in 12-hour time, amount and unit) you can change before saving; anything unclear goes to the assistant as before.
 - Quick add: every save offers Undo (reminders, tasks, notes, workout sets, expenses, measurements, and assistant-sorted captures).
 - Inbox: the "To sort" header shows how many captures are waiting.
+- Lawn Bros: the Lawn Bros area now opens a native admin (Today, Leads, Jobs, Customers with Rebook, Money by season, Send a quote) on the same backend as lawnbros.org/admin, with PIN sign-in, offline cache and queued saves.
+- Lawn Bros: Nextdoor leads show the draft reply; "Copy and open post" copies it, opens the post and marks it Replied. Nothing is sent automatically.
+- Lawn Bros: today's jobs and due season-plan tasks show on Today, Search finds Lawn Bros jobs, customers and leads, and new or 20-hour-unreplied Nextdoor leads raise local alerts.
 - Measurements: blank types and zero, negative, NaN or infinite values are rejected instead of skewing the charts (migration 33).
 - Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
 - Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).

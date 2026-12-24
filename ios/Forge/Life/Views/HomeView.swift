@@ -94,7 +94,9 @@ struct HomeView: View {
                 await briefing.refreshIfNeeded(cloud.supabase, force: true)
             }
             .navigationDestination(for: UUID.self) { id in
-                if let area = store.area(id) { AreaDetailView(area: area) }
+                if let area = store.area(id) {
+                    if LawnBrosView.handles(area) { LawnBrosView(area: area) } else { AreaDetailView(area: area) }   // Lawn Bros admin
+                }
             }
             .navigationDestination(item: $overviewTarget) { target in
                 switch target {

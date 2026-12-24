@@ -316,3 +316,19 @@ assistant (prompt rules, chat history, stop, mic, retry). Proposals for Phase 5 
 
 Done Dec 24 (with your OK): `chat_threads` migration applied to project hqlmhgpqomfkrncblarb, and ai-agent deployed (version 2).
 Still yours: pick 3 or 4 tabs (PROPOSALS.md).
+
+## Lawn Bros admin, native (Dec 24, on `phase-20-memory`)
+- The "Lawn Bros" area card (name, any case) opens `LawnBrosView` instead of the generic area detail; the old detail
+  (Forge items and to-dos) is in its ⋯ menu. Screens: Today, Leads (Nextdoor + website), Jobs, Customers (with Rebook),
+  Money (profit by season), Send a quote. Code in `Forge/Life/LawnBros/`.
+- Same Apps Script backend and `AdminData` JSON as lawnbros.org/admin: GET `?type=…&t=token`, POST JSON as
+  `text/plain;charset=utf-8` with `t` in the body, `ok` checked on every reply, `login_required` → PIN screen.
+  Job saves are read-modify-write of `jobs` only; unknown job fields are kept.
+- PIN sign-in via `admin_auth`; the token is in the Keychain (`lawnbros.session`), the PIN is never stored.
+- Offline: last data cached in Application Support (`lawnbros-cache.json`), unsaved changes queued in
+  `lawnbros-pending.json` and replayed on the next load. Header shows Saving… / Syncing… / Offline / Synced h:mm.
+- Nothing is ever sent for you: Nextdoor replies are copied and the post opened; texts open Messages filled in.
+- Integration: today's jobs + due season tasks on Today ("Lawn Bros" section), jobs/customers/leads in Search,
+  lead alerts (new Nextdoor leads, unreplied 20 h) as local notifications, grouped, rate-limited, quiet hours,
+  only when signed in, the global notifications toggle is on, and "Lead alerts" is on (⋯ menu).
+- Manual: sign in once with your PIN on the phone; allow notifications when asked.
