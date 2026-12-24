@@ -65,7 +65,10 @@ struct MoneySection: View {
         if !income.isEmpty {
             Section {
                 ForEach(income.lines) { line in
-                    ListRow(title: line.label, subtitle: [line.source, line.detail].compactMap { $0 }.joined(separator: "\n"), symbol: line.id == "ymca" ? "dollarsign.circle" : "leaf") {
+                    // Wraps (two lines, more at large sizes) and leads with the next paycheck, which a
+                    // one-line subtitle used to cut off.
+                    LBWrapRow(title: line.label, subtitle: [line.detail, line.source].compactMap { $0 }.joined(separator: " · "),
+                              symbol: line.id == "ymca" ? "dollarsign.circle" : "leaf", accent: accent) {
                         RowValue(text: Summaries.money(line.amount, currency))
                     }
                 }

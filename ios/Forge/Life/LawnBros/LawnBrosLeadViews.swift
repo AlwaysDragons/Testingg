@@ -122,9 +122,9 @@ struct LBWrapRow<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(DS.Typo.body)
                     .foregroundStyle(dimmed ? DS.Palette.secondary : DS.Palette.primary)
-                    .lineLimit(2)
+                    .dsLineLimit(2)   // more lines at accessibility text sizes
                 if let subtitle {
-                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(2)
+                    Text(subtitle).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
                 }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
