@@ -15,6 +15,8 @@ final class AppLock {
     /// Starts locked when the lock is on, so a cold launch asks too.
     private(set) var locked = UserDefaults.standard.bool(forKey: AppLock.key)
     private var authenticating = false
+    /// One automatic Face ID prompt per lock, so cancelling it doesn't bring it straight back.
+    @ObservationIgnored private var promptPending = UserDefaults.standard.bool(forKey: AppLock.key)
 
     /// Turning the lock on or off needs a successful check first, so nobody can lock you out or switch it off.
     func setEnabled(_ on: Bool) async -> Bool {
@@ -26,7 +28,14 @@ final class AppLock {
         return true
     }
 
-    func lock() { if enabled { locked = true } }
+    func lock() { if enabled { locked = true; promptPending = true } }
+
+    /// Called when the app becomes active: prompts once after each lock. The Unlock button prompts again.
+    func autoUnlock() async {
+        guard promptPending else { return }
+        promptPending = false
+        await unlock()
+    }
 
     func unlock() async {
         guard locked, !authenticating else { return }
@@ -69,12 +78,12 @@ private struct AppLockCover: ViewModifier {
         content
             .task {
                 sync(lock.locked)
-                if phase == .active { await lock.unlock() }
+                if phase == .active { await lock.autoUnlock() }
             }
             .onChange(of: lock.locked) { _, locked in sync(locked) }
             .onChange(of: phase) { _, new in
                 if new == .background { lock.lock() }
-                if new == .active { Task { await lock.unlock() } }
+                if new == .active { Task { await lock.autoUnlock() } }
             }
     }
 
