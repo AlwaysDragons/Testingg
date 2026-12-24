@@ -92,7 +92,7 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
     });
 
     if (response.stop_reason === "refusal") {
-      return { reply: "I can't help with that one.", toolCalls, deviceActions, stopReason: "refusal" };
+      return { reply: "I can't help with that one.", toolCalls, deviceActions, stopReason: "refusal", toolResults };
     }
 
     // A paused turn resumes when its content is sent back unchanged (no extra user message).

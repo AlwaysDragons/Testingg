@@ -1,6 +1,7 @@
 // ai-agent Edge Function.
 // POST { "message": "...", "thread_id"?: uuid } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
-// Returns { reply, device_actions, tool_calls }.
+// Returns { reply, device_actions, tool_calls, changes, created }: `changes` is one result card per row the turn
+// wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it).
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -10,7 +11,8 @@
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
-import { taskFor, toolsFor } from "./tasks.ts";
+import { changeCards } from "./results.ts";
+import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
@@ -118,7 +120,11 @@ Deno.serve(async (req) => {
     // The reply still goes back to the app; it just won't be in the chat history.
     if (replyError) console.error("ai-agent: saving the reply failed", replyError.message);
 
-    return json({ reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls });
+    const toolResults = result.toolResults ?? [];
+    return json({
+      reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
+      changes: changeCards(toolResults), created: createdRows(toolResults),
+    });
   } catch (err) {
     // Log details server-side only; the app gets a generic error.
     console.error("ai-agent failed", err);

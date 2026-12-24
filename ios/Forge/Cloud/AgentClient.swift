@@ -9,6 +9,26 @@ struct AgentClient {
         let reply: String
         let deviceActions: [DeviceAction]
         let toolCalls: [ToolCall]
+        /// One card per row the turn created or changed (nil from an older server).
+        var changes: [ChangeCard]? = nil
+        /// Rows the turn added, for Undo. Changes to existing rows are not in it.
+        var created: [CreatedRow]? = nil
+    }
+
+    /// A result card under a reply: what kind of row, what happened to it, its title and its own time.
+    struct ChangeCard: Codable, Hashable, Sendable {
+        let kind: String            // item | reminder | log | metric | person | interaction | memory | area
+        let action: String          // created | updated | completed | logged | recorded | saved | deleted ...
+        let id: String?
+        let title: String
+        let at: String?
+        var personId: String? = nil
+    }
+
+    /// A row the turn created (`table` is one of items, reminders, logs, metrics, interactions, people, memories, areas).
+    struct CreatedRow: Codable, Hashable, Sendable {
+        let table: String
+        let id: String
     }
 
     /// Something the app must do locally, e.g. mirror a reminder into Apple Reminders.
