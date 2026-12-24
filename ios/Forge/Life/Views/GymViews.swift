@@ -110,7 +110,7 @@ struct LiftsView: View {
                                 Text("Stalled").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                             } else if let t = lift.trendPct, abs(t) >= 0.5 {
                                 Text(String(format: "%+.0f%%", t)).font(DS.Typo.caption).monospacedDigit()
-                                    .foregroundStyle(t > 0 ? DS.Palette.positive : DS.Palette.secondary)
+                                    .foregroundStyle(GymTrend.color(t))
                             }
                         }
                     }
@@ -139,8 +139,13 @@ struct GymLiftDetailView: View {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
                     StatView(value: Fmt.weight(selected?.e1rm ?? lift.bestE1RM, lbs: lbs),
                              label: selected == nil ? "Best estimated 1RM" : "Estimated 1RM",
-                             secondary: selected.map { $0.date.formatted(date: .abbreviated, time: .omitted) }
-                                ?? lift.trendPct.map { String(format: "%+.0f%% vs the 4 weeks before", $0) })
+                             secondary: selected.map { $0.date.formatted(date: .abbreviated, time: .omitted) })
+                    // Same colour as the Lifts list: an improvement is green everywhere.
+                    if selected == nil, let t = lift.trendPct {
+                        Text(String(format: "%+.0f%% vs the 4 weeks before", t))
+                            .font(DS.Typo.caption).monospacedDigit()
+                            .foregroundStyle(GymTrend.color(t))
+                    }
                     if lift.points.count > 1 {
                         Chart(lift.points) { p in
                             LineMark(x: .value("Date", p.date), y: .value("1RM", Fmt.weightValue(p.e1rm, lbs: lbs)))
@@ -363,4 +368,11 @@ enum GymToday {
         let startOfToday = calendar.startOfDay(for: now)
         return workouts.filter { $0.startTime < startOfToday && category($0) == focus }.max { $0.startTime < $1.startTime }
     }
+}
+
+/// One colour rule for lift changes and PRs: improvements green, everything else neutral gray.
+/// Red stays for real problems only.
+enum GymTrend {
+    static func isImprovement(_ pct: Double) -> Bool { pct >= 0.5 }
+    static func color(_ pct: Double) -> Color { isImprovement(pct) ? DS.Palette.positive : DS.Palette.secondary }
 }
