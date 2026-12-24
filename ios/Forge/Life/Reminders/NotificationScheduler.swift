@@ -74,7 +74,8 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             .filter { $0.notifyMode == "app" && !$0.isDone && $0.syncStatus != "pending_delete" }
             .compactMap { r -> (Reminder, Date)? in
                 guard let at = r.remindAt else { return nil }
-                let fire = QuietHours.adjust(at, start: settings?.quietHoursStart, end: settings?.quietHoursEnd)
+                // Date-only reminders alert in the morning of their day, not at midnight.
+                let fire = QuietHours.adjust(ReminderDates.alertTime(at), start: settings?.quietHoursStart, end: settings?.quietHoursEnd)
                 return fire > now ? (r, fire) : nil
             }
             .sorted { $0.1 < $1.1 }
@@ -174,7 +175,8 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             return .complete
         case "snooze10": return .move(now.addingTimeInterval(10 * 60))
         case "snooze60": return .move(now.addingTimeInterval(3600))
-        case "tomorrow": return .move(calendar.date(byAdding: .day, value: 1, to: max(r.remindAt ?? now, now)) ?? now)
+        // Same time tomorrow; a date-only reminder moves to tomorrow and stays date-only.
+        case "tomorrow": return .move(TodayLayout.moveToTomorrow(r.remindAt ?? now, now: now, calendar: calendar))
         default: return nil
         }
     }
@@ -195,7 +197,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         if case .move(let at) = change, r.notifyMode == "app",
            let settings = try? await repo.settings(), settings.notificationsEnabled {
             r.remindAt = at
-            let fire = QuietHours.adjust(at, start: settings.quietHoursStart, end: settings.quietHoursEnd)
+            let fire = QuietHours.adjust(ReminderDates.alertTime(at), start: settings.quietHoursStart, end: settings.quietHoursEnd)
             if fire > now { await add(r, at: fire) }
         }
         return true

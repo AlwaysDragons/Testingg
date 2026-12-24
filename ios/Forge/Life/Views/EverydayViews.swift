@@ -1,44 +1,68 @@
 import SwiftUI
 
-/// Morning / evening check-in: mood, energy, one line. Three taps.
+/// Morning / evening check-in: mood, energy, one line. Every field is optional; any one saves.
 struct CheckinSheet: View {
     @Environment(EverydayStore.self) private var everyday
+    /// Optional: when present, the morning check-in offers today's overdue and due items as the top priority.
+    @Environment(LifeStore.self) private var store: LifeStore?
     @Environment(\.dismiss) private var dismiss
-    @State private var type = EverydayStore.currentType()
+    @State private var type: String
     @State private var mood: Int?
     @State private var energy: Int?
     @State private var line = ""
     @State private var saving = false
 
+    init(type: String? = nil) {
+        _type = State(initialValue: type ?? EverydayStore.currentType())
+    }
+
+    private static let moodWords = ["Very low", "Low", "Okay", "Good", "Great"]
+    private static let energyWords = ["Drained", "Tired", "Steady", "Good", "Energized"]
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: DS.Space.l) {
-                scale("Mood", value: $mood, symbols: ["cloud.rain", "cloud", "cloud.sun", "sun.min", "sun.max"])
-                scale("Energy", value: $energy, symbols: ["battery.0percent", "battery.25percent", "battery.50percent", "battery.75percent", "battery.100percent"])
-                TextField(type == "morning" ? "Top priority today" : "Wins today", text: $line, axis: .vertical)
-                    .lineLimit(1...3)
-                    .padding(DS.Space.m)
-                    .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-                if let e = everyday.lastError {
-                    Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
-                }
-                Spacer()
-                Button("Save") {
-                    guard !saving else { return }
-                    saving = true
-                    Task {
-                        // Stays open with the error if saving fails, so nothing typed is lost.
-                        if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: trimmedLine, notes: nil) {
-                            DS.Haptics.success()
-                            dismiss()
-                        }
-                        saving = false
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.l) {
+                    scale("Mood", value: $mood, symbols: ["cloud.rain", "cloud", "cloud.sun", "sun.min", "sun.max"], words: Self.moodWords)
+                    scale("Energy", value: $energy, symbols: ["battery.0percent", "battery.25percent", "battery.50percent", "battery.75percent", "battery.100percent"],
+                          words: Self.energyWords)
+                    VStack(alignment: .leading, spacing: DS.Space.s) {
+                        Text(type == "morning" ? "Top priority" : "Wins").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, axis: .vertical)
+                            .lineLimit(1...3)
+                            .padding(DS.Space.m)
+                            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                        if type == "morning", !priorityChoices.isEmpty { priorityPicker }
+                    }
+                    if let e = everyday.lastError {
+                        Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
                     }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled((mood == nil && energy == nil && trimmedLine.isEmpty) || saving)
+                .padding(DS.Space.m)
             }
-            .padding(DS.Space.m)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: DS.Space.xs) {
+                    Button(saving ? "Saving…" : "Save") {
+                        guard !saving else { return }
+                        saving = true
+                        Task {
+                            // Stays open with the error if saving fails, so nothing typed is lost.
+                            if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: trimmedLine, notes: nil) {
+                                DS.Haptics.success()
+                                dismiss()
+                            }
+                            saving = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isEmpty || saving)
+                    Text(isEmpty ? "All optional. Pick any one to save." : " ")
+                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        .accessibilityHidden(!isEmpty)
+                }
+                .padding(DS.Space.m)
+                .background(DS.Palette.background)
+            }
             .dsScreen()
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")
             .navigationBarTitleDisplayMode(.inline)
@@ -58,6 +82,42 @@ struct CheckinSheet: View {
     }
 
     private var trimmedLine: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isEmpty: Bool { mood == nil && energy == nil && trimmedLine.isEmpty }
+
+    /// Overdue first, then due today: reminders and to-dos, at most six.
+    private var priorityChoices: [String] {
+        guard let store else { return [] }
+        let now = Date()
+        let reminders = ReminderDates.overdue(store.reminders, now: now) +
+            store.reminders.filter { ReminderDates.isDueLaterToday($0, now: now) }.sorted { ReminderDates.sortKey($0) < ReminderDates.sortKey($1) }
+        let items = store.items.filter { !$0.isDone && !$0.isHabit }
+            .filter { i in Summaries.isOverdue(i, now: now, calendar: .current) || (i.dueDate.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false) }
+        var seen = Set<String>()
+        return (reminders.map(\.title) + items.map(\.title)).filter { seen.insert($0).inserted }.prefix(6).map { $0 }
+    }
+
+    private var priorityPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DS.Space.s) {
+                ForEach(priorityChoices, id: \.self) { title in
+                    let on = trimmedLine == title
+                    Button {
+                        DS.Haptics.tap()
+                        line = on ? "" : title
+                    } label: {
+                        Text(title).font(DS.Typo.caption).lineLimit(1)
+                            .padding(.horizontal, DS.Space.m)
+                            .frame(minHeight: 44)
+                            .foregroundStyle(on ? DS.Palette.primary : DS.Palette.secondary)
+                            .background(on ? DS.Palette.raised : DS.Palette.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Top priority: \(title)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
 
     private func load() {
         let c = everyday.checkin(type: type)
@@ -66,59 +126,88 @@ struct CheckinSheet: View {
         line = c?.wins ?? ""
     }
 
-    private func scale(_ title: String, value: Binding<Int?>, symbols: [String]) -> some View {
+    /// Five steps labeled at both ends; the chosen one is filled. Tap it again to clear.
+    private func scale(_ title: String, value: Binding<Int?>, symbols: [String], words: [String]) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(title).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            HStack {
+                Text(title).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+                if let v = value.wrappedValue { Text(words[v - 1]).font(DS.Typo.caption).foregroundStyle(DS.Palette.primary) }
+            }
             HStack {
                 ForEach(1...5, id: \.self) { n in
+                    let selected = value.wrappedValue == n
                     Button {
                         DS.Haptics.tap()
-                        value.wrappedValue = n
+                        value.wrappedValue = selected ? nil : n
                     } label: {
                         Image(systemName: symbols[n - 1])
                             .font(.title2.weight(DS.symbolWeight))
                             .frame(maxWidth: .infinity, minHeight: 48)
-                            .foregroundStyle(value.wrappedValue == n ? DS.Palette.primary : DS.Palette.secondary)
-                            .background(value.wrappedValue == n ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .foregroundStyle(selected ? DS.Palette.accent : DS.Palette.secondary)
+                            .background(selected ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(title) \(n) of 5")
-                    .accessibilityAddTraits(value.wrappedValue == n ? .isSelected : [])
+                    .accessibilityLabel("\(title) \(n) of 5, \(words[n - 1])")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            HStack {
+                Text(words[0]).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+                Text(words[4]).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            .accessibilityHidden(true)
         }
     }
 }
 
-/// The week in review: summary, wins, misses, focus, and one-tap suggestions.
+/// Reviews kept on this device, one per week (Monday date), so past weeks stay readable and your
+/// edits survive. A new "Generate" for the same week replaces that week's entry.
+enum WeeklyReviewArchive {
+    struct Entry: Codable, Equatable {
+        var review: WeeklyReview
+        var edited: Bool
+    }
+
+    private static let key = "life.weeklyReview.archive"
+
+    static func all() -> [String: Entry] {
+        guard let data = UserDefaults.standard.data(forKey: key),
+              let d = try? JSONDecoder().decode([String: Entry].self, from: data) else { return [:] }
+        return d
+    }
+
+    static func save(_ review: WeeklyReview, week: String, edited: Bool) {
+        var d = all()
+        d[week] = Entry(review: review, edited: edited)
+        // Keep a year of weeks.
+        let keep = Set(d.keys.sorted().suffix(52))
+        d = d.filter { keep.contains($0.key) }
+        if let data = try? JSONEncoder().encode(d) { UserDefaults.standard.set(data, forKey: key) }
+    }
+
+    static var currentWeek: String { LifeCoding.dayString(EverydayStore.weekStart()) }
+}
+
+/// The week in review: summary, wins, misses, focus, and one-tap suggestions. Editable; past weeks below.
 struct WeeklyReviewView: View {
     @Environment(EverydayStore.self) private var everyday
     @Environment(LifeStore.self) private var store
     @State private var added: Set<WeeklyReview.Suggestion> = []
+    @State private var archive: [String: WeeklyReviewArchive.Entry] = [:]
+    @State private var editing = false
+    @State private var confirmRewrite = false
+
+    private var week: String { WeeklyReviewArchive.currentWeek }
+    /// Your edited copy wins over the generated one.
+    private var current: WeeklyReview? { archive[week]?.review ?? everyday.review }
+    private var pastWeeks: [String] { archive.keys.filter { $0 < week }.sorted(by: >) }
 
     var body: some View {
         List {
-            if let r = everyday.review {
-                Section { Text(r.summary).font(DS.Typo.body) }
-                    .listRowBackground(DS.Palette.surface)
-                if !r.wins.isEmpty {
-                    Section {
-                        ForEach(r.wins, id: \.self) { ListRow(title: $0, symbol: "checkmark", accent: DS.Palette.positive) }
-                    } header: { SectionHeader(title: "Wins") }
-                    .listRowBackground(DS.Palette.surface)
-                }
-                if !r.misses.isEmpty {
-                    Section {
-                        ForEach(r.misses, id: \.self) { ListRow(title: $0, symbol: "circle.dashed") }
-                    } header: { SectionHeader(title: "Missed") }
-                    .listRowBackground(DS.Palette.surface)
-                }
-                if !r.focus.isEmpty {
-                    Section {
-                        Text(r.focus).font(DS.Typo.body)
-                    } header: { SectionHeader(title: "Next week's focus") }
-                    .listRowBackground(DS.Palette.surface)
-                }
+            if let r = current {
+                ReviewSections(review: r)
                 if !r.suggestions.isEmpty {
                     Section {
                         ForEach(r.suggestions, id: \.self) { s in
@@ -137,28 +226,87 @@ struct WeeklyReviewView: View {
                 }
             } else {
                 Section {
-                    EmptyState(symbol: "calendar", title: "This week's review", message: "A summary of wins, misses and streaks per area.",
-                               actionTitle: everyday.isGenerating ? nil : "Write it") { Task { await everyday.generateReview() } }
-                    if everyday.isGenerating { ProgressView().frame(maxWidth: .infinity) }
+                    if everyday.isGenerating {
+                        VStack(spacing: DS.Space.s) {
+                            ProgressView()
+                            Text("Writing your review from this week's items, logs and check-ins…")
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(DS.Space.l)
+                    } else {
+                        EmptyState(symbol: "calendar", title: "This week's review", message: "Wins, misses and one next step, from what you logged this week.",
+                                   actionTitle: "Generate my review") { Task { await everyday.generateReview() } }
+                    }
                 }
                 .listRowBackground(DS.Palette.surface)
             }
             if let e = everyday.lastError {
                 Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
             }
+            if !pastWeeks.isEmpty {
+                Section {
+                    ForEach(pastWeeks, id: \.self) { w in
+                        if let entry = archive[w] {
+                            NavigationLink {
+                                List { ReviewSections(review: entry.review) }
+                                    .scrollContentBackground(.hidden)
+                                    .dsScreen()
+                                    .navigationTitle(Self.weekTitle(w))
+                                    .navigationBarTitleDisplayMode(.inline)
+                            } label: {
+                                ListRow(title: Self.weekTitle(w), subtitle: entry.review.summary.nilIfEmpty)
+                            }
+                        }
+                    }
+                } header: { SectionHeader(title: "Past weeks") }
+                .listRowBackground(DS.Palette.surface)
+            }
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Weekly review")
         .toolbar {
-            if everyday.review != nil {
+            if current != nil {
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { Task { await everyday.generateReview() } } label: { Image(systemName: "arrow.clockwise") }
+                    Menu {
+                        Button("Edit", systemImage: "pencil") { editing = true }
+                        Button("Generate again", systemImage: "arrow.clockwise") {
+                            if archive[week]?.edited == true { confirmRewrite = true } else { Task { await everyday.generateReview() } }
+                        }
                         .disabled(everyday.isGenerating)
-                        .accessibilityLabel("Rewrite")
+                    } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight) }
+                    .accessibilityLabel("More")
                 }
             }
         }
+        .overlay { if everyday.isGenerating && current != nil { ProgressView() } }
+        .confirmationDialog("Replace your edited review?", isPresented: $confirmRewrite, titleVisibility: .visible) {
+            Button("Generate again", role: .destructive) { Task { await everyday.generateReview() } }
+        } message: { Text("A new review replaces the edits you made this week.") }
+        .sheet(isPresented: $editing) {
+            if let r = current {
+                WeeklyReviewEditor(review: r) { edited in
+                    WeeklyReviewArchive.save(edited, week: week, edited: true)
+                    archive = WeeklyReviewArchive.all()
+                }
+            }
+        }
+        .onAppear { syncArchive(everyday.review, replace: false) }
+        .onChange(of: everyday.review) { _, new in syncArchive(new, replace: true) }
+    }
+
+    /// Keeps this week's generated review in the archive; a fresh generation replaces the stored one.
+    private func syncArchive(_ review: WeeklyReview?, replace: Bool) {
+        archive = WeeklyReviewArchive.all()
+        guard let review, replace || archive[week] == nil else { return }
+        WeeklyReviewArchive.save(review, week: week, edited: false)
+        archive = WeeklyReviewArchive.all()
+    }
+
+    static func weekTitle(_ week: String) -> String {
+        guard let d = LifeCoding.parse(week) else { return "Week of " + week }
+        return "Week of " + d.formatted(.dateTime.month(.abbreviated).day())
     }
 
     /// Adds a suggestion as an item due next Monday in its area (or the first area if it no longer exists).
@@ -172,6 +320,101 @@ struct WeeklyReviewView: View {
             // Un-tick it if the save failed, so it can be tried again.
             if !(await store.addItem(to: area, title: s.title, due: monday)) { added.remove(s) }
         }
+    }
+}
+
+/// Summary, wins, misses and next week's focus (shared by this week and past weeks).
+private struct ReviewSections: View {
+    let review: WeeklyReview
+
+    var body: some View {
+        if !review.summary.isEmpty {
+            Section { Text(review.summary).font(DS.Typo.body) }
+                .listRowBackground(DS.Palette.surface)
+        }
+        if !review.wins.isEmpty {
+            Section {
+                ForEach(review.wins, id: \.self) { ListRow(title: $0, symbol: "checkmark", accent: DS.Palette.positive) }
+            } header: { SectionHeader(title: "Wins") }
+            .listRowBackground(DS.Palette.surface)
+        }
+        if !review.misses.isEmpty {
+            Section {
+                ForEach(review.misses, id: \.self) { ListRow(title: $0, symbol: "circle.dashed") }
+            } header: { SectionHeader(title: "Missed") }
+            .listRowBackground(DS.Palette.surface)
+        }
+        if !review.focus.isEmpty {
+            Section {
+                Text(review.focus).font(DS.Typo.body)
+            } header: { SectionHeader(title: "Next step") }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+}
+
+/// Edit this week's review: one win or miss per line. Saved on this device.
+private struct WeeklyReviewEditor: View {
+    @Environment(\.dismiss) private var dismiss
+    let review: WeeklyReview
+    let onSave: (WeeklyReview) -> Void
+    @State private var summary = ""
+    @State private var wins = ""
+    @State private var misses = ""
+    @State private var focus = ""
+    @State private var loaded = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section("Summary") { TextField("Summary", text: $summary, axis: .vertical).lineLimit(2...8) }
+                    .listRowBackground(DS.Palette.surface)
+                Section { TextField("One per line", text: $wins, axis: .vertical).lineLimit(2...10) } header: { Text("Wins") }
+                    .listRowBackground(DS.Palette.surface)
+                Section { TextField("One per line", text: $misses, axis: .vertical).lineLimit(2...10) } header: { Text("Missed") }
+                    .listRowBackground(DS.Palette.surface)
+                Section("Next step") { TextField("Next step", text: $focus, axis: .vertical).lineLimit(1...4) }
+                    .listRowBackground(DS.Palette.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Edit review")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        var r = review
+                        r.summary = summary.trimmingCharacters(in: .whitespacesAndNewlines)
+                        r.wins = Self.lines(wins)
+                        r.misses = Self.lines(misses)
+                        r.focus = focus.trimmingCharacters(in: .whitespacesAndNewlines)
+                        onSave(r)
+                        DS.Haptics.success()
+                        dismiss()
+                    }
+                    .disabled(!changed)
+                }
+            }
+            .interactiveDismissDisabled(changed)
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                summary = review.summary
+                wins = review.wins.joined(separator: "\n")
+                misses = review.misses.joined(separator: "\n")
+                focus = review.focus
+            }
+        }
+    }
+
+    private var changed: Bool {
+        loaded && (summary != review.summary || wins != review.wins.joined(separator: "\n")
+            || misses != review.misses.joined(separator: "\n") || focus != review.focus)
+    }
+
+    static func lines(_ s: String) -> [String] {
+        s.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
 }
 

@@ -59,17 +59,25 @@ enum Overview {
                     detail: allDay.map { "All day: " + $0.title } ?? "Free the rest of today", target: .calendar)
     }
 
-    /// Overdue first, then the next one in the coming 24 hours.
+    /// Overdue first, then the next one in the coming 24 hours. A date-only reminder shows its day
+    /// ("Today"), never "12:00 AM", and is overdue only once that day has ended.
     static func remindersLine(_ reminders: [Reminder], now: Date, calendar: Calendar) -> Line? {
-        let open = reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" && $0.remindAt != nil }
+        let open = reminders.filter { ReminderDates.isOpen($0) && $0.remindAt != nil }
         let horizon = now.addingTimeInterval(86_400)
-        let relevant = open.filter { $0.remindAt! <= horizon }.sorted { $0.remindAt! < $1.remindAt! }
-        guard let first = relevant.first, let at = first.remindAt else { return nil }
-        let overdue = at < now
-        let more = relevant.count - 1
-        let when = overdue ? "Overdue" : (calendar.isDate(at, inSameDayAs: now) ? time(at) : "Tomorrow " + time(at))
+        let overdue = ReminderDates.overdue(open, now: now, calendar: calendar)
+        let soon = open.filter { r in
+            guard let at = r.remindAt else { return false }
+            return !ReminderDates.isOverdue(at, now: now, calendar: calendar) && at <= horizon
+        }.sorted { ReminderDates.sortKey($0, calendar: calendar) < ReminderDates.sortKey($1, calendar: calendar) }
+        if let first = overdue.first {
+            return Line(id: "reminders", symbol: "bell", text: first.title,
+                        detail: (overdue.count == 1 ? "Overdue" : "\(overdue.count) overdue") + (soon.isEmpty ? "" : " · \(soon.count) due soon"),
+                        urgent: true, target: .reminders)
+        }
+        guard let first = soon.first, let at = first.remindAt else { return nil }
+        let more = soon.count - 1
         return Line(id: "reminders", symbol: "bell", text: first.title,
-                    detail: when + (more > 0 ? " · \(more) more" : ""), urgent: overdue, target: .reminders)
+                    detail: ReminderDates.label(at, now: now, calendar: calendar) + (more > 0 ? " · \(more) more" : ""), target: .reminders)
     }
 
     /// Overdue to-dos first, else the next one due in the coming 3 days.
@@ -78,7 +86,6 @@ enum Overview {
         let startOfToday = calendar.startOfDay(for: now)
         let overdue = open.filter { $0.dueDate! < startOfToday }
         if let first = overdue.first {
-            let more = overdue.count - 1
             return Line(id: "todo", symbol: "checklist", text: first.title,
                         detail: "Overdue" + (more > 0 ? " · \(more) more overdue" : ""), urgent: true, target: .item(first.id))
         }
@@ -136,7 +143,8 @@ enum Overview {
 
     // MARK: Formatting
 
-    static func time(_ d: Date) -> String { d.formatted(date: .omitted, time: .shortened) }
+    /// 12-hour time ("4 PM", "4:30 PM") whatever the device's region setting.
+    static func time(_ d: Date) -> String { ReminderDates.clock(d) }
 
     /// "today", "tomorrow", or a weekday name within a week, else a short date.
     static func day(_ d: Date, now: Date, calendar: Calendar) -> String {
