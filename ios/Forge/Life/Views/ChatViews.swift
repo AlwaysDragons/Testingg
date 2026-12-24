@@ -133,7 +133,7 @@ struct ChatSheet: View {
                         .padding(.horizontal, DS.Space.m)
                 }
                 HStack(alignment: .bottom, spacing: DS.Space.s) {
-                    TextField("Ask or tell me anything", text: $chat.draft, axis: .vertical)
+                    TextField("Ask or tell me anything", text: $chat.draft, prompt: Text.dsPrompt("Ask or tell me anything"), axis: .vertical)
                         .lineLimit(1...5)
                         .focused($focused)
                         .padding(.leading, DS.Space.m)
@@ -303,7 +303,7 @@ struct ChatHistoryView: View {
                 if q == query { matches = found }
             }
             .alert("Rename chat", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } }), presenting: renaming) { t in
-                TextField("Title", text: $renameText)
+                TextField("Title", text: $renameText, prompt: Text.dsPrompt("Title"))
                 Button("Save") {
                     Task { if !(await chat.rename(t.id, to: renameText)) { error = "Couldn't rename. Check your connection." } }
                 }
