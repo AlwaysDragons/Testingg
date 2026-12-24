@@ -1,4 +1,7 @@
 # Changelog (auto-improve loop)
+- Quick add: Home's "+" is one text box for everything. "text Sam Friday 5pm", "spent 12 on lunch", "bench 185x5" and "waist 32 in" are understood on-device and shown as a preview (kind, area, date in 12-hour time, amount and unit) you can change before saving; anything unclear goes to the assistant as before.
+- Quick add: every save offers Undo (reminders, tasks, notes, workout sets, expenses, measurements, and assistant-sorted captures).
+- Inbox: the "To sort" header shows how many captures are waiting.
 - Measurements: blank types and zero, negative, NaN or infinite values are rejected instead of skewing the charts (migration 33).
 - Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
 - Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).
