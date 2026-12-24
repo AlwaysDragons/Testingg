@@ -199,7 +199,8 @@ struct NextActionSheet: View {
 
     @ViewBuilder
     private func actions(for o: NextAction.Option) -> some View {
-        if let minutes = o.minutes, let area = o.area.flatMap(store.area(named:)) ?? o.itemId.flatMap({ id in store.items.first { $0.id == id } }).flatMap({ store.area($0.areaId) }) {
+        // No second timer while one runs (the running one would be left open on the server).
+        if focus.active == nil, let minutes = o.minutes, let area = o.area.flatMap(store.area(named:)) ?? o.itemId.flatMap({ id in store.items.first { $0.id == id } }).flatMap({ store.area($0.areaId) }) {
             Button("Start \(minutes) min focus", systemImage: "timer") {
                 guard !acting else { return }
                 acting = true
