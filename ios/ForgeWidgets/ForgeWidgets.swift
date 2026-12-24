@@ -13,6 +13,7 @@ struct ForgeWidgetsBundle: WidgetBundle {
         OverdueWidget()
         WorkoutWidget()
         HabitsWidget()
+        NextPaycheckWidget()
         CaptureWidget()
         FocusLiveActivity()
     }
@@ -40,6 +41,10 @@ struct SnapshotProvider: TimelineProvider {
         // Also redraw when an event starts or ends (next event moves on) and when the data turns a day old.
         var dates: Set<Date> = [now, midnight, snapshot.updated.addingTimeInterval(24 * 60 * 60)]
         for e in snapshot.events ?? [] { dates.insert(e.start); dates.insert(e.end) }
+        // The day after payday the paycheck shown is out of date: redraw so it says so.
+        if let p = snapshot.paycheck, let after = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: p.date)) {
+            dates.insert(after)
+        }
         let horizon = now.addingTimeInterval(48 * 60 * 60)
         let entries = dates.filter { $0 >= now && $0 <= horizon }.sorted().map { SnapshotEntry(date: $0, snapshot: snapshot) }
         // The app reloads timelines whenever data changes; this is only a fallback refresh.
@@ -317,6 +322,87 @@ struct WorkoutView: View {
                 Text(s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+// MARK: - Next YMCA paycheck (small + Lock Screen)
+
+struct NextPaycheckWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "ForgeNextPaycheck", provider: SnapshotProvider()) { entry in
+            NextPaycheckView(snapshot: entry.snapshot, now: entry.date)
+                .containerBackground(.fill.tertiary, for: .widget)
+                .widgetURL(URL(string: "forge://home"))
+        }
+        .configurationDisplayName("Next paycheck")
+        .description("Estimated gross pay from your YMCA shifts in Calendar.")
+        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryInline])
+    }
+}
+
+struct NextPaycheckView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot
+    let now: Date
+
+    /// The paycheck, or nil with an honest status line (no made-up numbers).
+    private var state: (paycheck: WidgetSnapshot.Paycheck?, status: String) {
+        if snapshot.isBlank { return (nil, "Open Forge to get started") }
+        guard let p = snapshot.paycheck else { return (nil, "Allow Calendar in Forge → YMCA pay") }
+        if p.date < Calendar.current.startOfDay(for: now) || snapshot.isStale(at: now) { return (nil, "Open Forge to refresh") }
+        return (p, "")
+    }
+
+    private func money(_ v: Double) -> String { v.formatted(.currency(code: "USD")) }
+    private func day(_ d: Date) -> String {
+        Calendar.current.isDate(d, inSameDayAs: now) ? "today" : d.formatted(.dateTime.month(.abbreviated).day())
+    }
+    private func hours(_ h: Double) -> String {
+        let r = (h * 100).rounded() / 100
+        return "\(r.formatted(.number.precision(.fractionLength(0...2)))) \(r == 1 ? "hr" : "hrs")"
+    }
+    private func line(_ p: WidgetSnapshot.Paycheck) -> String {
+        "\(p.shifts) \(p.shifts == 1 ? "shift" : "shifts") · \(hours(p.hours))"
+    }
+
+    var body: some View {
+        let s = state
+        switch family {
+        case .accessoryInline:
+            if let p = s.paycheck {
+                Text("\(money(p.gross)) on \(day(p.date))")
+            } else {
+                Text(s.status)
+            }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 1) {
+                Label("Next paycheck", systemImage: "dollarsign.circle").font(.caption).widgetAccentable().lineLimit(1)
+                if let p = s.paycheck {
+                    Text("\(money(p.gross)) on \(day(p.date))").font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                    Text(line(p)).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                } else {
+                    Text(s.status).font(.caption).lineLimit(2)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        default:
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Next paycheck", systemImage: "dollarsign.circle").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                Spacer(minLength: 0)
+                if let p = s.paycheck {
+                    Text(money(p.gross))
+                        .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
+                        .lineLimit(1).minimumScaleFactor(0.6)
+                    Text("on \(day(p.date))").font(.subheadline).lineLimit(1)
+                    Text(p.earlyDate.map { "May come \($0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))" } ?? line(p))
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                } else {
+                    Text(s.status).font(.caption).foregroundStyle(.secondary).lineLimit(3)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .accessibilityElement(children: .combine)
         }
     }
 }

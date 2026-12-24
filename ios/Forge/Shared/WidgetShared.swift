@@ -54,6 +54,20 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var target: Int?
     }
 
+    /// The next YMCA paycheck estimate (gross pay from Calendar shifts; see Life/Paycheck).
+    struct Paycheck: Codable, Equatable, Sendable {
+        /// Payday (start of day).
+        var date: Date
+        /// Estimated gross pay in dollars. Never includes guessed taxes.
+        var gross: Double
+        var hours: Double
+        var shifts: Int
+        /// Only when the user entered a take-home %.
+        var takeHome: Double? = nil
+        /// Set when the payday is on a weekend and the "may arrive Friday" note is on.
+        var earlyDate: Date? = nil
+    }
+
     var updated: Date
     var line: String
     var dueToday: Int
@@ -67,6 +81,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Upcoming events (now through tomorrow), soonest first, at most a few.
     var events: [Event]? = nil
     var gym: Gym? = nil
+    /// Nil without Calendar access (or from an older build).
+    var paycheck: Paycheck? = nil
 
     /// Older than a day: widgets mark it instead of showing it as current.
     func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }
@@ -95,7 +111,8 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         readiness: 78,
         events: [Event(title: "Team sync", start: Date().addingTimeInterval(45 * 60), end: Date().addingTimeInterval(75 * 60), isAllDay: false)],
         gym: Gym(focus: "Push", isTrainingDay: true, trainedToday: false, doneTitle: nil,
-                 lastWorkout: Date().addingTimeInterval(-2 * 86_400), lastTitle: "Pull", thisWeek: 2, target: 4))
+                 lastWorkout: Date().addingTimeInterval(-2 * 86_400), lastTitle: "Pull", thisWeek: 2, target: 4),
+        paycheck: Paycheck(date: Date().addingTimeInterval(5 * 86_400), gross: 412.50, hours: 30, shifts: 7))
 
     /// Nothing to show (signed out, or the app hasn't written a snapshot yet): no made-up numbers.
     static let empty = WidgetSnapshot(updated: Date(), line: "Open Forge to get started.", dueToday: 0, overdue: 0,
