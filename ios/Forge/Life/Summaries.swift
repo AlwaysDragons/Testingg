@@ -41,11 +41,11 @@ enum Summaries {
         let config = d.area.config
         // A job board (e.g. a lawn care business): money earned from jobs finished this week.
         if config["hero_metric"]?.string == jobRevenueKey { return jobRevenueHero(d, now: now, calendar: calendar) }
+        // Health keeps one fixed main metric (readiness, never a stale one); open items are only a secondary label.
+        let heroMetric = config["hero_metric"]?.string
+        if isHealthArea(d.area), heroMetric == nil || heroMetric == "readiness" { return healthHero(d, now: now, calendar: calendar) }
         // An explicit metric to feature, e.g. {"hero_metric": "sleep_hours"}.
-        if let name = config["hero_metric"]?.string, let h = metricHero(name, d.metrics) { return h }
-
-        // Health keeps one fixed main metric (readiness); open items are only a secondary label.
-        if isHealthArea(d.area) { return healthHero(d, now: now, calendar: calendar) }
+        if let name = heroMetric, let h = metricHero(name, d.metrics) { return h }
 
         switch d.area.kind {
         case "gym":
