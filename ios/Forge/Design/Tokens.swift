@@ -10,14 +10,16 @@ enum DS {
     enum Palette {
         /// Screen background: near-white / near-black.
         static let background = Color(light: 0xF6F6F7, dark: 0x0B0B0D)
-        /// Cards: one step off the background.
-        static let surface = Color(light: 0xFFFFFF, dark: 0x1A1A1D)
+        /// Cards: one step off the background. Slightly translucent so the screen background style
+        /// (Settings → Appearance → Background) shows through a little; text contrast stays ≥4.5:1.
+        static let surface = Color(light: 0xFFFFFF, dark: 0x1A1A1D, lightAlpha: 0.80, darkAlpha: 0.85)
         /// Inputs and pressed states: one more step.
         static let raised = Color(light: 0xEDEDEF, dark: 0x26262A)
         static let primary = Color.primary
         /// Secondary text. Opaque so it meets 4.5:1 on background, surface and raised in both modes
-        /// (system `.secondary` measured 3.2–3.4:1 in light mode).
-        static let secondary = Color(light: 0x6A6A6F, dark: 0x98989F)
+        /// (system `.secondary` measured 3.2–3.4:1 in light mode). Light value darkened from #6A6A6F so it
+        /// still clears 4.5:1 over the tinted background styles.
+        static let secondary = Color(light: 0x606065, dark: 0x98989F)
         /// Default accent when an area has none.
         static let accent = Color(rgb: RGB(hex: AreaPalette.fallback)!)
         // Status colors signal meaning only (done, behind, overdue).
@@ -88,9 +90,11 @@ enum DS {
 
 extension Color {
     /// A color that adapts to light and dark mode.
-    init(light: UInt32, dark: UInt32) {
+    init(light: UInt32, dark: UInt32, lightAlpha: CGFloat = 1, darkAlpha: CGFloat = 1) {
         self = Color(UIColor { traits in
-            UIColor(rgbHex: traits.userInterfaceStyle == .dark ? dark : light)
+            traits.userInterfaceStyle == .dark
+                ? UIColor(rgbHex: dark).withAlphaComponent(darkAlpha)
+                : UIColor(rgbHex: light).withAlphaComponent(lightAlpha)
         })
     }
 
@@ -106,11 +110,12 @@ private extension UIColor {
 }
 
 extension View {
-    /// Standard screen background for new screens.
+    /// Standard screen background for new screens: the style chosen in Settings → Appearance
+    /// (Plain, Aurora, Glow, Dusk, Area tint; see `BackgroundTheme.swift`).
     func dsScreen() -> some View {
         // Extra room under the last row so it always scrolls clear of the floating tab bar.
         contentMargins(.bottom, DS.Space.xl, for: .scrollContent)
-            .background(DS.Palette.background.ignoresSafeArea())
+            .background(DSScreenBackground().ignoresSafeArea())
     }
 
     /// Line limit that relaxes at accessibility text sizes, so large type wraps instead of truncating.
