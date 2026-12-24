@@ -1,4 +1,7 @@
 # Changelog (auto-improve loop)
+- Home: ••• → Edit Home (also on a card's long-press) chooses which areas show as cards, drag to reorder, and brings hidden areas back.
+- Home: pinned areas with nothing in them yet fold into one "Nothing yet" row (tap to open one) instead of a grid of "–" cards.
+- Home: a Nutrition area's card shows today's intake against its target (e.g. "80 · of 140 g protein") with a ring, instead of a generic count.
 - Quick add: Home's "+" is one text box for everything. "text Sam Friday 5pm", "spent 12 on lunch", "bench 185x5" and "waist 32 in" are understood on-device and shown as a preview (kind, area, date in 12-hour time, amount and unit) you can change before saving; anything unclear goes to the assistant as before.
 - Quick add: every save offers Undo (reminders, tasks, notes, workout sets, expenses, measurements, and assistant-sorted captures).
 - Inbox: the "To sort" header shows how many captures are waiting.
