@@ -131,11 +131,11 @@ private struct ExpenseSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Amount", text: $amount).keyboardType(.decimalPad).font(DS.Typo.title)
+                    TextField("Amount", text: $amount, prompt: Text.dsPrompt("Amount")).keyboardType(.decimalPad).font(DS.Typo.title)
                     Picker("Category", selection: $category) {
                         ForEach(categories, id: \.self) { c in Text(c.capitalizedFirst).tag(c) }
                     }
-                    TextField("Note", text: $note)
+                    TextField("Note", text: $note, prompt: Text.dsPrompt("Note"))
                 }
                 .listRowBackground(DS.Palette.surface)
                 if let e = money.lastError {
@@ -186,8 +186,8 @@ private struct SubscriptionSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Name", text: $name)
-                    TextField("Amount", text: $amount).keyboardType(.decimalPad)
+                    TextField("Name", text: $name, prompt: Text.dsPrompt("Name"))
+                    TextField("Amount", text: $amount, prompt: Text.dsPrompt("Amount")).keyboardType(.decimalPad)
                     Picker("Billed", selection: $cycle) {
                         ForEach(cycles, id: \.self) { c in Text(c.capitalizedFirst).tag(c) }
                     }
@@ -233,8 +233,8 @@ private struct SavingsGoalSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("What are you saving for?", text: $title)
-                    TextField("Target amount", text: $target).keyboardType(.decimalPad)
+                    TextField("What are you saving for?", text: $title, prompt: Text.dsPrompt("What are you saving for?"))
+                    TextField("Target amount", text: $target, prompt: Text.dsPrompt("Target amount")).keyboardType(.decimalPad)
                 }
                 .listRowBackground(DS.Palette.surface)
                 if failed, let e = store.lastError {
@@ -287,7 +287,7 @@ private struct AddSavingsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Amount to add (negative to withdraw)", text: $amount).keyboardType(.numbersAndPunctuation)
+                    TextField("Amount to add (negative to withdraw)", text: $amount, prompt: Text.dsPrompt("Amount to add (negative to withdraw)")).keyboardType(.numbersAndPunctuation)
                 } footer: {
                     Text("\(Summaries.money(Savings.saved(current), currency)) of \(Summaries.money(Savings.target(current), currency)) saved.")
                 }
