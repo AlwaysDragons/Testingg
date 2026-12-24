@@ -70,6 +70,18 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
     }
     func bool(_ key: String) -> Bool? { payload[key]?.bool }
     func date(_ key: String) -> Date? { string(key).flatMap(LifeCoding.parse) }
+    /// An all-day event's day as written ("2026-12-26T00:00:00Z" → Dec 26 on this phone), not the instant,
+    /// which falls on Dec 25 west of UTC. With `after`, a midnight end on a later day is exclusive, so it means the
+    /// day before ("26th to 27th 00:00" is one day, the 26th).
+    func allDay(_ key: String, after start: Date? = nil, calendar: Calendar = .current) -> Date? {
+        guard let s = string(key) else { return nil }
+        let ymd = s.prefix(10).split(separator: "-").compactMap { Int($0) }
+        guard ymd.count == 3, let day = calendar.date(from: DateComponents(year: ymd[0], month: ymd[1], day: ymd[2])) else { return nil }
+        if let start, s.dropFirst(10).hasPrefix("T00:00"), day > calendar.startOfDay(for: start) {
+            return calendar.date(byAdding: .day, value: -1, to: day) ?? day
+        }
+        return day
+    }
     /// The key was sent (null included): an explicit null clears a field, a missing key leaves it alone.
     func has(_ key: String) -> Bool { payload[key] != nil }
     func isNull(_ key: String) -> Bool { payload[key] == .null }
@@ -93,9 +105,12 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         switch kind {
         case .calendarUpsert:
             var parts: [String] = []
-            if let start = date("start") {
+            let allDay = bool("all_day") == true
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = timeZone
+            if let start = allDay ? self.allDay("start", calendar: cal) : date("start") {
                 let end = date("end")
-                parts.append(Self.when(start: start, end: end, allDay: bool("all_day") == true, timeZone: timeZone, now: now))
+                parts.append(Self.when(start: start, end: end, allDay: allDay, timeZone: timeZone, now: now))
             }
             if let loc = string("location") { parts.append(loc) }
             if let cal = string("calendar") { parts.append(cal) }

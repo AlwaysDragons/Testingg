@@ -110,10 +110,13 @@ extension CalendarService {
         if let allDay = p.bool("all_day") { e.isAllDay = allDay }
         let oldStart = e.startDate
         let oldEnd = e.endDate
-        if let start = p.date("start") { e.startDate = start }
-        if let end = p.date("end") {
+        // All-day events take the day as written; a UTC midnight would otherwise land on the day before here.
+        let newStart = e.isAllDay ? p.allDay("start") : p.date("start")
+        let newEnd = e.isAllDay ? p.allDay("end", after: newStart ?? e.startDate) : p.date("end")
+        if let start = newStart { e.startDate = start }
+        if let end = newEnd {
             e.endDate = end
-        } else if let start = p.date("start") {
+        } else if let start = newStart {
             if let oldStart, let oldEnd, !isNew {
                 e.endDate = start.addingTimeInterval(oldEnd.timeIntervalSince(oldStart))   // moving keeps the length
             } else {

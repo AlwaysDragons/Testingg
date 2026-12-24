@@ -244,6 +244,21 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(rename.symbol, "dumbbell")
     }
 
+    func testAllDayEventKeepsTheWrittenDay() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Chicago")!
+        let p = ProposedAction(id: "1", kind: .calendarUpsert, summary: "Add",
+                               payload: ["start": .string("2026-12-26T00:00:00Z"), "end": .string("2026-12-27T00:00:00Z"), "all_day": .bool(true)])
+        let start = p.allDay("start", calendar: cal)
+        XCTAssertEqual(start.map { cal.component(.day, from: $0) }, 26)                     // not Dec 25 (UTC midnight is 6 PM the day before)
+        XCTAssertEqual(p.allDay("end", after: start, calendar: cal).map { cal.component(.day, from: $0) }, 26)   // midnight end is exclusive
+        let twoDays = ProposedAction(id: "2", kind: .calendarUpsert, summary: "Add",
+                                     payload: ["start": .string("2026-12-26"), "end": .string("2026-12-27T12:00:00-06:00"), "all_day": .bool(true)])
+        XCTAssertEqual(twoDays.allDay("end", after: twoDays.allDay("start", calendar: cal), calendar: cal).map { cal.component(.day, from: $0) }, 27)
+        let utc = ProposedAction(id: "3", kind: .calendarUpsert, summary: "Add", payload: ["start": .string("2026-12-25T00:00:00Z"), "all_day": .bool(true)])
+        XCTAssertEqual(utc.detail(timeZone: cal.timeZone, now: LifeCoding.parse("2026-12-24T12:00:00-06:00")!), "Tomorrow (all day)")
+    }
+
     func testProposalErrorsAreReadable() {
         XCTAssertEqual(ChatStore.proposalError(HevyWriter.WriteError.http(401, "")), "Hevy didn't accept the API key. Check it in Settings.")
         XCTAssertEqual(ChatStore.proposalError(CalendarService.ProposalError.eventNotFound), "Couldn't find that event. It may have been moved or deleted.")
