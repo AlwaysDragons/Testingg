@@ -161,3 +161,4 @@
 - Haptics when saving areas, people, documents, trips, expenses, subscriptions, savings goals and journal entries, and when completing a milestone.
 - Home's top card and Today's Now/Next heading stand out a little more.
 - Assistant: replies show a small card for each thing they added or changed; tap to open it. Undo on a reply removes what it added, after you confirm.
+- Accessibility: placeholder text in 52 fields now meets 4.5:1 contrast (was about 1.7:1 in light mode).
