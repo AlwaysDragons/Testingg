@@ -7,6 +7,16 @@ struct SearchView: View {
     @Environment(ChatStore.self) private var chat
     @Environment(AreaLock.self) private var areaLock
     @State private var query = ""
+    @State private var filter: String?
+    /// Last few searches, newest first (on this device only).
+    @AppStorage("search.recents") private var recentsRaw = ""
+    private var recents: [String] { recentsRaw.split(separator: "\n").map(String.init) }
+
+    private func remember(_ q: String) {
+        let q = q.trimmingCharacters(in: .whitespaces)
+        guard q.count >= 2 else { return }
+        recentsRaw = ([q] + recents.filter { $0.caseInsensitiveCompare(q) != .orderedSame }).prefix(6).joined(separator: "\n")
+    }
 
     /// Results minus anything in a Face ID-locked area.
     private var results: [SearchResult] {
@@ -17,20 +27,43 @@ struct SearchView: View {
     var body: some View {
         List {
             if query.count < 2 {
+                if !recents.isEmpty {
+                    Section {
+                        ForEach(recents, id: \.self) { r in
+                            Button { query = r } label: { ListRow(title: r, symbol: "clock.arrow.circlepath") }
+                                .buttonStyle(.plain)
+                        }
+                        Button("Clear recent searches", role: .destructive) { recentsRaw = "" }.font(DS.Typo.caption)
+                    } header: { SectionHeader(title: "Recent") }
+                    .listRowBackground(DS.Palette.surface)
+                }
                 Section {
                     EmptyState(symbol: "magnifyingglass", title: "Search everything",
-                               message: "For questions like \"when did I last deadlift 200?\", ask the assistant.",
+                               message: "Tasks, reminders, logs, workouts, people and documents. For questions like \"when did I last deadlift 200?\", ask the assistant.",
                                actionTitle: "Ask the assistant") { chat.open() }
                 }
                 .listRowBackground(DS.Palette.surface)
             } else if results.isEmpty && !smart.isSearching {
                 Section {
-                    EmptyState(symbol: "magnifyingglass", title: "No matches", actionTitle: "Ask the assistant") { chat.open(prefill: query) }
+                    EmptyState(symbol: "magnifyingglass", title: "No matches for \"\(query)\"", message: "The assistant can look across everything and answer questions.",
+                               actionTitle: "Ask the assistant") { chat.open(prefill: query) }
                 }
                 .listRowBackground(DS.Palette.surface)
             }
+            let types = Array(Set(results.map(\.type))).sorted()
+            if query.count >= 2, types.count > 1 {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DS.Space.s) {
+                        chip("All", selected: filter == nil) { filter = nil }
+                        ForEach(types, id: \.self) { t in chip(label(t), selected: filter == t) { filter = t } }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.m, bottom: 0, trailing: DS.Space.m))
+            }
             // Results from an earlier search stay in the store; don't show them under the empty state.
-            let grouped = Dictionary(grouping: query.count < 2 ? [] : results, by: \.type)
+            let shown = query.count < 2 ? [] : results.filter { filter == nil || $0.type == filter }
+            let grouped = Dictionary(grouping: shown, by: \.type)
             ForEach(grouped.keys.sorted(), id: \.self) { type in
                 Section {
                     ForEach(grouped[type] ?? [], id: \.rowId) { r in row(r) }
@@ -45,8 +78,20 @@ struct SearchView: View {
         .task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)   // debounce typing
             guard !Task.isCancelled else { return }
+            filter = nil
             await smart.search(query)
         }
+        .onSubmit(of: .search) { remember(query) }
+    }
+
+    private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(DS.Typo.caption)
+                .padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.s)
+                .foregroundStyle(selected ? Color.white : DS.Palette.primary)
+                .background(selected ? DS.Palette.accent : DS.Palette.surface, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     @ViewBuilder
@@ -54,6 +99,13 @@ struct SearchView: View {
         let subtitle = [r.snippet, r.date.flatMap(LifeCoding.parse)?.formatted(date: .abbreviated, time: .omitted)].compactMap { $0 }.joined(separator: " · ")
         if r.type == "item", let item = store.items.first(where: { $0.id == r.id }) {
             NavigationLink { ItemDetailView(item: item) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
+                .simultaneousGesture(TapGesture().onEnded { remember(query) })
+        } else if r.type == "reminder" {
+            NavigationLink { RemindersView() } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
+                .simultaneousGesture(TapGesture().onEnded { remember(query) })
+        } else if r.type == "person" {
+            NavigationLink { PersonDetailView(personId: r.id) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
+                .simultaneousGesture(TapGesture().onEnded { remember(query) })
         } else {
             ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type))
         }
