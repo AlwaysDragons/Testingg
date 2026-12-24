@@ -225,3 +225,5 @@
 - Water shows in fl oz when Pounds and inches is on.
 - New look on Reminders, People, Documents, Shopping, Travel, Money, Habits, Focus, Check-in, Weekly review, Journal, Plan my day, Settings, Areas, Chat and Measurements: area-coloured badges, one detail line and one chip per row, two-line wrapping, skeleton loading, one-button empty states, bottom actions in a solid dock.
 - Gym: the next workout's target weights follow the history-based pick (least recently trained split).
+- Home: one smart "Right now" card, then widgets (Now/Next, Tasks, Lawn Bros, YMCA pay, Gym, Nutrition, Habits, People, Money, Check-in, Quick add, Assistant) in small, wide and large, with in-place actions and Undo; edit mode with drag, resize, a live gallery and per-widget settings; the layout syncs to your account. The ••• menu is split into Quick actions, Areas and Customize.
+- iPhone widgets: Tasks, Now and next, Lawn Bros, Water, YMCA pay, Gym week; Lock Screen tasks, water and workouts; YMCA shift and Lawn Bros job Live Activities; Siri "Log water"/"Log an expense"; offline taps sync later without duplicates.

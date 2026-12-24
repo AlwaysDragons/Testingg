@@ -54,7 +54,7 @@ struct LifeRootView: View {
     }
 }
 
-private struct LifeTabs: View {
+struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
     @Environment(CloudSync.self) private var cloud
     @Environment(LifeStore.self) private var store
     @Environment(ChatStore.self) private var chat
