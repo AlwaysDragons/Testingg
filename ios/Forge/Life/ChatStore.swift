@@ -422,14 +422,21 @@ final class ChatStore {
 
     // MARK: Hevy and Calendar proposals
 
+    /// Found by the proposal's own id (unique per proposal): a reload can swap the local line for the saved row,
+    /// with a new message id, while a change is still running.
+    private func messageIndex(_ messageId: UUID, _ proposalId: String) -> Int? {
+        messages.firstIndex { $0.id == messageId && $0.proposals.contains { $0.id == proposalId } }
+            ?? messages.firstIndex { $0.proposals.contains { $0.id == proposalId } }
+    }
+
     private func updateProposal(_ messageId: UUID, _ proposalId: String, _ change: (inout ProposedAction) -> Void) {
-        guard let i = messages.firstIndex(where: { $0.id == messageId }),
+        guard let i = messageIndex(messageId, proposalId),
               let j = messages[i].proposals.firstIndex(where: { $0.id == proposalId }) else { return }
         change(&messages[i].proposals[j])
     }
 
     private func proposal(_ messageId: UUID, _ proposalId: String) -> ProposedAction? {
-        messages.first { $0.id == messageId }?.proposals.first { $0.id == proposalId }
+        messageIndex(messageId, proposalId).flatMap { i in messages[i].proposals.first { $0.id == proposalId } }
     }
 
     /// You tapped Confirm: run the change on this phone and show how it went on the card. Returns true on success.

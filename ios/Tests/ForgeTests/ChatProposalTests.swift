@@ -119,7 +119,7 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertTrue(w["description"] is NSNull)
         XCTAssertEqual(w["start_time"] as? String, "2026-12-23T22:00:00Z")
         XCTAssertEqual(w["end_time"] as? String, "2026-12-24T00:10:00+00:00")
-        let replaced = HevyWriter.workoutUpdateBody(existing: hevyWorkout, exercises: [["exercise_template_id": "X", "sets": []]])
+        let replaced = HevyWriter.workoutUpdateBody(existing: hevyWorkout, exercises: [["exercise_template_id": "X", "sets": [Any]()]])
         XCTAssertEqual(((replaced["workout"] as? [String: Any])?["exercises"] as? [[String: Any]])?.count, 1)
     }
 
@@ -172,9 +172,9 @@ final class ChatProposalTests: XCTestCase {
     }
 
     func testRoutineBodies() throws {
-        let existing: [String: Any] = ["id": "r1", "title": "Push A", "notes": "Heavy", "folder_id": 4,
-                                       "exercises": [["index": 0, "title": "Bench", "exercise_template_id": "79D0BB3A", "rest_seconds": 120,
-                                                      "sets": [["index": 0, "type": "normal", "weight_kg": 80, "reps": 8]]]]]
+        let set: [String: Any] = ["index": 0, "type": "normal", "weight_kg": 80, "reps": 8]
+        let exercise: [String: Any] = ["index": 0, "title": "Bench", "exercise_template_id": "79D0BB3A", "rest_seconds": 120, "sets": [set]]
+        let existing: [String: Any] = ["id": "r1", "title": "Push A", "notes": "Heavy", "folder_id": 4, "exercises": [exercise]]
         let r = try XCTUnwrap(HevyWriter.routineUpdateBody(existing: existing, title: "Push B")["routine"] as? [String: Any])
         XCTAssertEqual(r["title"] as? String, "Push B")
         XCTAssertEqual(r["notes"] as? String, "Heavy")
