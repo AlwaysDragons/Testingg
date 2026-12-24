@@ -21,7 +21,7 @@ struct PeopleView: View {
     var body: some View {
         List {
             Section {
-                TextField("Who did you see or talk to?", text: $query)
+                TextField("Who did you see or talk to?", text: $query, prompt: Text.dsPrompt("Who did you see or talk to?"))
                     .textInputAutocapitalization(.words)
                     .autocorrectionDisabled()
                     .submitLabel(.next)
@@ -139,8 +139,8 @@ struct PersonEditor: View {
                     Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
                 Section {
-                    TextField("Name", text: $name)
-                    TextField("Phone", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
+                    TextField("Name", text: $name, prompt: Text.dsPrompt("Name"))
+                    TextField("Phone", text: $phone, prompt: Text.dsPrompt("Phone")).keyboardType(.phonePad).textContentType(.telephoneNumber)
                     Toggle("Birthday", isOn: $hasBirthday)
                     if hasBirthday { DatePicker("Date", selection: $birthday, in: ...Date(), displayedComponents: .date) }
                 }
@@ -151,11 +151,11 @@ struct PersonEditor: View {
                 } footer: { Text("You'll get a gentle nudge when it's been longer (if nudges are on).") }
                 .listRowBackground(DS.Palette.surface)
                 Section("Gift ideas") {
-                    TextField("Comma separated", text: $gifts, axis: .vertical)
+                    TextField("Comma separated", text: $gifts, prompt: Text.dsPrompt("Comma separated"), axis: .vertical)
                 }
                 .listRowBackground(DS.Palette.surface)
                 Section("Notes") {
-                    TextField("Notes", text: $notes, axis: .vertical).lineLimit(2...6)
+                    TextField("Notes", text: $notes, prompt: Text.dsPrompt("Notes"), axis: .vertical).lineLimit(2...6)
                 }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -274,9 +274,9 @@ private struct DocumentEditor: View {
                     Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
                 Section {
-                    TextField("Title (e.g. Passport)", text: $title)
-                    TextField("Category (id, insurance, car…)", text: $category).textInputAutocapitalization(.never)
-                    TextField("Where is it?", text: $location)
+                    TextField("Title (e.g. Passport)", text: $title, prompt: Text.dsPrompt("Title (e.g. Passport)"))
+                    TextField("Category (id, insurance, car…)", text: $category, prompt: Text.dsPrompt("Category (id, insurance, car…)")).textInputAutocapitalization(.never)
+                    TextField("Where is it?", text: $location, prompt: Text.dsPrompt("Where is it?"))
                     Toggle("Expires", isOn: $hasExpiry)
                     if hasExpiry { DatePicker("On", selection: $expires, displayedComponents: .date) }
                 } footer: { Text("A reminder comes 30 days before it expires.") }
@@ -285,7 +285,7 @@ private struct DocumentEditor: View {
                     PhotosPicker(selection: $item, matching: .images) {
                         Label(file == nil ? (document?.filePath == nil ? "Attach a photo" : "Replace photo") : "Photo attached", systemImage: "paperclip")
                     }
-                    TextField("Notes", text: $notes, axis: .vertical)
+                    TextField("Notes", text: $notes, prompt: Text.dsPrompt("Notes"), axis: .vertical)
                 } footer: { Text("Files go to your private documents bucket and open through a 10-minute link.") }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -348,7 +348,7 @@ struct ShoppingListView: View {
         let done = items.filter(\.isDone)
         List {
             Section {
-                TextField("Add to \(list)", text: $newItem)
+                TextField("Add to \(list)", text: $newItem, prompt: Text.dsPrompt("Add to \(list)"))
                     .submitLabel(.done)
                     .onSubmit(add)
             }
@@ -473,7 +473,7 @@ private struct NewTripSheet: View {
                     Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
                 }
                 Section {
-                    TextField("Destination", text: $destination)
+                    TextField("Destination", text: $destination, prompt: Text.dsPrompt("Destination"))
                     DatePicker("From", selection: $start, displayedComponents: .date)
                     DatePicker("To", selection: $end, in: start..., displayedComponents: .date)
                 }
@@ -527,7 +527,7 @@ private struct TripView: View {
         let packing = store.children(of: trip)
         List {
             Section {
-                TextField("Add to packing list", text: $newThing)
+                TextField("Add to packing list", text: $newThing, prompt: Text.dsPrompt("Add to packing list"))
                     .submitLabel(.done)
                     .onSubmit {
                         let t = newThing
@@ -569,7 +569,7 @@ private struct TripView: View {
             }
         }
         .alert("Name this packing list", isPresented: $showSaveTemplate) {
-            TextField("e.g. Weekend", text: $templateName)
+            TextField("e.g. Weekend", text: $templateName, prompt: Text.dsPrompt("e.g. Weekend"))
             Button("Save") { saveTemplate(packing.map(\.title)) }
             Button("Cancel", role: .cancel) {}
         }
