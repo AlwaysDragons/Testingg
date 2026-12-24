@@ -170,7 +170,7 @@ struct QuickAddSheet: View {
     private var editor: some View {
         Form {
             Section {
-                TextField("Text Sam Friday 5pm, spent 12 on lunch…", text: $text, axis: .vertical)
+                TextField("Text Sam Friday 5pm, spent 12 on lunch…", text: $text, prompt: Text.dsPrompt("Text Sam Friday 5pm, spent 12 on lunch…"), axis: .vertical)
                     .font(DS.Typo.body)
                     .lineLimit(2...6)
                     .focused($focused)
