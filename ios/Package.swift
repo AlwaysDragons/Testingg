@@ -16,6 +16,13 @@ let package = Package(
             path: "Forge",
             exclude: ["Assets.xcassets"],
             swiftSettings: [.swiftLanguageMode(.v5)]
+        ),
+        // Pure-logic unit tests (dates, readiness gate, reminder counts, units). Run by .github/workflows/ios-tests.yml.
+        .testTarget(
+            name: "ForgeTests",
+            dependencies: ["Forge"],
+            path: "Tests/ForgeTests",
+            swiftSettings: [.swiftLanguageMode(.v5)]
         )
     ]
 )

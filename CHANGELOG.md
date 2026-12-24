@@ -146,3 +146,4 @@
 - Check-in: labeled scales, clear selection, all optional, today's overdue and due items as tap-to-pick priorities.
 - Weekly review: "Generate my review" with loading, editable results, past weeks kept on this device (cleared on sign-out).
 - The assistant sees calendar times in 12-hour format.
+- Unit tests for greeting by time, date-only and overdue logic, readiness with missing or old data, the shared reminder count, the gym target and metric names (iOS tests workflow).

@@ -1,0 +1,26 @@
+# Runs the pure-logic unit tests in ios/Tests on an iOS Simulator. Separate from the build so a
+# simulator hiccup never blocks the IPA.
+name: iOS tests
+on:
+  push:
+    paths: ["ios/Forge/**", "ios/Tests/**", "ios/Package.swift", ".github/workflows/ios-tests.yml"]
+  workflow_dispatch:
+jobs:
+  test:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Use the newest stable Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -E '/Xcode_[0-9.]+\.app$' | sort -V | tail -1)
+          echo "Using $X"; sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Run unit tests
+        working-directory: ios
+        run: |
+          set -o pipefail
+          SIM=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print(next(x['udid'] for k,v in d.items() if 'iOS' in k for x in v if 'iPhone' in x['name']))")
+          echo "Simulator $SIM"
+          xcodebuild test -scheme Forge-Package -destination "id=$SIM" CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | tee test.log | grep -E "error:|Test Case .*(passed|failed)|Executed|TEST (SUCCEEDED|FAILED)" || true
+          grep -q "TEST SUCCEEDED" test.log
