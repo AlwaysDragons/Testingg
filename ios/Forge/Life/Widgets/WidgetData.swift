@@ -150,8 +150,9 @@ struct NowNextSnapshot: Equatable, Sendable {
             s.freeFrom = from
             s.freeMinutes = WidgetFormat.minutes(from, n.start)
             s.laterToday = Array(upcoming.dropFirst().prefix(3))
-        } else if currentAll == nil {
-            s.freeFrom = now
+        } else {
+            // Nothing else today: free from now, or from when the current event ends.
+            s.freeFrom = max(now, currentAll?.end ?? now)
         }
         return s
     }
@@ -453,11 +454,33 @@ struct PeopleSnapshot: Equatable, Sendable {
         var phone: String?
     }
 
+    /// The nearest upcoming birthday (from `ai_upcoming_birthdays`), within `birthdayWindow` days.
+    struct NextBirthday: Equatable, Sendable {
+        var id: UUID
+        var name: String
+        var date: Date
+        /// 0 = today.
+        var daysAway: Int
+        var turns: Int?
+        var phone: String?
+
+        /// "Today", "Tomorrow", "Friday", "Jan 3", plus "turns 30" when known.
+        func when(now: Date, calendar: Calendar) -> String {
+            Overview.day(date, now: now, calendar: calendar).capitalizedFirst + (turns.map { " · turns \($0)" } ?? "")
+        }
+    }
+
     var due: [Row]
     var total: Int
-    var hasContent: Bool { !due.isEmpty }
+    var birthday: NextBirthday? = nil
+    var hasContent: Bool { !due.isEmpty || birthday != nil }
+    /// A birthday today or in the next 3 days leads the small widget (it's the time-bound one).
+    var birthdaySoon: Bool { (birthday?.daysAway ?? 99) <= 3 }
 
-    static func build(friends: [Friend], people: [Person]) -> PeopleSnapshot {
+    static let birthdayWindow = 14
+
+    static func build(friends: [Friend], people: [Person], birthdays: [Birthday] = [],
+                      now: Date = Date(), calendar: Calendar = .current) -> PeopleSnapshot {
         let phones = Dictionary(people.map { ($0.id, $0.phone) }, uniquingKeysWith: { a, _ in a })
         // Longest gap first; people with nothing logged after those you've actually seen.
         let due = friends.filter(\.due).sorted { a, b in
@@ -468,8 +491,14 @@ struct PeopleSnapshot: Equatable, Sendable {
             default: return a.name < b.name
             }
         }
+        let next = birthdays.compactMap { b -> NextBirthday? in
+            guard let date = LifeCoding.parse(b.next) else { return nil }
+            let days = WidgetFormat.days(from: now, to: date, calendar: calendar)
+            guard days >= 0, days <= birthdayWindow else { return nil }
+            return NextBirthday(id: b.id, name: b.name, date: date, daysAway: days, turns: b.turns, phone: phones[b.id] ?? nil)
+        }.min { $0.daysAway != $1.daysAway ? $0.daysAway < $1.daysAway : $0.name < $1.name }
         return PeopleSnapshot(due: due.map { Row(id: $0.id, name: $0.name, daysSince: $0.daysSince, phone: phones[$0.id] ?? nil) },
-                              total: friends.count)
+                              total: friends.count, birthday: next)
     }
 }
 
