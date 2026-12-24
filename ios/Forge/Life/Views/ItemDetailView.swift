@@ -112,7 +112,7 @@ struct ItemDetailView: View {
         Form {
             // Title, due date and notes first; the rest is under More.
             Section {
-                TextField("Title", text: $title, axis: .vertical)
+                TextField("Title", text: $title, prompt: Text.dsPrompt("Title"), axis: .vertical)
                 Toggle("Done", isOn: doneBinding)
             }
             .listRowBackground(DS.Palette.surface)
@@ -123,7 +123,7 @@ struct ItemDetailView: View {
             }
             .listRowBackground(DS.Palette.surface)
             Section("Notes") {
-                TextField("Add notes", text: $notes, axis: .vertical)
+                TextField("Add notes", text: $notes, prompt: Text.dsPrompt("Add notes"), axis: .vertical)
                     .lineLimit(2...8)
             }
             .listRowBackground(DS.Palette.surface)
@@ -174,7 +174,7 @@ struct ItemDetailView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    TextField("Add milestone", text: $newMilestone)
+                    TextField("Add milestone", text: $newMilestone, prompt: Text.dsPrompt("Add milestone"))
                         .autocorrectionDisabled()   // return must not swap the typed text for a suggestion
                         .onSubmit {
                             let t = newMilestone.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -240,7 +240,7 @@ struct ItemDetailView: View {
                 }
             }
         }
-        TextField("Add tag", text: $newTag)
+        TextField("Add tag", text: $newTag, prompt: Text.dsPrompt("Add tag"))
             .textInputAutocapitalization(.never)
             .autocorrectionDisabled()
             .submitLabel(.done)
