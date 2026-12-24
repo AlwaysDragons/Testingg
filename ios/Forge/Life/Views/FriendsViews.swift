@@ -41,6 +41,7 @@ struct QuickLogSheet: View {
                     .pickerStyle(.segmented)
                     .labelsHidden()
                     TextField("What did you do?", text: $note, prompt: Text.dsPrompt("What did you do?"))
+                        .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                         .focused($noteFocused)
                         .submitLabel(.done)
                         .onSubmit(save)
@@ -154,6 +155,8 @@ struct PersonDetailView: View {
                 Section { Text(notes).font(DS.Typo.body) } header: { SectionHeader(title: "Notes") }
                     .listRowBackground(DS.Palette.surface)
             }
+
+            if let name = person?.name ?? friend?.name { PersonMemoriesSection(name: name) }
         }
         .scrollContentBackground(.hidden)
         .dsScreen()

@@ -22,7 +22,7 @@ enum Overview {
         /// Weekdays (1 = Sunday … 7 = Saturday) you usually train.
         var trainingDays: Set<Int>
         var thisWeek: Int
-        /// "Push today" / "Train light today" / "Rest or recover today" when readiness is known.
+        /// "Go hard today" / "Train light today" / "Rest or recover today" when readiness is known.
         var verdict: String?
         /// The one weekly target (GymTarget), today's planned split and the last workout.
         var target: Int? = nil

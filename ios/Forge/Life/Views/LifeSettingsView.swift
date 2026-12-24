@@ -7,7 +7,10 @@ struct LifeSettingsView: View {
     @Environment(AppModel.self) private var model
     @Environment(EverydayStore.self) private var everyday
     @Environment(AdminStore.self) private var admin
+    @Environment(ReminderSync.self) private var reminderSync
+    @Environment(CalendarService.self) private var calendar
     @State private var exportURL: URL?
+    @State private var lockError: String?
 
     var body: some View {
         NavigationStack {
@@ -16,18 +19,28 @@ struct LifeSettingsView: View {
                     NavigationLink { CloudSettingsView() } label: {
                         row("Cloud sync", "icloud", detail: cloudDetail)
                     }
-                } header: { Text("Account") }
+                } header: { Text("Account and sync") }
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
                     NavigationLink { AreasSettingsView() } label: { row("Areas", "square.grid.2x2") }
                     NavigationLink { FeaturesSettingsView() } label: { row("Features", "switch.2") }
-                    NavigationLink { RemindersSettingsView() } label: { row("Reminders and notifications", "bell") }
-                    if store.isEnabled(.calendar) {
-                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar") }
-                    }
-                } header: { Text("Dashboard") }
+                } header: { Text("Home") }
                 .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    NavigationLink { RemindersSettingsView() } label: {
+                        row("Reminders and notifications", "bell", detail: remindersDetail)
+                    }
+                } header: { Text("Notifications") }
+                .listRowBackground(DS.Palette.surface)
+
+                if store.isEnabled(.calendar) {
+                    Section {
+                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail) }
+                    } header: { Text("Calendars") }
+                    .listRowBackground(DS.Palette.surface)
+                }
 
                 Section {
                     NavigationLink { TrainingSettingsView() } label: {
@@ -40,19 +53,19 @@ struct LifeSettingsView: View {
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
-                    Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
-                        row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
-                    }
-                } header: { Text("Units") }
-                .listRowBackground(DS.Palette.surface)
-
-                Section {
                     NavigationLink { APIKeysSettingsView() } label: {
                         row("API keys", "key", detail: model.hasClaude ? nil : "Add your Claude key")
                     }
                     NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
                     NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
                 } header: { Text("Assistant") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
+                    Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
+                        row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
+                    }
+                } header: { Text("Appearance") }
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
@@ -63,6 +76,11 @@ struct LifeSettingsView: View {
                             row("Export my data", "square.and.arrow.down", detail: "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
                         }
                         .buttonStyle(.plain)
+                    }
+                    Toggle(isOn: Binding(get: { AppLock.shared.enabled }, set: { on in
+                        Task { lockError = await AppLock.shared.setEnabled(on) ? nil : "Face ID or your passcode is needed to change this." }
+                    })) {
+                        row("Lock Forge with Face ID", "faceid", detail: lockError ?? (AppLock.shared.enabled ? "On · asks when you come back to the app" : "Off · saved on this device only"))
                     }
                 } header: { Text("Data") }
                 .listRowBackground(DS.Palette.surface)
@@ -84,6 +102,19 @@ struct LifeSettingsView: View {
         let check = model.readinessCheck
         if check.missing.count == 3 { return "Needs attention · no HRV, resting HR or sleep in 2 days" }
         return "Connected · read \(updated.formatted(.relative(presentation: .named)))"
+    }
+
+    private var remindersDetail: String {
+        let alerts = store.settings?.notificationsEnabled == true ? "Alerts on" : "Alerts off"
+        guard reminderSync.authorized else { return alerts + " · Apple Reminders not connected" }
+        if let e = reminderSync.lastError, !e.isEmpty { return "Needs attention · " + e }
+        return alerts + " · " + (reminderSync.lastSynced.map { "Apple Reminders synced \($0.formatted(date: .omitted, time: .shortened))" } ?? "Apple Reminders connected")
+    }
+
+    private var calendarDetail: String {
+        guard calendar.authorized else { return "Needs access · tap to connect" }
+        let shown = calendar.calendars.filter { !calendar.hidden.contains($0.calendarIdentifier) }.count
+        return "Connected · \(shown) calendar\(shown == 1 ? "" : "s") on Today"
     }
 
     private var cloudDetail: String {

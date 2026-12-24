@@ -29,6 +29,7 @@ struct RemindersView: View {
             Section {
                 HStack {
                     TextField("New reminder", text: $newTitle, prompt: Text.dsPrompt("New reminder"))
+                        .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                         .submitLabel(.done)
                         .onSubmit(add)
                     Button { notify.toggle() } label: {

@@ -6,7 +6,7 @@ enum SkipOrPush {
     static func verdict(_ readiness: Int?) -> (label: String, status: Summaries.Status)? {
         guard let r = readiness else { return nil }
         switch r {
-        case 70...: return ("Push today", .good)
+        case 70...: return ("Go hard today", .good)   // "Push" is the split name (Push day), so effort uses other words
         case 50..<70: return ("Train light today", .behind)
         default: return ("Rest or recover today", .overdue)
         }

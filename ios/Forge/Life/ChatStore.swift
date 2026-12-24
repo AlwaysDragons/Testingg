@@ -51,6 +51,8 @@ final class ChatStore {
     /// Presentation state for the chat sheet (opened from the chat bar or "Ask about this").
     var isPresented = false
     var draft = ""
+    /// A photo (JPEG) to send with the next message. Cleared when sent; put back if sending fails.
+    var attachment: Data?
 
     /// Saved chats, newest first. Empty and `threadsAvailable == false` until the chat_threads
     /// migration is applied; the chat then works as one conversation, as before.
@@ -280,13 +282,18 @@ final class ChatStore {
             messages.remove(at: i)
             if u == i - 1 { messages.remove(at: u) }   // the failed line comes back when it's resent
         }
-        submit(text)
+        submit(Self.withoutPhotoMarker(text))   // the photo isn't kept, so a retry sends the text
+    }
+
+    /// "[Photo] What is this?" → "What is this?" (the marker a message sent with a photo is saved with).
+    nonisolated static func withoutPhotoMarker(_ text: String) -> String {
+        text.hasPrefix("[Photo] ") ? String(text.dropFirst(8)) : text
     }
 
     /// Puts one of your messages back in the field to change and send again (history is kept).
     func edit(_ m: ChatMessage) {
         guard m.role == "user", let text = m.content else { return }
-        draft = text
+        draft = Self.withoutPhotoMarker(text)
     }
 
     nonisolated static let stopped = "Stopped. If the assistant had already started, its reply may still show up here."
@@ -297,21 +304,27 @@ final class ChatStore {
     nonisolated static let maxChars = 4000
 
     func send(_ text: String) async {
-        let message = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !message.isEmpty, !isSending else { return }
+        let typed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let photo = attachment
+        guard !typed.isEmpty || photo != nil, !isSending else { return }
+        // Same default as the server when a photo is sent alone.
+        let message = typed.isEmpty ? "What's in this photo?" : typed
+        attachment = nil
+        var sentPhoto = false
+        defer { if photo != nil, attachment == nil, !sentPhoto { attachment = photo } }   // a failed send keeps the photo
         guard let client else {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: "Set up Cloud sync in Settings first, then try again.", createdAt: Date(), isError: true))
-            if draft.isEmpty { draft = message }  // don't lose what you typed
+            if draft.isEmpty, !typed.isEmpty { draft = typed }  // don't lose what you typed
             return
         }
         guard message.count <= Self.maxChars else {   // the server rejects longer messages
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: "That message is too long. Keep it under 4,000 characters.", createdAt: Date(), isError: true))
-            if draft.isEmpty { draft = message }
+            if draft.isEmpty, !typed.isEmpty { draft = typed }
             return
         }
         let sentAt = Date()
         let thread = threadId
-        messages.append(ChatMessage(id: UUID(), role: "user", content: message, createdAt: sentAt))
+        messages.append(ChatMessage(id: UUID(), role: "user", content: photo == nil ? message : "[Photo] \(message)", createdAt: sentAt))
         isSending = true
         defer { isSending = false; sendTask = nil }
         do {
@@ -331,7 +344,8 @@ final class ChatStore {
             }
             try Task.checkCancellation()
             let reply = try await AgentClient(supabase: client).send(message, deviceContext: deviceContext(),
-                                                                     threadId: threadsAvailable ? thread : nil)
+                                                                     threadId: threadsAvailable ? thread : nil, image: photo)
+            sentPhoto = true
             for handler in onDeviceActions { await handler(reply.deviceActions) }
             // You switched chats while waiting: the reply is saved in its own chat.
             guard thread == threadId else { return }
@@ -347,11 +361,13 @@ final class ChatStore {
                 threads.insert(moved, at: 0)
             }
         } catch where Self.isCancellation(error) {
+            sentPhoto = true   // the turn may already be running; don't offer the photo again
             guard thread == threadId else { return }
             let note = ChatMessage(id: UUID(), role: "assistant", content: Self.stopped, createdAt: Date(), isError: true)
             stillWorkingSince[note.id] = sentAt
             messages.append(note)
         } catch where Self.mayStillBeRunning(error) {
+            sentPhoto = true
             // The server may still finish (and save) this turn: don't hand the text back for a resend
             // that would repeat its changes. The saved reply shows up on the next reloads.
             let note = ChatMessage(id: UUID(), role: "assistant", content: Self.stillWorking, createdAt: Date(), isError: true)
@@ -365,7 +381,7 @@ final class ChatStore {
             }
         } catch {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true))
-            if draft.isEmpty { draft = message }  // keep what you typed so you can resend it
+            if draft.isEmpty, !typed.isEmpty { draft = typed }  // keep what you typed so you can resend it
         }
     }
 

@@ -151,7 +151,7 @@ struct EverythingView: View {
     OverviewCard(lines: [
         .init(id: "calendar", symbol: "calendar", text: "Dentist", detail: "4:00 PM · 1 more today", target: .calendar),
         .init(id: "reminders", symbol: "bell", text: "Call mom", detail: "Overdue", urgent: true, target: .reminders),
-        .init(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Gym day", detail: "Push today", target: .gym),
+        .init(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Gym day", detail: "Go hard today", target: .gym),
         .init(id: "friend", symbol: "person.2", text: "Reach out to Mia", detail: "45 days since you talked", target: .person(UUID())),
     ]) { _ in }
     .padding().dsScreen().preferredColorScheme(.light)

@@ -1,5 +1,5 @@
 // ai-agent Edge Function.
-// POST { "message": "...", "thread_id"?: uuid } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
+// POST { "message": "...", "thread_id"?: uuid, "image"?: { media_type, data (base64) } } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
 // Returns { reply, device_actions, tool_calls, changes, created }: `changes` is one result card per row the turn
 // wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it).
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
@@ -10,7 +10,7 @@
 // Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium).
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
-import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseImage, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
 import { changeCards } from "./results.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
@@ -54,6 +54,7 @@ Deno.serve(async (req) => {
   let params: Record<string, unknown> = {};
   let deviceContext = "";
   let threadId: string | null = null;
+  let image: ReturnType<typeof parseImage> = null;
   try {
     const body = await req.json();
     message = typeof body?.message === "string" ? body.message.trim() : "";
@@ -62,6 +63,8 @@ Deno.serve(async (req) => {
     const t = parseThreadId(body?.thread_id);
     if (t === "invalid") return json({ error: "invalid_thread" }, 400);
     threadId = t;
+    image = parseImage(body?.image);
+    if (image === "invalid") return json({ error: "image_invalid" }, 400);
     if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
     return json({ error: "invalid_json" }, 400);
@@ -72,6 +75,8 @@ Deno.serve(async (req) => {
   if (!apiKey) return json({ error: "no_api_key", reply: "Add your Claude API key in Settings first." }, 400);
   const llm = apiKey === ENV_KEY ? anthropic : new Anthropic({ apiKey });
   if (mode !== "chat") return runTask(mode, params, db, llm);
+  // A photo alone is a fine message; history keeps a text marker (the photo itself is not stored).
+  if (!message && image) message = "What's in this photo?";
   if (!message) return json({ error: "message_required" }, 400);
   if (message.length > MAX_MESSAGE_CHARS) return json({ error: "message_too_long" }, 400);
 
@@ -91,7 +96,7 @@ Deno.serve(async (req) => {
 
   // thread_id only when the app sent one, so this works before the chat_threads migration too.
   const inThread = threadId ? { thread_id: threadId } : {};
-  const { data: saved, error: saveError } = await db.from("ai_messages").insert({ role: "user", content: message, ...inThread })
+  const { data: saved, error: saveError } = await db.from("ai_messages").insert({ role: "user", content: image ? `[Photo] ${message}` : message, ...inThread })
     .select("id").single();
   if (saveError) return json({ error: saveError.code === "23503" ? "unknown_thread" : "save_failed" }, saveError.code === "23503" ? 400 : 500);
 
@@ -101,7 +106,9 @@ Deno.serve(async (req) => {
   try {
     const result = await runAgent(history, {
       role: "user",
-      content: [{ type: "text", text: context }, { type: "text", text: message }],
+      content: image
+        ? [{ type: "text", text: context }, image, { type: "text", text: message }]
+        : [{ type: "text", text: context }, { type: "text", text: message }],
     }, {
       createMessage: (params) => llm.beta.messages.create(params),
       runTool: (name, input) => runTool(name, input, (fn, args) => db.rpc(fn, args)),

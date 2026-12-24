@@ -349,6 +349,7 @@ struct ShoppingListView: View {
         List {
             Section {
                 TextField("Add to \(list)", text: $newItem, prompt: Text.dsPrompt("Add to \(list)"))
+                    .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                     .submitLabel(.done)
                     .onSubmit(add)
             }
@@ -528,6 +529,7 @@ private struct TripView: View {
         List {
             Section {
                 TextField("Add to packing list", text: $newThing, prompt: Text.dsPrompt("Add to packing list"))
+                    .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                     .submitLabel(.done)
                     .onSubmit {
                         let t = newThing

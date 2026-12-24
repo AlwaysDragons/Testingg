@@ -1,6 +1,8 @@
+import PhotosUI
 import SwiftUI
+import UIKit
 
-/// Log a note and/or a number with a unit. A number is also saved as a metric, so it shows up in Charts.
+/// Log a note, a number with a unit and/or a photo (kept on this device). A number is also saved as a metric, so it shows up in Charts.
 /// With `editing`, edits or deletes an existing log (its note and date; a number already charted stays as it is).
 struct LogEntrySheet: View {
     @Environment(LifeStore.self) private var store
@@ -16,6 +18,8 @@ struct LogEntrySheet: View {
     @State private var saving = false
     @State private var confirmDelete = false
     @State private var loaded = false
+    @State private var pickedItem: PhotosPickerItem?
+    @State private var photo: Data?
 
     private var parsed: Double? { Double(number.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces)) }
     private var trimmedNote: String { note.trimmingCharacters(in: .whitespacesAndNewlines) }
@@ -31,7 +35,7 @@ struct LogEntrySheet: View {
         if saving { return false }
         if editing != nil { return !trimmedNote.isEmpty && (trimmedNote != (editing?.note ?? "") || date != editing?.loggedAt) }
         if !number.isEmpty { return parsed != nil && !metricKey.isEmpty }
-        return !trimmedNote.isEmpty
+        return !trimmedNote.isEmpty || photo != nil
     }
 
     var body: some View {
@@ -66,6 +70,17 @@ struct LogEntrySheet: View {
                         }
                     } header: { Text("Number (optional)") } footer: { Text("Numbers show up in Charts.") }
                     .listRowBackground(DS.Palette.surface)
+                    Section {
+                        if let photo, let img = UIImage(data: photo) {
+                            photoView(Image(uiImage: img))
+                            Button("Remove photo", role: .destructive) { self.photo = nil; pickedItem = nil }
+                        } else {
+                            PhotosPicker(selection: $pickedItem, matching: .images) { Label("Add photo", systemImage: "photo") }
+                        }
+                    } footer: { Text("Photos stay on this device.") }
+                    .listRowBackground(DS.Palette.surface)
+                } else if let e = editing, let url = LogPhotos.url(for: e), let img = UIImage(contentsOfFile: url.path) {
+                    Section { photoView(Image(uiImage: img)) }.listRowBackground(DS.Palette.surface)
                 }
                 Section {
                     DatePicker("When", selection: $date, in: ...Date())
@@ -93,6 +108,7 @@ struct LogEntrySheet: View {
                 Button("Delete", role: .destructive) { delete() }
             }
             .onAppear(perform: load)
+            .onChange(of: pickedItem) { _, new in Task { await loadPhoto(new) } }
         }
         .presentationDetents([.medium, .large])
     }
@@ -105,6 +121,18 @@ struct LogEntrySheet: View {
         }
         store.lastError = nil
         loaded = true
+    }
+
+    private func photoView(_ image: Image) -> some View {
+        image.resizable().scaledToFit()
+            .frame(maxHeight: 240)
+            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+            .accessibilityLabel("Photo")
+    }
+
+    private func loadPhoto(_ item: PhotosPickerItem?) async {
+        guard let data = try? await item?.loadTransferable(type: Data.self), let img = UIImage(data: data) else { return }
+        photo = img.jpegData(compressionQuality: 0.7)
     }
 
     /// Picks a known metric and prefills its last unit.
@@ -132,10 +160,17 @@ struct LogEntrySheet: View {
                     data = JSONValue.emptyObject.setting("metric", .string(key)).setting("value", .number(v)).setting("unit", u.isEmpty ? .null : .string(u))
                     if ok { number = "" }   // a retry won't chart it twice
                 }
+                var photoName: String?
+                if ok, let photo {
+                    photoName = LogPhotos.save(photo)
+                    if let photoName { data = data.setting(LogPhotos.key, .string(photoName)) }
+                    else { store.lastError = "Couldn't save the photo on this device."; ok = false }
+                }
                 if ok {
                     let text = n.isEmpty ? nil : n
                     ok = await store.perform { try await $0.addLog(areaId: area.id, note: text, data: data, at: at) }
                     await store.reload(["logs"])
+                    if !ok { LogPhotos.remove(photoName) }   // no orphaned file
                 }
             }
             saving = false
@@ -148,7 +183,7 @@ struct LogEntrySheet: View {
         Task {
             let ok = await store.perform { try await $0.deleteLog(e.id) }
             await store.reload(["logs"])
-            if ok { dismiss() }
+            if ok { LogPhotos.remove(LogPhotos.name(e)); dismiss() }
         }
     }
 }

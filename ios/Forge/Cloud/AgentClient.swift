@@ -86,11 +86,13 @@ struct AgentClient {
     }
 
     /// `threadId`: the chat this message belongs to (nil = the default chat, and before chat history exists).
-    func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil) async throws -> Reply {
-        var fields = ["message": message]
-        if let threadId { fields["thread_id"] = threadId.uuidString.lowercased() }
+    /// `image`: an optional JPEG sent with the message (not stored on the server; only a "[Photo]" marker is).
+    func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil, image: Data? = nil) async throws -> Reply {
+        var fields: [String: JSONValue] = ["message": .string(message)]
+        if let threadId { fields["thread_id"] = .string(threadId.uuidString.lowercased()) }
         // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the reminder counts come last and must fit.
-        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = String(deviceContext.prefix(4000)) }
+        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = .string(String(deviceContext.prefix(4000))) }
+        if let image { fields["image"] = .object(["media_type": .string("image/jpeg"), "data": .string(image.base64EncodedString())]) }
         let body = try JSONEncoder().encode(fields)
         // Edge Functions can run ~150 s; a long multi-tool turn shouldn't time out on the phone first.
         let data = try await supabase.invoke("ai-agent", body: body, timeout: 150, headers: Self.keyHeader)
