@@ -200,3 +200,4 @@
 - Appearance: background styles instead of plain black (Settings → Appearance → Background): Plain, Aurora (default, slow drifting colour; still with Reduce Motion or Low Power), Glow, Dusk, Area tint, plus an Accent colour. Cards are slightly see-through; text stays 4.5:1 or better.
 - Assistant: knows today's and tomorrow's Lawn Bros jobs, waiting leads and season earnings when signed in (read-only, hidden while locked, never sends messages).
 - Weekly review: wins, misses and a next step for each area.
+- Home: YMCA pay card (next paycheck from your Calendar shifts) added once; add/remove it in Edit Home.

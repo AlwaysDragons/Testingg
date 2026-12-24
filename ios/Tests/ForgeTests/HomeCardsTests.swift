@@ -229,4 +229,14 @@ final class HomeCardsTests: XCTestCase {
         XCTAssertEqual(HomeLayout.rows(wide: [false, true, false, false, false]), [[0], [1], [2, 3], [4]])
         XCTAssertEqual(HomeLayout.rows(wide: []), [])
     }
+
+    func testPaycheckCardNeverInventsPay() {
+        XCTAssertEqual(HomeWidget.paycheck.card(.init()).hero.value, "–")
+        let day = Calendar.current.date(from: DateComponents(year: 2026, month: 12, day: 31))!
+        var i = HomeWidget.Inputs()
+        i.paycheck = PaycheckEstimate(period: PaycheckLogic.nextPaidPeriod(now: day), payday: day, shifts: [], gross: 100.875, hours: 7.5, hoursByJob: [:], takeHome: nil)
+        let h = HomeWidget.paycheck.card(i).hero
+        XCTAssertEqual(h.value, PaycheckLogic.money(100.875))
+        XCTAssertEqual(h.secondary, "No shifts found yet")
+    }
 }

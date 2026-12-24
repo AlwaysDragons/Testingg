@@ -229,7 +229,7 @@ enum HomeCards {
 // MARK: Widget cards (opt-in, added from Edit Home → Add card)
 
 enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
-    case today, reminders, people, money, habits, focus, lawnBros = "lawn_bros", inbox
+    case today, reminders, people, money, habits, focus, lawnBros = "lawn_bros", inbox, paycheck
 
     var id: String { rawValue }
 
@@ -243,6 +243,7 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         case .focus: return "Focus time today"
         case .lawnBros: return "Lawn Bros"
         case .inbox: return "Inbox"
+        case .paycheck: return "YMCA pay"
         }
     }
 
@@ -267,6 +268,7 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         case .focus: return "timer"
         case .lawnBros: return "leaf"
         case .inbox: return "tray"
+        case .paycheck: return "dollarsign.circle"
         }
     }
 
@@ -280,6 +282,7 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         case .focus: return "Minutes focused today"
         case .lawnBros: return "Today's jobs and leads waiting"
         case .inbox: return "Captures waiting to be filed"
+        case .paycheck: return "Next paycheck from your Calendar shifts"
         }
     }
 
@@ -300,6 +303,8 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         var lawnBrosJobsToday = 0
         var lawnBrosLeads = 0
         var inboxCount = 0
+        /// nil without Calendar access (never a made-up $0).
+        var paycheck: PaycheckEstimate? = nil
     }
 
     func card(_ i: Inputs, calendar: Calendar = .current) -> HomeCards.Card {
@@ -351,6 +356,11 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
                                              status: leads > 0 ? .behind : .none))
         case .inbox:
             return HomeCards.Card(hero: Hero(value: "\(i.inboxCount)", label: "to file", secondary: i.inboxCount == 0 ? "Inbox clear" : nil))
+        case .paycheck:
+            guard let p = i.paycheck else { return HomeCards.Card(hero: Hero(value: "–", label: "next paycheck", secondary: "Allow Calendar to estimate")) }
+            let day = p.payday.formatted(.dateTime.month(.abbreviated).day())
+            return HomeCards.Card(hero: Hero(value: PaycheckLogic.money(p.gross), label: "on " + day,
+                                             secondary: p.shifts.isEmpty ? "No shifts found yet" : PaycheckLogic.summary(shifts: p.shifts.count, hours: p.hours)))
         }
     }
 

@@ -27,6 +27,7 @@ struct HomeView: View {
     @AppStorage("home.layout") private var layoutJSON = ""
     /// Lawn Bros card added to Home once, the first time, so it can be found.
     @AppStorage("home.lawnBrosSeeded") private var lawnBrosSeeded = false
+    @AppStorage("home.paycheckSeeded") private var paycheckSeeded = false   // YMCA pay card added once
 
     private let columns = [GridItem(.flexible(), spacing: DS.Space.m), GridItem(.flexible(), spacing: DS.Space.m)]
 
@@ -288,6 +289,8 @@ struct HomeView: View {
         i.focusRunningArea = focus.active?.areaName
         i.focusEndsAt = focus.active?.endsAt
         i.inboxCount = captures.inbox.count
+        let pay = PaycheckStore.shared
+        i.paycheck = pay.authorized ? pay.next : nil
         return i
     }
 
@@ -347,11 +350,19 @@ struct HomeView: View {
             Button { DS.Haptics.tap(); Task { if let a = await store.financeArea() { path.append(a.id) } } } label: { label() }
         case .focus:
             Button { DS.Haptics.tap(); focus.showSheet = true } label: { label() }
+        case .paycheck:
+            NavigationLink { PaycheckView() } label: { label() }
         }
     }
 
     /// The first time Home loads, add the Lawn Bros card (unless its area is already pinned) so it can be found.
     private func seedLawnBros() {
+        if !paycheckSeeded {
+            paycheckSeeded = true
+            var s = saved
+            s.add(.paycheck)
+            layoutJSON = s.encoded
+        }
         guard !lawnBrosSeeded else { return }
         lawnBrosSeeded = true
         guard !store.homeAreas.contains(where: LawnBrosView.handles) else { return }
