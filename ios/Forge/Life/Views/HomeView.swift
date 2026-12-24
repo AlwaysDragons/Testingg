@@ -19,6 +19,7 @@ struct HomeView: View {
     @State private var showNewArea = false
     @State private var showEditHome = false
     @State private var showCloud = false
+    @State private var showSearch = false
     @State private var briefingExpanded = false
     @Environment(HabitsStore.self) private var habits
     @Environment(FocusStore.self) private var focus
@@ -107,6 +108,7 @@ struct HomeView: View {
                     if LawnBrosView.handles(area) { LawnBrosView(area: area) } else { AreaDetailView(area: area) }   // Lawn Bros admin
                 }
             }
+            .navigationDestination(isPresented: $showSearch) { SearchView() }
             .navigationDestination(item: $overviewTarget) { target in
                 switch target {
                 case .reminders: RemindersView()
@@ -127,7 +129,9 @@ struct HomeView: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    NavigationLink { SearchView() } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
+                    // A button + one destination, not a NavigationLink in the toolbar: toolbar links can push twice,
+                    // which left a second, empty Search page behind when closing Search.
+                    Button { showSearch = true } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
                         .accessibilityLabel("Search")
                 }
                 if store.isEnabled(.capture) {

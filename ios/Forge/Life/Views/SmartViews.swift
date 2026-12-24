@@ -9,6 +9,11 @@ struct SearchView: View {
     @State private var query = ""
     @State private var filter: String?
     @State private var searching = false   // opens with the keyboard up
+    /// Search field was shown once (so Cancel can mean "close Search").
+    @State private var didActivate = false
+    /// False while a result is pushed on top, so leaving for a result never closes Search.
+    @State private var onScreen = false
+    @Environment(\.dismiss) private var dismiss
     /// Last few searches, newest first (on this device only).
     @AppStorage("search.recents") private var recentsRaw = ""
     private var recents: [String] { recentsRaw.split(separator: "\n").map(String.init) }
@@ -78,7 +83,18 @@ struct SearchView: View {
         .navigationTitle("Search")
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $query, isPresented: $searching, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search everything")
-        .task { try? await Task.sleep(for: .milliseconds(350)); searching = true }
+        .task {
+            guard !didActivate else { return }   // only the first time; coming back from a result keeps the field as it was
+            try? await Task.sleep(for: .milliseconds(350))
+            searching = true
+        }
+        .onChange(of: searching) { was, now in
+            if now { didActivate = true }
+            // Cancel in the search field closes Search in one tap instead of leaving an empty Search page.
+            if was, !now, didActivate, onScreen { dismiss() }
+        }
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
         .task(id: query) {
             try? await Task.sleep(nanoseconds: 250_000_000)   // debounce typing
             guard !Task.isCancelled else { return }
