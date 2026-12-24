@@ -59,8 +59,13 @@ enum DS {
     // MARK: Motion: short springs only
 
     enum Motion {
-        static let spring = Animation.spring(response: 0.35, dampingFraction: 0.86)
-        static let quick = Animation.spring(response: 0.25, dampingFraction: 0.9)
+        /// With Reduce Motion on, springs become a short fade-speed ease (no overshoot or travel feel).
+        static var spring: Animation {
+            UIAccessibility.isReduceMotionEnabled ? .easeInOut(duration: 0.15) : .spring(response: 0.35, dampingFraction: 0.86)
+        }
+        static var quick: Animation {
+            UIAccessibility.isReduceMotionEnabled ? .easeInOut(duration: 0.12) : .spring(response: 0.25, dampingFraction: 0.9)
+        }
     }
 
     // MARK: Icons: SF Symbols, one weight, monochrome
