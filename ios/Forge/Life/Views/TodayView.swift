@@ -145,7 +145,7 @@ struct TodayView: View {
                 Text("Nothing else scheduled today").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
             }
             ForEach(day.nowNext) { entry in entryRow(entry, now: now) }
-        } header: { SectionHeader(title: day.nowNext.contains(where: { ($0.time ?? .distantFuture) <= now }) ? "Now" : "Next") }
+        } header: { SectionHeader(title: day.nowNext.contains(where: { ($0.time ?? .distantFuture) <= now }) ? "Now" : "Next", prominent: true) }
         .listRowBackground(DS.Palette.surface)
 
         // 3. The rest of today, with free gaps between.
@@ -169,7 +169,7 @@ struct TodayView: View {
                     HStack(spacing: DS.Space.m) {
                         Text("All day").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                             .frame(width: timeWidth, alignment: .leading)
-                        Text(TodayLayout.allDayLabel(day.allDay)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                        Text(TodayLayout.allDayLabel(day.allDay)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                         Spacer(minLength: DS.Space.s)
                         Image(systemName: showAllDay ? "chevron.up" : "chevron.down").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }

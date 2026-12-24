@@ -237,7 +237,7 @@ struct TodayStrip: View {
             cell(today.remindersAhead, "reminders", color: DS.Palette.primary)
             cell(today.habitsLeft, "habits left", color: DS.Palette.primary)
         }
-        .dsCard(padding: DS.Space.m)
+        .dsCard(padding: DS.Space.hero)   // Home's most important card when there's no overview
         .animation(DS.Motion.spring, value: [today.dueToday, today.allOverdue, today.remindersAhead, today.habitsLeft])
     }
 
@@ -261,7 +261,7 @@ struct AreaCard: View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
             HStack {
                 Image(systemName: area.symbol).font(.body.weight(DS.symbolWeight)).foregroundStyle(accent)
-                Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                 Spacer(minLength: 0)
                 if hero.status == .overdue { StatusDot(color: DS.Palette.critical).accessibilityLabel("Overdue") }
             }
@@ -269,7 +269,7 @@ struct AreaCard: View {
             HStack(alignment: .bottom) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(hero.value).font(DS.Typo.hero).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
-                    Text(hero.secondary ?? hero.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+                    Text(hero.secondary ?? hero.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                 }
                 Spacer(minLength: 0)
                 if let p = hero.progress {

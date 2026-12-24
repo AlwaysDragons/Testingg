@@ -30,8 +30,7 @@ struct CheckinSheet: View {
                         Text(type == "morning" ? "Top priority" : "Wins").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, axis: .vertical)
                             .lineLimit(1...3)
-                            .padding(DS.Space.m)
-                            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .dsField()
                         if type == "morning", !priorityChoices.isEmpty { priorityPicker }
                     }
                     if let e = everyday.lastError {
@@ -67,7 +66,7 @@ struct CheckinSheet: View {
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Type", selection: $type) { Text("Morning").tag("morning"); Text("Evening").tag("evening") }
@@ -266,6 +265,7 @@ struct WeeklyReviewView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Weekly review")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if current != nil {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -461,6 +461,7 @@ struct JournalView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Journal")
+        .navigationBarTitleDisplayMode(.inline)
         .task { await everyday.backfillYesterday() }
         .sheet(item: Binding(get: { editing.map(IdentifiedDate.init) }, set: { editing = $0?.date })) { d in
             JournalEditor(day: d.date)
@@ -500,7 +501,7 @@ private struct JournalEditor: View {
                     Button("Save") {
                         saving = true
                         Task {
-                            if await everyday.saveJournal(text, for: day) { dismiss() }   // stays open on failure
+                            if await everyday.saveJournal(text, for: day) { DS.Haptics.success(); dismiss() }   // stays open on failure
                             saving = false
                         }
                     }

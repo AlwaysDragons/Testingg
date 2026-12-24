@@ -15,7 +15,9 @@ enum DS {
         /// Inputs and pressed states: one more step.
         static let raised = Color(light: 0xEDEDEF, dark: 0x26262A)
         static let primary = Color.primary
-        static let secondary = Color.secondary
+        /// Secondary text. Opaque so it meets 4.5:1 on background, surface and raised in both modes
+        /// (system `.secondary` measured 3.2–3.4:1 in light mode).
+        static let secondary = Color(light: 0x6A6A6F, dark: 0x98989F)
         /// Default accent when an area has none.
         static let accent = Color(rgb: RGB(hex: AreaPalette.fallback)!)
         // Status colors signal meaning only (done, behind, overdue).
@@ -37,6 +39,8 @@ enum DS {
         static let m: CGFloat = 16
         static let l: CGFloat = 24
         static let xl: CGFloat = 32
+        /// Padding for the one most important card on a screen, so it carries more weight than the rest.
+        static let hero: CGFloat = 24
     }
 
     // MARK: Shape
@@ -109,10 +113,31 @@ extension View {
             .background(DS.Palette.background.ignoresSafeArea())
     }
 
+    /// Line limit that relaxes at accessibility text sizes, so large type wraps instead of truncating.
+    func dsLineLimit(_ lines: Int = 1) -> some View {
+        modifier(DSLineLimit(lines: lines))
+    }
+
+    /// Free-standing text field (outside a Form): same surface and 20pt radius as cards, so fields
+    /// read the same as the rounded Form rows on other sheets.
+    func dsField() -> some View {
+        self.padding(DS.Space.m)
+            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+    }
+
     /// Card surface: padding, one step off the background, 20pt radius, no border or shadow.
     func dsCard(padding: CGFloat = DS.Space.m) -> some View {
         self.padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+    }
+}
+
+/// See `View.dsLineLimit(_:)`.
+struct DSLineLimit: ViewModifier {
+    @Environment(\.dynamicTypeSize) private var typeSize
+    let lines: Int
+    func body(content: Content) -> some View {
+        content.lineLimit(typeSize.isAccessibilitySize ? lines + 2 : lines)
     }
 }

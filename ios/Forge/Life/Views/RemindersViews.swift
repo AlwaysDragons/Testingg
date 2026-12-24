@@ -34,6 +34,7 @@ struct RemindersView: View {
                     Button { notify.toggle() } label: {
                         Image(systemName: notify ? "bell" : "bell.slash").foregroundStyle(notify ? DS.Palette.primary : DS.Palette.secondary)
                             .frame(minWidth: 44, minHeight: 44)
+                            .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(notify ? "Notify on" : "Notify off")
@@ -75,6 +76,7 @@ struct RemindersView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
         .refreshable {
             await store.reload(["reminders"])
             await sync.sync()
@@ -247,7 +249,7 @@ struct UndoBar: View {
     var body: some View {
         if let p = undo.pending {
             HStack {
-                Text(p.message).font(DS.Typo.body).lineLimit(1)
+                Text(p.message).font(DS.Typo.body).dsLineLimit(1)
                 Spacer()
                 Button("Undo") { Task { await undo.undo() } }
                     .font(DS.Typo.bodyEmphasis)
@@ -397,7 +399,7 @@ struct OverdueReviewSheet: View {
                     Spacer()
                     EmptyState(symbol: "checkmark.circle", title: "All caught up",
                                message: handled.isEmpty ? "Nothing overdue." : "\(handled.count) reviewed.",
-                               actionTitle: "Close") { dismiss() }
+                               actionTitle: "Done") { dismiss() }
                     Spacer()
                 }
             }
@@ -406,7 +408,7 @@ struct OverdueReviewSheet: View {
             .dsScreen()
             .navigationTitle("Review overdue")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.large])
     }
@@ -828,6 +830,7 @@ struct RemindersSettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Reminders")
+        .navigationBarTitleDisplayMode(.inline)
         .onAppear { sync.refreshLists() }
     }
 

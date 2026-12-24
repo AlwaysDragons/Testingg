@@ -324,6 +324,7 @@ struct MeasurementsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Measurements")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add measurement") } }
         .sheet(isPresented: $showAdd) { AddMeasurementSheet() }
         .refreshable { await measurements.reload() }
@@ -399,6 +400,7 @@ private struct AddMeasurementSheet: View {
         NavigationStack {
             form
                 .navigationTitle("New measurement")
+                .navigationBarTitleDisplayMode(.inline)
                 .onAppear {
                     measurements.lastError = nil
                     if rows.isEmpty { rows = [makeRow("waist")] }

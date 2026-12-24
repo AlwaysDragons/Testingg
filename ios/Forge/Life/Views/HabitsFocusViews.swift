@@ -106,7 +106,7 @@ struct FocusSheet: View {
             .dsScreen()
             .navigationTitle("Focus")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .onAppear { if areaId == nil { areaId = store.homeAreas.first?.id ?? store.visibleAreas.first?.id } }
         }
         .presentationDetents([.medium, .large])
@@ -157,7 +157,7 @@ struct NextActionSheet: View {
             .dsScreen()
             .navigationTitle("What now?")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .task { await load() }
         }
         .presentationDetents([.medium, .large])
