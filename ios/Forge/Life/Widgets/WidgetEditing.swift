@@ -164,16 +164,19 @@ struct HomeWidgetGrid<AreaTile: View>: View {
 
     /// Drops `token` before `target`, saving the full shown order. Area cards reordered among
     /// themselves also update the areas' own order (sort_order, which syncs).
-    private func move(_ token: String, before target: String) {
+    private func move(_ token: String, before target: String?) {
         guard token != target else { return }
-        var ids = entries.map(\.id)
+        // Work on the full order (every visible area's slot, like Edit Home), not just the cards drawn here:
+        // saving only the drawn ones dropped the slots of unpinned areas, and pinned cards then jumped to the end.
+        let full = layoutStore.layout.entries(areas: store.visibleAreas.map(\.id)).map(\.id)
+        var ids = full
         ids.removeAll { $0 == token }
-        if let i = ids.firstIndex(of: target) { ids.insert(token, at: i) } else { ids.append(token) }
+        if let target, let i = ids.firstIndex(of: target) { ids.insert(token, at: i) } else { ids.append(token) }
         DS.Haptics.tap()
         layoutStore.edit { $0.order = ids }
         let areaIds = ids.compactMap { t -> UUID? in t.hasPrefix("a:") ? UUID(uuidString: String(t.dropFirst(2))) : nil }
-        let shownAreas = entries.compactMap { e -> UUID? in if case .area(let id) = e { return id } else { return nil } }
-        if areaIds != shownAreas {
+        let before = full.compactMap { t -> UUID? in t.hasPrefix("a:") ? UUID(uuidString: String(t.dropFirst(2))) : nil }
+        if areaIds != before {
             let moved = areaIds.compactMap { store.area($0) }
             let rest = store.areas.filter { a in !areaIds.contains(a.id) }
             Task { await store.reorder(moved + rest) }
@@ -185,12 +188,7 @@ struct HomeWidgetGrid<AreaTile: View>: View {
         guard let i = ids.firstIndex(of: token) else { return }
         let j = i + delta
         guard ids.indices.contains(j) else { return }
-        if delta < 0 { move(token, before: ids[j]) } else if j + 1 < ids.count { move(token, before: ids[j + 1]) } else {
-            var all = ids
-            all.removeAll { $0 == token }
-            all.append(token)
-            layoutStore.edit { $0.order = all }
-        }
+        if delta < 0 { move(token, before: ids[j]) } else { move(token, before: j + 1 < ids.count ? ids[j + 1] : nil) }
     }
 }
 
