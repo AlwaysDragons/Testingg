@@ -172,6 +172,18 @@ final class PendingActionQueueTests: XCTestCase {
         XCTAssertEqual(s.remindersLeft, 1)
     }
 
+    func testWorkoutsThisWeekFollowsTheCalendarsWeekStart() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/Chicago")!
+        cal.firstWeekday = 1   // Sunday, like a US phone (and the Hevy analysis that counts the week)
+        let saturday = cal.date(from: DateComponents(year: 2026, month: 12, day: 26, hour: 18))!
+        var s = WidgetSnapshot(updated: saturday, line: "x", dueToday: 0, overdue: 0, remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
+        s.gym = .init(focus: nil, isTrainingDay: false, trainedToday: false, thisWeek: 4, target: 4)
+        XCTAssertEqual(s.workoutsThisWeek(at: saturday.addingTimeInterval(3600), calendar: cal)?.done, 4)
+        XCTAssertNil(s.workoutsThisWeek(at: saturday.addingTimeInterval(20 * 3600), calendar: cal),
+                     "Sunday starts a new week: Saturday's count isn't this week's")
+    }
+
     func testSnapshotFromYesterdayIsDayStaleAfterMidnight() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "America/Chicago")!

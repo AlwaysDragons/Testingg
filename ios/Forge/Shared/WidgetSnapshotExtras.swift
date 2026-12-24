@@ -99,12 +99,11 @@ extension WidgetSnapshot {
         return calendar.isDate(n.day, inSameDayAs: date) ? n.waterMl : 0
     }
 
-    /// Workouts this week, only while the snapshot is from this (Monday-start) week.
+    /// Workouts this week, only while the snapshot is from this week. Same week start as the count itself
+    /// (the app's Hevy analysis uses the phone's calendar); a fixed Monday start showed last week's count on Sundays.
     func workoutsThisWeek(at date: Date, calendar: Calendar = .current) -> (done: Int, target: Int?)? {
         guard let g = gym else { return nil }
-        var cal = calendar
-        cal.firstWeekday = 2
-        guard cal.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
+        guard calendar.isDate(updated, equalTo: date, toGranularity: .weekOfYear) else { return nil }
         return (done: g.thisWeek, target: g.target)
     }
 
