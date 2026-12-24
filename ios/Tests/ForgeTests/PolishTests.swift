@@ -36,4 +36,15 @@ final class PolishTests: XCTestCase {
         XCTAssertTrue(PersonMemoriesSection.mentions("Al likes golf", name: "Al"))
         XCTAssertFalse(PersonMemoriesSection.mentions("anything", name: "  "))
     }
+
+    // Item 63: a log's photo is only a file name in data; path-like names are never removed.
+    func testLogPhotoName() {
+        let log = LogEntry(id: UUID(), areaId: UUID(), itemId: nil, note: nil,
+                           data: JSONValue.emptyObject.setting(LogPhotos.key, .string("a.jpg")), loggedAt: Date())
+        XCTAssertEqual(LogPhotos.name(log), "a.jpg")
+        XCTAssertNil(LogPhotos.url(for: log))   // no file on this device
+        let plain = LogEntry(id: UUID(), areaId: UUID(), itemId: nil, note: "hi", data: .emptyObject, loggedAt: Date())
+        XCTAssertNil(LogPhotos.name(plain))
+        LogPhotos.remove("../escape.jpg")       // no-op, must not throw or delete outside the folder
+    }
 }

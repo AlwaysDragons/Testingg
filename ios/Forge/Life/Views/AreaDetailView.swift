@@ -392,7 +392,7 @@ struct AreaDetailView: View {
                     guard !note.isEmpty else { return }
                     Task { if !(await store.addLog(to: current, note: note)), newLog.isEmpty { newLog = note } }
                 }
-            Button("Log a number", systemImage: "plus") { showLogSheet = true }
+            Button("Log a number or photo", systemImage: "plus") { showLogSheet = true }
         } header: {
             if tab == .log || tab == .history { SectionHeader(title: "Log") }
         }
@@ -425,9 +425,11 @@ struct AreaDetailView: View {
         let number: String? = log.data["value"]?.double.map { v in
             Summaries.number(v) + (log.data["unit"]?.string.map { Summaries.unitSuffix($0) } ?? "")
         }
-        let title = log.note ?? log.data["metric"]?.string.map { MetricNames.name($0) } ?? itemTitle ?? "Logged"
+        let hasPhoto = LogPhotos.name(log) != nil
+        let title = log.note ?? log.data["metric"]?.string.map { MetricNames.name($0) } ?? itemTitle ?? (hasPhoto ? "Photo" : "Logged")
         return Button { editingLog = log } label: {
-            ListRow(title: title, subtitle: [itemTitle, log.loggedAt.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · ")) {
+            ListRow(title: title, subtitle: [itemTitle, log.loggedAt.formatted(date: .omitted, time: .shortened)].compactMap { $0 }.joined(separator: " · "),
+                    symbol: hasPhoto ? "photo" : nil) {
                 if let number { RowValue(text: number) }
             }
             .contentShape(Rectangle())
@@ -435,7 +437,10 @@ struct AreaDetailView: View {
         .buttonStyle(.plain)
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) {
-                Task { await store.perform { try await $0.deleteLog(log.id) }; await store.reload(["logs"]) }
+                Task {
+                    if await store.perform({ try await $0.deleteLog(log.id) }) { LogPhotos.remove(LogPhotos.name(log)) }
+                    await store.reload(["logs"])
+                }
             }
         }
     }
