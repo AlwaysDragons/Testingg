@@ -102,3 +102,8 @@
 - Fixed: one weekly gym target everywhere (the gym area's weekly_target, else your training days), and the assistant is told the same number and where it comes from.
 - The assistant is told your units (lb, inches, 12-hour time).
 - Fixed: the new gym screens failed to build (two names clashed with the classic training screens).
+- Home: one Today. The calendar row switches to the Today tab instead of opening a second copy as a sheet.
+- Home: Search is a visible magnifying glass; "Everything in Forge" moved into the ... menu; the briefing wraps to 3 lines before tap-to-expand.
+- Home cards: no more unlabeled orange dot (behind schedule shows as an amber ring); ring tracks are visible at 0.
+- Home gym line now reads like "Push day · 0 of 3 workouts this week · last 7 days ago", with no training advice late at night.
+- Lists leave room under the last row so nothing hides behind the floating tab bar.

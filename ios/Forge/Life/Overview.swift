@@ -23,6 +23,10 @@ enum Overview {
         var thisWeek: Int
         /// "Push today" / "Train light today" / "Rest or recover today" when readiness is known.
         var verdict: String?
+        /// The one weekly target (GymTarget), today's planned split and the last workout.
+        var target: Int? = nil
+        var todayFocus: String? = nil
+        var lastWorkout: Date? = nil
     }
 
     static func build(now: Date = Date(), events: [CalEvent]?, reminders: [Reminder], items: [Item],
@@ -84,20 +88,29 @@ enum Overview {
     }
 
     static func gymLine(_ g: Gym, now: Date, calendar: Calendar) -> Line {
-        let week = g.trainingDays.isEmpty ? "\(g.thisWeek) this week" : "\(g.thisWeek) of \(g.trainingDays.count) this week"
+        let goal = g.target ?? (g.trainingDays.isEmpty ? nil : g.trainingDays.count)
+        var week = goal.map { "\(g.thisWeek) of \($0) workouts this week" } ?? "\(g.thisWeek) workouts this week"
+        if !g.trainedToday, let last = g.lastWorkout {
+            let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
+            if days >= 2 { week += " · last \(days) days ago" }
+        }
+        // No training advice late at night.
+        let hour = calendar.component(.hour, from: now)
+        let verdict = (hour >= 5 && hour < 21) ? g.verdict : nil
         if g.trainedToday {
             return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Trained today", detail: week, target: .gym)
         }
         let wd = calendar.component(.weekday, from: now)
         if g.trainingDays.contains(wd) {
-            return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Gym day", detail: g.verdict ?? week, target: .gym)
+            return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: g.todayFocus.map { "\($0) day" } ?? "Gym day",
+                        detail: verdict.map { "\($0) · \(week)" } ?? week, target: .gym)
         }
         // Next usual training day within a week.
         for i in 1...7 {
             guard let d = calendar.date(byAdding: .day, value: i, to: now) else { continue }
             if g.trainingDays.contains(calendar.component(.weekday, from: d)) {
                 return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "Rest day",
-                            detail: "Next gym day " + day(d, now: now, calendar: calendar), target: .gym)
+                            detail: "Next gym day " + day(d, now: now, calendar: calendar) + " · " + week, target: .gym)
             }
         }
         return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: "No gym days set", detail: week, target: .gym)
@@ -149,6 +162,15 @@ extension AppModel {
         guard hasHevy || !workouts.isEmpty else { return nil }
         return Overview.Gym(trainedToday: workouts.contains { Calendar.current.isDateInToday($0.startTime) },
                             trainingDays: trainingDays, thisWeek: analysis.workoutsThisWeek,
-                            verdict: SkipOrPush.verdict(readiness?.score)?.label)
+                            verdict: SkipOrPush.verdict(trustedReadiness?.score)?.label,
+                            todayFocus: plan.first(where: { Calendar.current.isDateInToday($0.date) && $0.isTraining })?.focus?.display,
+                            lastWorkout: workouts.map(\.startTime).max())
+    }
+
+    /// Same, with the gym area's stored target (one value everywhere, see GymTarget).
+    func overviewGym(area: Area?) -> Overview.Gym? {
+        guard var g = overviewGym else { return nil }
+        g.target = GymTarget.effective(config: area?.config ?? .object([:]), trainingDays: trainingDays).value
+        return g
     }
 }

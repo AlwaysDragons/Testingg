@@ -99,7 +99,9 @@ private extension UIColor {
 extension View {
     /// Standard screen background for new screens.
     func dsScreen() -> some View {
-        background(DS.Palette.background.ignoresSafeArea())
+        // Extra room under the last row so it always scrolls clear of the floating tab bar.
+        contentMargins(.bottom, DS.Space.xl, for: .scrollContent)
+            .background(DS.Palette.background.ignoresSafeArea())
     }
 
     /// Card surface: padding, one step off the background, 20pt radius, no border or shadow.

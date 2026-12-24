@@ -13,7 +13,7 @@ struct HomeView: View {
     @Environment(AdminStore.self) private var admin
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
-    @State private var showToday = false
+    @Environment(\.selectTab) private var selectTab
     @State private var nutritionArea: Area?
     @State private var path: [UUID] = []
     @State private var showNewArea = false
@@ -58,11 +58,6 @@ struct HomeView: View {
                             .onTapGesture { withAnimation(DS.Motion.quick) { store.lastError = nil } }
                             .accessibilityHint("Dismiss")
                     }
-                    NavigationLink { EverythingView() } label: {
-                        Text("Everything in Forge").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                            .frame(maxWidth: .infinity)
-                    }
-                    .padding(.top, DS.Space.s)
                 }
                 .padding(.horizontal, DS.Space.m)
                 .padding(.bottom, DS.Space.m)
@@ -85,8 +80,11 @@ struct HomeView: View {
                 case .calendar, .gym: EmptyView()
                 }
             }
-            .sheet(isPresented: $showToday) { TodayView() }
             .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    NavigationLink { SearchView() } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
+                        .accessibilityLabel("Search")
+                }
                 if store.isEnabled(.capture) {
                     ToolbarItem(placement: .topBarTrailing) {
                         Button { captures.open() } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
@@ -123,7 +121,7 @@ struct HomeView: View {
                         if store.isEnabled(.travel) {
                             NavigationLink { AdminAreaHost(name: "Travel", icon: "airplane") { TravelView(area: $0) } } label: { Label("Travel", systemImage: "airplane") }
                         }
-                        NavigationLink { SearchView() } label: { Label("Search", systemImage: "magnifyingglass") }
+                        NavigationLink { EverythingView() } label: { Label("Everything in Forge", systemImage: "square.stack") }
                         Button("New area", systemImage: "plus") { showNewArea = true }
                     } label: {
                         Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
@@ -143,7 +141,7 @@ struct HomeView: View {
             Text(briefingText)
                 .font(DS.Typo.body)
                 .foregroundStyle(DS.Palette.secondary)
-                .lineLimit(briefingExpanded ? nil : 2)
+                .lineLimit(briefingExpanded ? nil : 3)
                 .onTapGesture { withAnimation(DS.Motion.spring) { briefingExpanded.toggle() } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityHint(briefingExpanded ? "Show less" : "Show more")
@@ -161,7 +159,7 @@ struct HomeView: View {
             events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil,
             reminders: store.reminders.filter { isOpen($0.areaId) },
             items: store.items.filter { isOpen($0.areaId) },
-            gym: model.overviewGym,
+            gym: model.overviewGym(area: store.areas.first { $0.kind == "gym" }),
             // Someone you've actually spent time with beats a contact with nothing logged yet.
             friend: store.isEnabled(.people) ? (admin.friends.first { $0.due && $0.daysSince != nil } ?? admin.friends.first(where: \.due)) : nil,
             birthdays: store.isEnabled(.people) ? admin.birthdays : [])
@@ -169,7 +167,7 @@ struct HomeView: View {
 
     private func open(_ target: Overview.Target) {
         switch target {
-        case .calendar: showToday = true
+        case .calendar: selectTab(.today)   // one Today: the tab, not a second copy in a sheet
         case .gym: if let gym = store.areas.first(where: { $0.kind == "gym" }) { path.append(gym.id) }
         default: overviewTarget = target
         }
@@ -234,7 +232,7 @@ struct AreaCard: View {
                 Image(systemName: area.symbol).font(.body.weight(DS.symbolWeight)).foregroundStyle(accent)
                 Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
                 Spacer(minLength: 0)
-                if let color = statusColor { StatusDot(color: color) }
+                if hero.status == .overdue { StatusDot(color: DS.Palette.critical).accessibilityLabel("Overdue") }
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
@@ -243,7 +241,10 @@ struct AreaCard: View {
                     Text(hero.secondary ?? hero.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                if let p = hero.progress { ProgressRing(progress: p, accent: accent, lineWidth: 4, size: 28) }
+                if let p = hero.progress {
+                    // Behind schedule shows in the ring itself (amber), not as an unlabeled dot.
+                    ProgressRing(progress: max(p, 0.001), accent: hero.status == .behind ? DS.Palette.warning : accent, lineWidth: 5, size: 30)
+                }
             }
             if hero.progress == nil, hero.trend.count > 1 { TrendLine(values: hero.trend, accent: accent) }
         }
@@ -253,14 +254,6 @@ struct AreaCard: View {
         .accessibilityLabel("\(area.name), \(hero.value) \(hero.secondary ?? hero.label)")
     }
 
-    private var statusColor: Color? {
-        switch hero.status {
-        case .none: return nil
-        case .good: return DS.Palette.positive
-        case .behind: return DS.Palette.warning
-        case .overdue: return DS.Palette.critical
-        }
-    }
 }
 
 /// Today's AI briefing, cached on device for the day (written in Phase 6).

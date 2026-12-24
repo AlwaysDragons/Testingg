@@ -72,16 +72,19 @@ private struct LifeTabs: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(\.scenePhase) private var phase
 
+    @State private var tab: AppTab = .home
+
     var body: some View {
         @Bindable var chat = chat
         @Bindable var captures = captures
         @Bindable var everyday = everyday
         @Bindable var focus = focus
-        TabView {
-            HomeView().tabItem { Label("Home", systemImage: "square.grid.2x2") }
-            TodayView().tabItem { Label("Today", systemImage: "sun.max") }
-            LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }
+        TabView(selection: $tab) {
+            HomeView().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag(AppTab.home)
+            TodayView().tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
+            LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
         }
+        .environment(\.selectTab) { t in withAnimation(DS.Motion.quick) { tab = t } }
         .dsMinimizingTabBar()
         .tint(DS.Palette.accent)   // buttons and links read as tappable, not as plain text
         // Connect (or disconnect) the dashboard whenever sign-in changes.
@@ -221,7 +224,7 @@ extension LifeTabs {
             parts.append(Timeline.context(events: calendar.today))
             if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
         }
-        if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
+        if let gym = model.overviewGym(area: store.areas.first { $0.kind == "gym" }) { parts.append(Overview.gymContext(gym)) }
         if let gymArea = store.areas.first(where: { $0.kind == "gym" }) {
             let t = GymTarget.effective(config: gymArea.config, trainingDays: model.trainingDays)
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")

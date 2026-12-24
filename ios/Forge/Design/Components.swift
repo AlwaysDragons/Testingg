@@ -53,7 +53,7 @@ struct ProgressRing: View {
 
     var body: some View {
         ZStack {
-            Circle().stroke(accent.opacity(0.16), lineWidth: lineWidth)
+            Circle().stroke(accent.opacity(0.26), lineWidth: lineWidth)   // track visible even at 0
             Circle()
                 .trim(from: 0, to: min(1, max(0, progress)))
                 .stroke(accent, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
