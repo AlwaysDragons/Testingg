@@ -113,3 +113,4 @@
 - Search: recent searches, filter chips by type, reminders and people open when tapped, and a no-match state that sends the same text to the assistant.
 - Inbox: each capture has a one-tap File button (the assistant picks the area, with Undo under Sorted) and a one-line explanation.
 - People: swipe right for Talked today in one gesture; long-press offers Call and Text when a number is saved.
+- API keys: a Test button checks each saved key with one read-only request (works, rejected, or offline). Keys stay in the iOS Keychain only.
