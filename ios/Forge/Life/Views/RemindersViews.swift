@@ -397,7 +397,7 @@ struct OverdueReviewSheet: View {
                     Spacer()
                     EmptyState(symbol: "checkmark.circle", title: "All caught up",
                                message: handled.isEmpty ? "Nothing overdue." : "\(handled.count) reviewed.",
-                               actionTitle: "Close") { dismiss() }
+                               actionTitle: "Done") { dismiss() }
                     Spacer()
                 }
             }
@@ -406,7 +406,7 @@ struct OverdueReviewSheet: View {
             .dsScreen()
             .navigationTitle("Review overdue")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
         .presentationDetents([.large])
     }

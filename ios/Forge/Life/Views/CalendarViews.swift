@@ -108,7 +108,7 @@ struct PlanDaySheet: View {
                     .padding(DS.Space.m)
                 }
             }
-            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task { await draft() }
         }
     }

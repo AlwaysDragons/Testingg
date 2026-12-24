@@ -67,7 +67,7 @@ struct CheckinSheet: View {
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Type", selection: $type) { Text("Morning").tag("morning"); Text("Evening").tag("evening") }
