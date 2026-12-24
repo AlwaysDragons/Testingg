@@ -520,7 +520,6 @@ struct WidgetHost: View {
             // Nextdoor lead without a phone: copy the reply and open the post to paste it there.
             UIPasteboard.general.string = draft
             if let url = LawnBrosLogic.postURL(l) { openURL(url) }
-            undo?.show("Reply copied") {}
         } else if let q = lb.newQuotes.first(where: { $0.id == id }) {
             let draft = LawnBrosSnapshot.build(openLeads: [], newQuotes: [q], jobs: [], now: now, calendar: cal).leads.first?.draft
             if let url = LawnBrosLogic.smsURL(q.phone, body: draft) { openURL(url) }

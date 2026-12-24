@@ -12,6 +12,8 @@ struct HomeWidgetGrid<AreaTile: View>: View {
     let entries: [HomeEntry]
     @Binding var editing: Bool
     var covered: Set<String> = []
+    /// Area cards set to Wide in their card options.
+    var areaWide: Set<UUID> = []
     let open: (WidgetRoute) -> Void
     let configure: (ForgeWidgetSpec) -> Void
     @ViewBuilder let areaTile: (UUID) -> AreaTile
@@ -24,7 +26,7 @@ struct HomeWidgetGrid<AreaTile: View>: View {
 
     var body: some View {
         VStack(spacing: WidgetMetrics.spacing) {
-            ForEach(Array(HomeGrid.rows(entries.map(\.size)).enumerated()), id: \.offset) { _, row in
+            ForEach(Array(HomeGrid.rows(sizes).enumerated()), id: \.offset) { _, row in
                 HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
                     ForEach(row.indexes, id: \.self) { i in tile(entries[i]) }
                     if row.size == .small, row.indexes.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
@@ -33,6 +35,13 @@ struct HomeWidgetGrid<AreaTile: View>: View {
             }
         }
         .animation(DS.Motion.spring, value: entries.map(\.id))
+    }
+
+    private var sizes: [ForgeWidgetSize] {
+        entries.map { e in
+            if case .area(let id) = e { return areaWide.contains(id) ? .wide : .small }
+            return e.size
+        }
     }
 
     @ViewBuilder private func tile(_ entry: HomeEntry) -> some View {
@@ -48,11 +57,15 @@ struct HomeWidgetGrid<AreaTile: View>: View {
 
         if editing {
             base
+                // Catches taps over the (non-interactive) widget: tap to configure, long-press to drag.
+                .overlay {
+                    Color.clear.contentShape(Rectangle())
+                        .onTapGesture { if case .widget(let s) = entry { configure(s) } }
+                }
                 .overlay(alignment: .topLeading) { removeButton(entry) }
                 .overlay(alignment: .topTrailing) { if case .widget(let s) = entry, s.kind.sizes.count > 1 { resizeButton(s) } }
-                .rotationEffect(.degrees(reduceMotion ? 0 : (abs(entry.id.hashValue) % 2 == 0 ? 0.6 : -0.6)))
+                .rotationEffect(.degrees(reduceMotion ? 0 : (entry.id.count % 2 == 0 ? 0.6 : -0.6)))
                 .opacity(dragging == entry.id ? 0.4 : 1)
-                .onTapGesture { if case .widget(let s) = entry { configure(s) } }
                 .draggable(entry.id) { dragPreview(entry) }
                 .dropDestination(for: String.self) { tokens, _ in
                     guard let token = tokens.first else { return false }

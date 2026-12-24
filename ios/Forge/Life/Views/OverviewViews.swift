@@ -29,18 +29,14 @@ struct OverviewCard: View {
 struct HomeEditor: View {
     @Environment(LifeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    /// Same storage as Home: added widget cards, sizes and order (this phone only).
-    @AppStorage("home.layout") private var layoutJSON = ""
     @State private var editingArea: UUID?
-    @State private var editingWidget: HomeWidget?
-
-    private var saved: HomeLayout.Saved { HomeLayout.Saved.decode(layoutJSON) }
-    private var savedBinding: Binding<HomeLayout.Saved> {
-        Binding(get: { HomeLayout.Saved.decode(layoutJSON) }, set: { layoutJSON = $0.encoded })
-    }
-    private var entries: [HomeLayout.Entry] {
-        HomeLayout.merge(order: saved.order, areas: store.visibleAreas.map(\.id), widgets: saved.widgets)
-    }
+    @State private var configuring: ForgeWidgetSpec?
+    @State private var showGallery = false
+    @State private var confirmReset = false
+    /// Same layout as Home (phone + cloud): widgets, their sizes and settings, and the order.
+    private var layoutStore: HomeLayoutStore { .shared }
+    private var layout: HomeWidgetLayout { layoutStore.layout }
+    private var entries: [HomeEntry] { layout.entries(areas: store.visibleAreas.map(\.id)) }
 
     var body: some View {
         NavigationStack {
@@ -56,33 +52,24 @@ struct HomeEditor: View {
                     }
                     .onMove(perform: move)
                     .onDelete(perform: remove)
-                } header: { SectionHeader(title: "Cards") } footer: {
-                    Text("Tap a card to choose what it shows and its size. Drag to reorder. Automatic cards with nothing in them fold into one row on Home.")
+                } header: { SectionHeader(title: "On Home") } footer: {
+                    Text("Tap a widget for its size, what it shows and its buttons. Drag to reorder. On Home, long-press empty space to edit in place.")
                 }
                 .listRowBackground(DS.Palette.surface)
 
-                let available = HomeWidget.allCases.filter { !saved.widgets.contains($0) }
-                if !available.isEmpty {
-                    Section {
-                        ForEach(available) { w in
-                            Button {
-                                DS.Haptics.tap()
-                                var s = saved
-                                s.add(w)
-                                withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
-                            } label: {
-                                ListRow(title: w.title, subtitle: w.blurb, symbol: w.symbol) {
-                                    Image(systemName: "plus.circle").foregroundStyle(DS.Palette.secondary)
-                                }
-                            }
-                            .buttonStyle(.plain)
-                            .accessibilityLabel("Add \(w.title) card")
+                Section {
+                    Button { showGallery = true } label: {
+                        ListRow(title: "Add widget", subtitle: "Live previews of your data", symbol: "plus.square") {
+                            Image(systemName: "chevron.right").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         }
-                    } header: { SectionHeader(title: "Add card") } footer: {
-                        Text("Added cards go to the top and are saved on this phone.")
                     }
-                    .listRowBackground(DS.Palette.surface)
-                }
+                    .buttonStyle(.plain)
+                    Toggle(isOn: Binding(get: { layout.smartOrder }, set: { on in layoutStore.edit { $0.smartOrder = on } })) {
+                        ListRow(title: "Smart order", subtitle: "What matters now moves up. Pinned widgets stay put.", symbol: "sparkles")
+                    }
+                    Button("Reset widgets to default", role: .destructive) { confirmReset = true }
+                } footer: { Text("Saved on this phone and synced to your account.") }
+                .listRowBackground(DS.Palette.surface)
 
                 let hidden = store.areas.filter { $0.hidden }
                 if !hidden.isEmpty {
@@ -99,21 +86,25 @@ struct HomeEditor: View {
                     .listRowBackground(DS.Palette.surface)
                 }
             }
-            .environment(\.editMode, .constant(.active))   // drag handles always on; only widget cards can be removed
+            .environment(\.editMode, .constant(.active))   // drag handles always on; only widgets can be removed
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Edit Home")
             .navigationBarTitleDisplayMode(.inline)
             .navigationDestination(item: $editingArea) { AreaCardOptions(areaId: $0) }
-            .navigationDestination(item: $editingWidget) { WidgetCardOptions(widget: $0, saved: savedBinding) }
+            .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
+            .sheet(isPresented: $showGallery) { WidgetGallery() }
+            .confirmationDialog("Reset Home widgets?", isPresented: $confirmReset, titleVisibility: .visible) {
+                Button("Reset", role: .destructive) { layoutStore.resetToDefault() }
+            } message: { Text("Your areas stay. You can undo this on Home.") }
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
     /// Pin toggle on the right; tapping the name opens what the card shows.
     private func areaRow(_ area: Area) -> some View {
-        let covered = LawnBrosView.handles(area) && saved.widgets.contains(.lawnBros)
-        let subtitle = covered ? "Shown by the Lawn Bros card" : HomeCards.summary(HomeCards.choice(area.config))
+        let covered = LawnBrosView.handles(area) && layout.widgets.contains { $0.kind == .lawnBros }
+        let subtitle = covered ? "Shown by the Lawn Bros widget" : HomeCards.summary(HomeCards.choice(area.config))
         return Toggle(isOn: Binding(get: { area.pinned },
                                     set: { on in Task { await store.updateArea(area, ["pinned": .bool(on)]) } })) {
             Button { editingArea = area.id } label: {
@@ -125,22 +116,20 @@ struct HomeEditor: View {
         .accessibilityLabel("Show \(area.name) on Home")
     }
 
-    private func widgetRow(_ w: HomeWidget) -> some View {
-        Button { editingWidget = w } label: {
-            ListRow(title: w.title, subtitle: (saved.wide.contains(w) ? "Wide" : "Small") + " card", symbol: w.symbol)
+    private func widgetRow(_ w: ForgeWidgetSpec) -> some View {
+        Button { configuring = w } label: {
+            ListRow(title: w.kind.title, subtitle: w.size.title + (w.pinned ? " · pinned" : ""), symbol: w.kind.symbol, accent: w.accentColor)
         }
         .buttonStyle(.plain)
-        .accessibilityHint("Size or remove")
+        .accessibilityHint("Size, contents or remove")
     }
 
-    /// New order for areas and widget cards together. Areas save their order to the server (sort_order);
-    /// hidden ones keep their place after them. Widget slots save on this phone.
+    /// New order for areas and widgets together. Areas save their order to the server (sort_order);
+    /// hidden ones keep their place after them. The widget layout saves on this phone and syncs.
     private func move(from source: IndexSet, to destination: Int) {
         var list = entries
         list.move(fromOffsets: source, toOffset: destination)
-        var s = saved
-        s.order = list.map(\.id)
-        layoutJSON = s.encoded
+        layoutStore.edit { $0.order = list.map(\.id) }
         let areas = list.compactMap { e -> Area? in
             if case .area(let id) = e { return store.area(id) }
             return nil
@@ -150,14 +139,14 @@ struct HomeEditor: View {
         }
     }
 
-    /// Swipe or tap − to remove a widget card (area rows can't be deleted here).
+    /// Swipe or tap − to remove a widget (area rows can't be deleted here; unpin them instead).
     private func remove(at offsets: IndexSet) {
         let list = entries
-        var s = saved
-        for i in offsets where list.indices.contains(i) {
-            if case .widget(let w) = list[i] { s.remove(w) }
+        layoutStore.edit { layout in
+            for i in offsets where list.indices.contains(i) {
+                if case .widget(let w) = list[i] { layout.remove(w.id) }
+            }
         }
-        layoutJSON = s.encoded
     }
 }
 
