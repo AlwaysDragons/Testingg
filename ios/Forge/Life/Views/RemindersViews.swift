@@ -28,7 +28,7 @@ struct RemindersView: View {
         List {
             Section {
                 HStack {
-                    TextField("New reminder", text: $newTitle)
+                    TextField("New reminder", text: $newTitle, prompt: Text.dsPrompt("New reminder"))
                         .submitLabel(.done)
                         .onSubmit(add)
                     Button { notify.toggle() } label: {
@@ -533,7 +533,7 @@ struct ReminderEditor: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("Title", text: $title, axis: .vertical)
+                    TextField("Title", text: $title, prompt: Text.dsPrompt("Title"), axis: .vertical)
                         .lineLimit(1...6)
                     if areaId == nil, let suggested = AreaPrefix.area(for: title, in: store.visibleAreas), let p = AreaPrefix.prefix(of: title) {
                         Button { areaId = suggested.id } label: {
@@ -580,7 +580,7 @@ struct ReminderEditor: View {
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
-                    TextField("Add notes", text: $notes, axis: .vertical)
+                    TextField("Add notes", text: $notes, prompt: Text.dsPrompt("Add notes"), axis: .vertical)
                         .lineLimit(2...8)
                 } header: { Text("Notes") }
                 .listRowBackground(DS.Palette.surface)
