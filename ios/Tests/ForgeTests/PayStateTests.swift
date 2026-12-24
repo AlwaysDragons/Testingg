@@ -86,7 +86,7 @@ final class PayStateTests: XCTestCase {
     func testWidgetSnapshotEarnedAtDrawTime() {
         let e = december()
         let p = WidgetSnapshot.Paycheck(date: e.payday, gross: e.gross, hours: e.hours, shifts: e.shifts.count,
-                                        shiftList: e.shifts.map { .init(start: $0.start, end: $0.end, pay: $0.pay) })
+                                        shiftList: e.shifts.map { WidgetSnapshot.Paycheck.ShiftPay(start: $0.start, end: $0.end, pay: $0.pay) })
         XCTAssertEqual(p.earned(at: date(2026, 12, 24, 10, 9)) ?? -1, 3 * 14.85, accuracy: 0.0001)
         XCTAssertEqual(p.remaining(at: date(2026, 12, 24, 10, 9)), 4)
         XCTAssertEqual(p.earned(at: date(2026, 12, 24, 11)) ?? -1, 6 * 14.85, accuracy: 0.0001)
