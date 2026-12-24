@@ -156,10 +156,21 @@ struct AreasSettingsView: View {
     @Environment(LifeStore.self) private var store
     @State private var editing: Area?
     @State private var showNew = false
+    @State private var showHomeEditor = false
 
     var body: some View {
         List {
             SignInNotice()
+            Section {
+                // The same editor Home opens: widgets, sizes, order, Smart order and reset.
+                Button { showHomeEditor = true } label: {
+                    ListRow(title: "Home widgets", subtitle: "\(HomeLayoutStore.shared.layout.widgets.count) on Home", symbol: "square.grid.2x2") {
+                        Image(systemName: "chevron.right").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+            .listRowBackground(DS.Palette.surface)
             Section {
                 if store.areas.isEmpty {
                     if store.hasLoaded {
@@ -219,6 +230,7 @@ struct AreasSettingsView: View {
         }
         .sheet(item: $editing) { AreaEditor(area: $0) }
         .sheet(isPresented: $showNew) { AreaEditor(area: nil) }
+        .sheet(isPresented: $showHomeEditor) { HomeEditor() }
     }
 }
 

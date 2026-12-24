@@ -1,6 +1,8 @@
 import SwiftUI
 
-/// Glance view: greeting + briefing line, Today strip, pinned area cards. Detail is one tap deeper.
+/// Home: one smart "right now" card (greeting, briefing, the single most relevant now/next item), then
+/// the widgets and area cards in a grid you can edit like the iPhone Home Screen. Widgets act in place
+/// (with Undo); tapping one opens its page. Long-press empty space to edit.
 struct HomeView: View {
     @Environment(LifeStore.self) private var store
     @Environment(AppModel.self) private var model
@@ -11,6 +13,7 @@ struct HomeView: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
     @Environment(AdminStore.self) private var admin
+    @Environment(EverydayStore.self) private var everyday
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
     @Environment(\.selectTab) private var selectTab
@@ -20,89 +23,89 @@ struct HomeView: View {
     @State private var showEditHome = false
     @State private var showCloud = false
     @State private var showSearch = false
-    @State private var briefingExpanded = false
     @Environment(HabitsStore.self) private var habits
     @Environment(FocusStore.self) private var focus
     @Environment(MoneyStore.self) private var money
-    /// Added widget cards, their sizes and the card order (this phone only).
-    @AppStorage("home.layout") private var layoutJSON = ""
-    /// Lawn Bros card added to Home once, the first time, so it can be found.
-    @AppStorage("home.lawnBrosSeeded") private var lawnBrosSeeded = false
-    @AppStorage("home.paycheckSeeded") private var paycheckSeeded = false   // YMCA pay card added once
-
-    private let columns = [GridItem(.flexible(), spacing: DS.Space.m), GridItem(.flexible(), spacing: DS.Space.m)]
+    /// Home's widgets and order (phone + cloud). Replaces the `home.layout` AppStorage (same key, migrated).
+    private var layoutStore: HomeLayoutStore { .shared }
+    @State private var undo = WidgetUndo()
+    @State private var editing = false
+    @State private var showGallery = false
+    @State private var configuring: ForgeWidgetSpec?
+    @State private var widgetRoute: WidgetRoute?
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
-                    header
                     if let pr = celebrations.pr {
                         PRBanner(pr: pr) { withAnimation(DS.Motion.spring) { celebrations.pr = nil } }
                     }
                     if SetupCard.isNeeded(cloud: cloud, model: model) { SetupCard() }
                     if !cloud.isSignedIn {
-                        EmptyView()   // the setup card covers it
+                        header   // the setup card covers the rest
                     } else if !store.hasLoaded && store.areas.isEmpty && store.lastError == nil {
-                        // First load, nothing saved yet: placeholder cards instead of a blank screen.
-                        LazyVGrid(columns: columns, spacing: DS.Space.m) {
-                            ForEach(0..<4, id: \.self) { _ in
-                                AreaCard(area: Area.placeholder, hero: Summaries.Hero(value: "0/0", label: "Loading"))
-                            }
+                        // First load, nothing saved yet: skeleton widgets instead of a blank screen.
+                        header
+                        VStack(spacing: WidgetMetrics.spacing) {
+                            ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 3, showsHero: true).dsCard() }
                         }
-                        .redacted(reason: .placeholder)
                         .accessibilityLabel("Loading your dashboard")
-                    } else if store.hasLoaded && store.homeAreas.isEmpty && saved.widgets.isEmpty {
-                        DSCard {
-                            EmptyState(symbol: "square.grid.2x2", title: "No areas on Home",
-                                       message: "Pin an area or create one to see it here.",
-                                       actionTitle: "New area") { showNewArea = true }
-                        }
                     } else {
-                        // Everything at a glance: calendar, reminders, to-dos, gym, a friend to reach out to.
-                        let lines = overviewLines
-                        if lines.isEmpty { TodayStrip(today: store.today) } else { OverviewCard(lines: lines, open: open) }
-                        // Area cards and added widget cards, in the Edit Home order; small ones pair up, wide ones take a row.
-                        // Automatic cards with nothing in them fold into one quiet row instead of a grid of "–".
-                        let layout = homeTiles
-                        let tiles = layout.tiles
-                        let empty = layout.empty
-                        VStack(spacing: DS.Space.m) {
-                            ForEach(HomeLayout.rows(wide: tiles.map(\.wide)).map { $0.map { tiles[$0] } }, id: \.first?.id) { row in
-                                HStack(alignment: .top, spacing: DS.Space.m) {
-                                    ForEach(row) { tileView($0) }
-                                    if row.count == 1, row.first?.wide == false { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                                }
-                            }
+                        let pick = rightNow
+                        RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
+                                     detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
+                        if editing {
+                            HomeEditBar(editing: $editing) { showGallery = true }
                         }
-                        if !empty.isEmpty { emptyAreasRow(empty) }
+                        let home = homeEntries
+                        let entries = home.entries
+                        let empty = home.empty
+                        if entries.isEmpty && !editing {
+                            DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
+                                         message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
+                                .dsCard()
+                        } else {
+                            HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide,
+                                           open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
+                        }
+                        if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                     }
                     if let error = store.lastError {
                         // Never silent: say what's shown and how old it is, with one way to retry.
-                        HStack(spacing: DS.Space.s) {
-                            Image(systemName: "icloud.slash").foregroundStyle(DS.Palette.warning)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("Couldn't sync").font(DS.Typo.bodyEmphasis)
-                                Text(store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error)
-                                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(2)
-                            }
-                            Spacer(minLength: 0)
-                            Button("Retry") { Task { await store.reloadAll() } }
-                                .buttonStyle(.bordered).controlSize(.small)
-                        }
-                        .dsCard()
+                        DSErrorState(title: "Couldn't sync",
+                                     message: store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error,
+                                     compact: true, retryTitle: "Retry") { await store.reloadAll() }
+                            .dsCard()
                     }
                 }
                 .padding(.horizontal, DS.Space.m)
                 .padding(.bottom, DS.Space.m)
+                .background {
+                    // Long-press empty space to edit Home (like the iPhone Home Screen).
+                    Color.clear.contentShape(Rectangle())
+                        .onLongPressGesture(minimumDuration: 0.5) {
+                            guard cloud.isSignedIn, !editing else { return }
+                            DS.Haptics.selection()
+                            withAnimation(DS.Motion.spring) { editing = true }
+                        }
+                }
             }
             .dsScreen()
             .duplicateLinkSync()
             .briefingAutoRefresh()   // regenerates the briefing when an event starts/ends, something's done, or the time of day changes
-            .dsBottomDock(isPresented: cloud.isSignedIn) { ChatBar() }   // ask bar + tab bar as one solid bottom area
+            // Undo for in-place widget actions sits right above the ask bar; ask bar + tab bar are one solid bottom area.
+            .dsBottomDock(isPresented: cloud.isSignedIn) {
+                VStack(spacing: 0) {
+                    WidgetUndoBar(undo: undo)
+                    ChatBar()
+                }
+            }
+            .environment(undo)
             .refreshable {
                 await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
                 await store.reloadAll()
+                PaycheckStore.shared.reload()
                 await briefing.refreshIfNeeded(cloud.supabase, force: true)
             }
             .navigationDestination(for: UUID.self) { id in
@@ -120,117 +123,44 @@ struct HomeView: View {
                 case .calendar, .gym: EmptyView()
                 }
             }
-            .toolbar {
-                if store.isEnabled(.capture), !captures.inbox.isEmpty {
-                    // Only while something waits to be filed; the count is the badge.
-                    ToolbarItem(placement: .topBarTrailing) {
-                        NavigationLink { InboxView() } label: {
-                            Label("\(captures.inbox.count)", systemImage: "tray.full").labelStyle(.titleAndIcon).font(DS.Typo.caption)
-                        }
-                        .accessibilityLabel("Inbox, \(captures.inbox.count) to file")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    // A button + one destination, not a NavigationLink in the toolbar: toolbar links can push twice,
-                    // which left a second, empty Search page behind when closing Search.
-                    Button { showSearch = true } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
-                        .accessibilityLabel("Search")
-                }
-                if store.isEnabled(.capture) {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button { captures.open() } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
-                            .accessibilityLabel("Capture")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Menu {
-                        if store.isEnabled(.capture) {
-                            NavigationLink { InboxView() } label: {
-                                Label(captures.inbox.isEmpty ? "Inbox" : "Inbox (\(captures.inbox.count))", systemImage: "tray")
-                            }
-                        }
-                        if store.isEnabled(.nutrition) {
-                            Button("Log nutrition", systemImage: "drop") { Task { nutritionArea = await store.nutritionArea() } }
-                        }
-                        if store.isEnabled(.money) {
-                            Button("Money", systemImage: "creditcard") {
-                                Task { if let a = await store.financeArea() { path.append(a.id) } }
-                            }
-                        }
-                        if store.isEnabled(.measurements) {
-                            NavigationLink { MeasurementsView() } label: { Label("Measurements", systemImage: "ruler") }
-                        }
-                        // Lawn Bros admin: always reachable, creates the area the first time if it doesn't exist.
-                        NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { Label("Lawn Bros", systemImage: "leaf") }
-                        PaycheckEntryLink()   // YMCA pay estimator (Life/Paycheck)
-                        if store.isEnabled(.people) {
-                            NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
-                        }
-                        if store.isEnabled(.lists) {
-                            NavigationLink { AdminAreaHost(name: "Shopping", icon: "cart") { ShoppingListView(area: $0) } } label: { Label("Shopping", systemImage: "cart") }
-                        }
-                        if store.isEnabled(.documents) {
-                            NavigationLink { DocumentsView() } label: { Label("Documents", systemImage: "doc") }
-                        }
-                        if store.isEnabled(.travel) {
-                            NavigationLink { AdminAreaHost(name: "Travel", icon: "airplane") { TravelView(area: $0) } } label: { Label("Travel", systemImage: "airplane") }
-                        }
-                        NavigationLink { EverythingView() } label: { Label("Everything in Forge", systemImage: "square.stack") }
-                        Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
-                        Button("New area", systemImage: "plus") { showNewArea = true }
-                    } label: {
-                        Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
-                    }
-                    .accessibilityLabel("More")
+            .navigationDestination(item: $widgetRoute) { route in
+                switch route {
+                case .reminders: RemindersView()
+                case .lawnBros: AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) }
+                case .paycheck: PaycheckView()
+                case .people: PeopleView()
+                case .inbox: InboxView()
+                case .cloud: CloudSettingsView()
+                case .area: EmptyView()   // areas push by id (below)
                 }
             }
-            .onChange(of: store.hasLoaded, initial: true) { _, loaded in if loaded { seedLawnBros() } }
+            .toolbar { toolbar }
+            .onChange(of: store.settings, initial: true) { _, settings in
+                layoutStore.store = store
+                layoutStore.adoptCloud(settings)   // another device changed Home
+            }
+            .onAppear { PaycheckStore.shared.reload() }
             .sheet(isPresented: $showNewArea) { AreaEditor(area: nil) }
             .sheet(isPresented: $showEditHome) { HomeEditor() }
+            .sheet(isPresented: $showGallery) { WidgetGallery() }
+            .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
             .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
             .sheet(isPresented: $showCloud) { NavigationStack { CloudSettingsView() } }
         }
     }
 
+    // MARK: Header (signed out / loading)
+
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             Text(Summaries.greeting()).font(DS.Typo.title)
-            if let late = Summaries.lateNightLine(events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil) {
-                Text(late).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-            }
-            Text(briefingText)
-                .font(DS.Typo.body)
-                .foregroundStyle(DS.Palette.secondary)
-                .lineLimit(briefingExpanded ? nil : 3)
-                .onTapGesture { withAnimation(DS.Motion.spring) { briefingExpanded.toggle() } }
-                .accessibilityAddTraits(.isButton)
-                .accessibilityHint(briefingExpanded ? "Show less" : "Show more")
-            if briefingExpanded, let detail = briefing.today?.detail, !detail.isEmpty {
-                Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).transition(.opacity)
-            }
+            if let lateNote { Text(lateNote).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
         }
         .padding(.top, DS.Space.s)
     }
 
-    private var overviewLines: [Overview.Line] {
-        // Locked areas (Face ID) stay out of the glance.
-        let isOpen: (UUID?) -> Bool = { id in id.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
-        return Overview.build(
-            events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil,
-            reminders: store.reminders.filter { isOpen($0.areaId) },
-            items: store.items.filter { isOpen($0.areaId) },
-            gym: model.overviewGym(area: store.areas.first { $0.kind == "gym" }),
-            // Someone you've actually spent time with beats a contact with nothing logged yet.
-            friend: store.isEnabled(.people) ? (admin.friends.first { $0.due && $0.daysSince != nil } ?? admin.friends.first(where: \.due)) : nil,
-            birthdays: store.isEnabled(.people) ? admin.birthdays : [])
-    }
-
-    private func open(_ target: Overview.Target) {
-        switch target {
-        case .calendar: selectTab(.today)   // one Today: the tab, not a second copy in a sheet
-        case .gym: if let gym = store.areas.first(where: { $0.kind == "gym" }) { path.append(gym.id) }
-        default: overviewTarget = target
-        }
+    private var lateNote: String? {
+        Summaries.lateNightLine(events: store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil)
     }
 
     /// The AI briefing (Phase 6) when available, else a local summary.
@@ -238,144 +168,195 @@ struct HomeView: View {
         briefing.today?.text ?? Summaries.line(store.today)
     }
 
-    private func hero(for area: Area) -> Summaries.Hero {
-        if !areaLock.isOpen(area) { return Summaries.Hero(value: "–", label: "locked") }
-        let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, GymTarget.effective(config: area.config, trainingDays: model.trainingDays).value) : nil
-        return Summaries.hero(store.data(for: area, gym: gym, readiness: area.kind == "gym" ? model.trustedReadiness?.score : nil))
+    // MARK: ••• menu: quick actions, areas, customize
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if store.isEnabled(.capture), !captures.inbox.isEmpty {
+            // Only while something waits to be filed; the count is the badge.
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { InboxView() } label: {
+                    Label("\(captures.inbox.count)", systemImage: "tray.full").labelStyle(.titleAndIcon).font(DS.Typo.caption)
+                }
+                .accessibilityLabel("Inbox, \(captures.inbox.count) to file")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            // A button + one destination, not a NavigationLink in the toolbar: toolbar links can push twice,
+            // which left a second, empty Search page behind when closing Search.
+            Button { showSearch = true } label: { Image(systemName: "magnifyingglass").fontWeight(DS.symbolWeight) }
+                .accessibilityLabel("Search")
+        }
+        if store.isEnabled(.capture) {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { captures.open() } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
+                    .accessibilityLabel("Capture")
+            }
+        }
+        ToolbarItem(placement: .topBarTrailing) {
+            Menu {
+                Section("Quick actions") {
+                    if store.isEnabled(.capture) {
+                        Button("Quick add", systemImage: "plus") { captures.open() }
+                    }
+                    if store.isEnabled(.nutrition) {
+                        Button("Log nutrition", systemImage: "drop") { Task { nutritionArea = await store.nutritionArea() } }
+                    }
+                    if store.isEnabled(.checkins) {
+                        Button("Check in", systemImage: "sun.horizon") { everyday.showCheckin = true }
+                    }
+                    if store.isEnabled(.nextAction) {
+                        Button("What should I do now?", systemImage: "sparkle") { focus.showNextAction = true }
+                    }
+                    if store.isEnabled(.capture) {
+                        NavigationLink { InboxView() } label: {
+                            Label(captures.inbox.isEmpty ? "Inbox" : "Inbox (\(captures.inbox.count))", systemImage: "tray")
+                        }
+                    }
+                }
+                Section("Areas") {
+                    // Lawn Bros admin: always reachable, creates the area the first time if it doesn't exist.
+                    NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { Label("Lawn Bros", systemImage: "leaf") }
+                    PaycheckEntryLink()   // YMCA pay estimator (Life/Paycheck)
+                    if store.isEnabled(.money) {
+                        Button("Money", systemImage: "creditcard") {
+                            Task { if let a = await store.financeArea() { path.append(a.id) } }
+                        }
+                    }
+                    if store.isEnabled(.people) {
+                        NavigationLink { PeopleView() } label: { Label("People", systemImage: "person.2") }
+                    }
+                    if store.isEnabled(.measurements) {
+                        NavigationLink { MeasurementsView() } label: { Label("Measurements", systemImage: "ruler") }
+                    }
+                    if store.isEnabled(.lists) {
+                        NavigationLink { AdminAreaHost(name: "Shopping", icon: "cart") { ShoppingListView(area: $0) } } label: { Label("Shopping", systemImage: "cart") }
+                    }
+                    if store.isEnabled(.documents) {
+                        NavigationLink { DocumentsView() } label: { Label("Documents", systemImage: "doc") }
+                    }
+                    if store.isEnabled(.travel) {
+                        NavigationLink { AdminAreaHost(name: "Travel", icon: "airplane") { TravelView(area: $0) } } label: { Label("Travel", systemImage: "airplane") }
+                    }
+                }
+                Section("Customize") {
+                    Button("Edit widgets", systemImage: "square.grid.2x2") { withAnimation(DS.Motion.spring) { editing = true } }
+                    Button("Add widget", systemImage: "plus.square") { showGallery = true }
+                    Button("Home cards and areas", systemImage: "list.bullet") { showEditHome = true }
+                    Button("New area", systemImage: "plus") { showNewArea = true }
+                    NavigationLink { EverythingView() } label: { Label("Everything in Forge", systemImage: "square.stack") }
+                }
+            } label: {
+                Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
+            }
+            .accessibilityLabel("More")
+        }
     }
 
-    // MARK: Cards (areas + widgets)
+    // MARK: Right now
 
-    private var saved: HomeLayout.Saved { HomeLayout.Saved.decode(layoutJSON) }
+    private var calendarOn: Bool { store.isEnabled(.calendar) && calendar.authorized }
 
-    /// Home's cards in order, and the Automatic area cards with nothing to show (folded into one row).
-    private var homeTiles: (tiles: [HomeTile], empty: [Area]) {
-        let s = saved
+    private var upcomingShifts: [PayShift] {
+        let pay = PaycheckStore.shared
+        guard pay.authorized else { return [] }
+        return ((pay.next?.shifts ?? []) + (pay.following?.shifts ?? [])).filter { $0.end > Date() }.sorted { $0.start < $1.start }
+    }
+
+    private var overdueTasks: [WidgetTask] {
+        let isOpen: (UUID?) -> Bool = { id in id.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
+        return TasksSnapshot.build(items: store.items.filter { isOpen($0.areaId) }, reminders: store.reminders.filter { isOpen($0.areaId) },
+                                   metric: "all", now: Date(), calendar: .current, limit: 20).rows.filter(\.isOverdue)
+    }
+
+    private var rightNow: RightNowPick {
+        let now = Date()
+        let gym = GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
+                                    thisWeek: model.analysis.workoutsThisWeek, target: nil, swap: nil, now: now, calendar: .current)
+        let weekday = Calendar.current.component(.weekday, from: now)
+        return RightNowPick.pick(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, overdue: overdueTasks, gym: gym,
+                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current)
+    }
+
+    private func openPick(_ pick: RightNowPick) {
+        switch pick.target {
+        case .event(let id): overviewTarget = .event(id)
+        case .shift: widgetRoute = .paycheck
+        case .task(let t):
+            switch t.source {
+            case .item(let id): overviewTarget = .item(id)
+            case .reminder: overviewTarget = .reminders
+            }
+        case .gym: if let g = store.areas.first(where: { $0.kind == "gym" }) { path.append(g.id) }
+        case .nothing: break
+        }
+    }
+
+    // MARK: Widgets and area cards
+
+    private var smartContext: SmartOrder.Context {
+        let now = Date()
+        let shifts = upcomingShifts
+        let lb = LawnBrosStore.shared
+        let current = calendarOn ? calendar.today.first { !$0.isAllDay && $0.start <= now && $0.end > now } : nil
+        return SmartOrder.Context(
+            minutesToShift: shifts.first { $0.start > now }.map { WidgetFormat.minutes(now, $0.start) },
+            inShift: shifts.contains { $0.start <= now && $0.end > now },
+            isFree: current == nil,
+            leadsWaiting: lb.isSignedIn ? lb.openLeads.count + lb.newQuotes.count : 0,
+            overdueTasks: overdueTasks.count,
+            hour: Calendar.current.component(.hour, from: now))
+    }
+
+    private var areaWide: Set<UUID> {
+        Set(store.homeAreas.filter { HomeCards.choice($0.config).size == .wide }.map(\.id))
+    }
+
+    /// Home's entries in order (Smart order applied outside edit mode), and the Automatic area cards with
+    /// nothing to show yet (folded into one quiet row instead of a grid of dashes).
+    private var homeEntries: (entries: [HomeEntry], empty: [Area]) {
+        let layout = layoutStore.layout
         let shown = Set(store.homeAreas.map(\.id))
-        // The Lawn Bros card stands in for the Lawn Bros area card, so it never shows twice.
-        let lawnBrosCard = s.widgets.contains(.lawnBros)
-        var tiles: [HomeTile] = []
+        // A Lawn Bros widget stands in for the Lawn Bros area card, so it never shows twice.
+        let lawnBrosWidget = layout.widgets.contains { $0.kind == .lawnBros }
+        var out: [HomeEntry] = []
         var empty: [Area] = []
-        let inputs = widgetInputs
-        for entry in HomeLayout.merge(order: s.order, areas: store.visibleAreas.map(\.id), widgets: s.widgets) {
+        for entry in layout.entries(areas: store.visibleAreas.map(\.id)) {
             switch entry {
             case .area(let id):
-                guard shown.contains(id), let area = store.area(id), !(lawnBrosCard && LawnBrosView.handles(area)) else { continue }
+                guard shown.contains(id), let area = store.area(id), !(lawnBrosWidget && LawnBrosView.handles(area)) else { continue }
                 let choice = HomeCards.choice(area.config)
-                let card = HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock)
-                if choice.show == .auto, card.hero.isEmpty { empty.append(area); continue }
-                tiles.append(HomeTile(entry: entry, area: area, card: card, wide: choice.size == .wide))
-            case .widget(let w):
-                tiles.append(HomeTile(entry: entry, area: nil, card: widgetCard(w, inputs), wide: s.wide.contains(w)))
+                if choice.show == .auto, !editing,
+                   HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock).hero.isEmpty {
+                    empty.append(area)
+                    continue
+                }
+                out.append(entry)
+            case .widget:
+                out.append(entry)
             }
         }
-        return (tiles, empty)
+        if layout.smartOrder, !editing { out = SmartOrder.apply(out, smartContext) }
+        return (out, empty)
     }
 
-    /// A widget card; one tied to a Face ID-locked area (Money, Lawn Bros) says "locked" instead.
-    private func widgetCard(_ w: HomeWidget, _ inputs: HomeWidget.Inputs) -> HomeCards.Card {
-        let tied: Area?
-        switch w {
-        case .money: tied = store.areas.first(where: { $0.kind == "finance" })
-        case .lawnBros: tied = store.areas.first(where: LawnBrosView.handles)
-        default: tied = nil
-        }
-        if let tied, !areaLock.isOpen(tied) { return HomeCards.Card(hero: Summaries.Hero(value: "–", label: "locked")) }
-        return w.card(inputs)
-    }
-
-    private var widgetInputs: HomeWidget.Inputs {
-        var i = HomeCardSource.lawnBrosInputs()
-        i.today = store.today
-        i.events = store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil
-        i.friends = admin.friends
-        i.budget = money.status
-        i.habitCount = store.items.filter { $0.isHabit && !$0.isDone }.count
-        i.focusMinutesToday = HomeWidget.focusMinutes(store.logs)
-        i.focusRunningArea = focus.active?.areaName
-        i.focusEndsAt = focus.active?.endsAt
-        i.inboxCount = captures.inbox.count
-        let pay = PaycheckStore.shared
-        i.paycheck = pay.authorized ? pay.next : nil
-        i.income = MoneyIncome.current(expenses: money.status?.spent)
-        return i
-    }
-
-    @ViewBuilder
-    private func tileView(_ tile: HomeTile) -> some View {
-        if let area = tile.area {
+    @ViewBuilder private func areaTile(_ id: UUID) -> some View {
+        if let area = store.area(id) {
+            let card = HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock)
             NavigationLink(value: area.id) {
-                if tile.wide {
-                    HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(for: area), card: tile.card, wide: true)
+                if areaWide.contains(id) {
+                    HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(for: area), card: card, wide: true)
                 } else {
-                    AreaCard(area: area, hero: tile.card.hero)
+                    AreaCard(area: area, hero: card.hero)
                 }
             }
             .buttonStyle(PressableCardStyle())
+            .frame(minHeight: WidgetMetrics.rowHeight)
             .contextMenu { cardMenu(area) }
-        } else if case .widget(let w) = tile.entry {
-            widgetLink(w) {
-                HomeCardView(symbol: w.symbol, title: w.cardTitle, accent: widgetAccent(w), card: tile.card, wide: tile.wide)
-            }
-            .buttonStyle(PressableCardStyle())
-            .contextMenu {
-                Button(tile.wide ? "Make small" : "Make wide", systemImage: tile.wide ? "square.grid.2x2" : "rectangle") {
-                    var s = saved
-                    s.setWide(w, !tile.wide)
-                    withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
-                }
-                Button("Remove from Home", systemImage: "minus.circle") {
-                    var s = saved
-                    s.remove(w)
-                    withAnimation(DS.Motion.spring) { layoutJSON = s.encoded }
-                }
-                Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
-            }
         }
     }
 
-    /// Lawn Bros keeps its own area color; the rest use the neutral accent.
-    private func widgetAccent(_ w: HomeWidget) -> Color {
-        w == .lawnBros ? LawnBrosToday.accent(store.areas) : DS.Palette.accent
-    }
-
-    /// Where a widget card leads: one tap deeper into the matching screen.
-    @ViewBuilder
-    private func widgetLink<CardLabel: View>(_ w: HomeWidget, @ViewBuilder label: () -> CardLabel) -> some View {
-        switch w {
-        case .lawnBros:
-            NavigationLink { AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) } } label: { label() }
-        case .people:
-            NavigationLink { PeopleView() } label: { label() }
-        case .inbox:
-            NavigationLink { InboxView() } label: { label() }
-        case .today, .habits:
-            Button { DS.Haptics.tap(); selectTab(.today) } label: { label() }
-        case .reminders:
-            Button { DS.Haptics.tap(); overviewTarget = .reminders } label: { label() }
-        case .money:
-            Button { DS.Haptics.tap(); Task { if let a = await store.financeArea() { path.append(a.id) } } } label: { label() }
-        case .focus:
-            Button { DS.Haptics.tap(); focus.showSheet = true } label: { label() }
-        case .paycheck:
-            NavigationLink { PaycheckView() } label: { label() }
-        }
-    }
-
-    /// The first time Home loads, add the Lawn Bros card (unless its area is already pinned) so it can be found.
-    private func seedLawnBros() {
-        if !paycheckSeeded {
-            paycheckSeeded = true
-            var s = saved
-            s.add(.paycheck)
-            layoutJSON = s.encoded
-        }
-        guard !lawnBrosSeeded else { return }
-        lawnBrosSeeded = true
-        guard !store.homeAreas.contains(where: LawnBrosView.handles) else { return }
-        var s = saved
-        s.add(.lawnBros)
-        layoutJSON = s.encoded
+    private func openRoute(_ route: WidgetRoute) {
+        if case .area(let id) = route { path.append(id) } else { widgetRoute = route }
     }
 
     /// Pinned areas with nothing to show yet: one row naming them; tap to open one or edit Home.
@@ -405,17 +386,9 @@ struct HomeView: View {
         Button("Hide", systemImage: "eye.slash") {
             Task { await store.updateArea(area, ["hidden": .bool(true)]) }
         }
-        Button("Edit Home", systemImage: "square.grid.2x2") { showEditHome = true }
+        Button("Card options", systemImage: "slider.horizontal.3") { showEditHome = true }
+        Button("Edit Home", systemImage: "square.grid.2x2") { withAnimation(DS.Motion.spring) { editing = true } }
     }
-}
-
-/// One card on Home: an area (with its stat) or an added widget card.
-private struct HomeTile: Identifiable {
-    let entry: HomeLayout.Entry
-    let area: Area?
-    let card: HomeCards.Card
-    let wide: Bool
-    var id: String { entry.id }
 }
 
 /// What's due, overdue, reminders and habits left, in one quiet line of numbers.
