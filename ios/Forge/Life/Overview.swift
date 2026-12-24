@@ -86,6 +86,7 @@ enum Overview {
         let startOfToday = calendar.startOfDay(for: now)
         let overdue = open.filter { $0.dueDate! < startOfToday }
         if let first = overdue.first {
+            let more = overdue.count - 1
             return Line(id: "todo", symbol: "checklist", text: first.title,
                         detail: "Overdue" + (more > 0 ? " · \(more) more overdue" : ""), urgent: true, target: .item(first.id))
         }

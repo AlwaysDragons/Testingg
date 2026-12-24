@@ -95,7 +95,7 @@ final class EverydayStore {
 
     // MARK: Weekly review (cached per week)
 
-    static func weekStart(_ date: Date = Date()) -> Date {
+    nonisolated static func weekStart(_ date: Date = Date()) -> Date {
         var cal = Calendar(identifier: .iso8601)
         cal.timeZone = .current
         return cal.dateInterval(of: .weekOfYear, for: date)?.start ?? cal.startOfDay(for: date)
