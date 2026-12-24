@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 import UIKit
 
@@ -54,6 +55,7 @@ struct ChatSheet: View {
     /// The reply whose Undo is waiting for your confirmation.
     @State private var undoTarget: ChatMessage?
     @State private var undoError: String?
+    @State private var photoItem: PhotosPickerItem?
 
     private var suggestions: [String] {
         let now = Date()
@@ -132,11 +134,35 @@ struct ChatSheet: View {
                     Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         .padding(.horizontal, DS.Space.m)
                 }
+                if let data = chat.attachment, let img = UIImage(data: data) {
+                    HStack(spacing: DS.Space.s) {
+                        Image(uiImage: img).resizable().scaledToFill()
+                            .frame(width: 44, height: 44)
+                            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .accessibilityLabel("Attached photo")
+                        Text("Photo attached").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        Spacer()
+                        Button { chat.attachment = nil; photoItem = nil } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                            .foregroundStyle(DS.Palette.secondary)
+                            .frame(minWidth: 44, minHeight: 44)
+                            .accessibilityLabel("Remove photo")
+                    }
+                    .padding(.horizontal, DS.Space.m)
+                }
                 HStack(alignment: .bottom, spacing: DS.Space.s) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Image(systemName: "photo").font(.title3.weight(DS.symbolWeight))
+                            .frame(width: 34, height: 34)
+                    }
+                    .foregroundStyle(DS.Palette.secondary)
+                    .disabled(chat.isSending)
+                    .padding(.leading, DS.Space.s)
+                    .padding(.bottom, 3)
+                    .accessibilityLabel("Add photo")
                     TextField("Ask or tell me anything", text: $chat.draft, prompt: Text.dsPrompt("Ask or tell me anything"), axis: .vertical)
                         .lineLimit(1...5)
                         .focused($focused)
-                        .padding(.leading, DS.Space.m)
+                        .padding(.leading, DS.Space.xs)
                         .padding(.vertical, DS.Space.s + 2)
                     inputButton
                         .fixedSize()
@@ -166,6 +192,15 @@ struct ChatSheet: View {
                 }
             }
             .sheet(isPresented: $showHistory) { ChatHistoryView().environment(chat) }
+            .onChange(of: photoItem) { _, item in
+                guard let item else { return }
+                Task {
+                    if let data = try? await item.loadTransferable(type: Data.self), let jpeg = Self.chatJPEG(data) {
+                        chat.attachment = jpeg
+                        DS.Haptics.tap()
+                    }
+                }
+            }
             .confirmationDialog("Undo this?", isPresented: Binding(get: { undoTarget != nil }, set: { if !$0 { undoTarget = nil } }),
                                 titleVisibility: .visible, presenting: undoTarget) { m in
                 Button("Undo", role: .destructive) {
@@ -187,6 +222,19 @@ struct ChatSheet: View {
         .presentationDragIndicator(.visible)
     }
 
+    /// Scales a photo to at most 1568 px on the long side (what Claude reads at full detail) as a JPEG.
+    static func chatJPEG(_ data: Data) -> Data? {
+        guard let img = UIImage(data: data) else { return nil }
+        let long = max(img.size.width, img.size.height)
+        guard long > 0 else { return nil }
+        let scale = min(1, 1568 / long)
+        let size = CGSize(width: (img.size.width * scale).rounded(), height: (img.size.height * scale).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+        return scaled.jpegData(compressionQuality: 0.7)
+    }
+
     /// One control at a time: stop while a reply is pending, stop dictation while listening,
     /// the mic while the field is empty, send otherwise.
     @ViewBuilder private var inputButton: some View {
@@ -195,7 +243,7 @@ struct ChatSheet: View {
                 Image(systemName: "stop.circle.fill").font(.title).symbolRenderingMode(.hierarchical)
             }
             .accessibilityLabel("Stop")
-        } else if dictation.isRecording || chat.draft.isEmpty {
+        } else if dictation.isRecording || (chat.draft.isEmpty && chat.attachment == nil) {
             Button {
                 Task { await dictation.toggle { chat.draft = $0 } }
             } label: {
@@ -215,7 +263,7 @@ struct ChatSheet: View {
                 Image(systemName: "arrow.up.circle.fill").font(.title)
                     .symbolRenderingMode(.hierarchical)
             }
-            .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.attachment == nil)
             .accessibilityLabel("Send")
         }
     }

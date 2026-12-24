@@ -47,4 +47,10 @@ final class PolishTests: XCTestCase {
         XCTAssertNil(LogPhotos.name(plain))
         LogPhotos.remove("../escape.jpg")       // no-op, must not throw or delete outside the folder
     }
+
+    // Item 68: a message sent with a photo is saved as "[Photo] …"; retry and edit use the text only.
+    func testPhotoMarkerStripped() {
+        XCTAssertEqual(ChatStore.withoutPhotoMarker("[Photo] What is this?"), "What is this?")
+        XCTAssertEqual(ChatStore.withoutPhotoMarker("Plan my day"), "Plan my day")
+    }
 }
