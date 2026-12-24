@@ -101,3 +101,4 @@
 - Fixed: the assistant sees the same reminders Home does, with exact counts (all overdue listed, or "showing 15 of N"), times in 12-hour format.
 - Fixed: one weekly gym target everywhere (the gym area's weekly_target, else your training days), and the assistant is told the same number and where it comes from.
 - The assistant is told your units (lb, inches, 12-hour time).
+- Fixed: the new gym screens failed to build (two names clashed with the classic training screens).

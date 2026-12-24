@@ -61,7 +61,7 @@ struct LiftsView: View {
                     .listRowBackground(DS.Palette.surface)
             }
             ForEach(lifts) { lift in
-                NavigationLink { LiftDetailView(lift: lift, accent: accent) } label: {
+                NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: {
                     ListRow(title: lift.title, subtitle: "\(lift.group.display) · \(lift.points.count) sessions") {
                         VStack(alignment: .trailing, spacing: 2) {
                             RowValue(text: Fmt.weight(lift.bestE1RM, lbs: model.useLbs))
@@ -84,7 +84,7 @@ struct LiftsView: View {
     }
 }
 
-struct LiftDetailView: View {
+struct GymLiftDetailView: View {
     @Environment(AppModel.self) private var model
     let lift: LiftStat
     let accent: Color
@@ -162,7 +162,7 @@ struct WorkoutHistoryView: View {
             ForEach(months.keys.sorted(by: >), id: \.self) { month in
                 Section {
                     ForEach(months[month] ?? []) { w in
-                        NavigationLink { WorkoutDetailView(workout: w) } label: {
+                        NavigationLink { GymWorkoutDetailView(workout: w) } label: {
                             ListRow(title: w.title, subtitle: "\(w.startTime.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(Int(w.durationMinutes.rounded())) min") {
                                 RowValue(text: "\(w.workingSetCount) sets")
                             }
@@ -178,7 +178,7 @@ struct WorkoutHistoryView: View {
     }
 }
 
-struct WorkoutDetailView: View {
+struct GymWorkoutDetailView: View {
     @Environment(AppModel.self) private var model
     let workout: HevyWorkout
 
