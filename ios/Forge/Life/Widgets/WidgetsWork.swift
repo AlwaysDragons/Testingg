@@ -275,8 +275,8 @@ struct MoneyWidgetBody: View {
             if let y = snapshot.ymca, let l = snapshot.lawnBros, y + l > 0 {
                 DSSplitBar(done: y, planned: l, color: accent, doneLabel: "YMCA", plannedLabel: "Lawn Bros", format: { snapshot.format($0) })
             } else {
-                if let y = snapshot.ymca { WidgetRowText(title: "YMCA", detail: snapshot.format(y) + " from finished shifts") }
-                if let l = snapshot.lawnBros { WidgetRowText(title: "Lawn Bros", detail: snapshot.format(l) + " from finished jobs") }
+                if let y = snapshot.ymca { WidgetRowText(title: "YMCA", detail: snapshot.format(y) + " paid this month") }
+                if let l = snapshot.lawnBros { WidgetRowText(title: "Lawn Bros", detail: snapshot.format(l) + " from completed jobs") }
             }
             if snapshot.ymca == nil { Text("YMCA pay needs Calendar access").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
             if snapshot.lawnBros == nil { Text("Lawn Bros is signed out").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }

@@ -295,30 +295,6 @@ struct LawnBrosSnapshot: Equatable, Sendable {
 
 // MARK: - YMCA pay
 
-/// Earned / in progress / scheduled for a pay estimate.
-/// LOCAL HELPER, swap point: once `PaycheckEstimate` carries earned / inProgress / scheduled (being
-/// added in Life/Paycheck), read those instead and delete this. A shift counts as earned only after it ends.
-enum WidgetPaySplit {
-    struct Split: Equatable, Sendable {
-        var earned: Double
-        var inProgress: Double
-        var scheduled: Double
-        var earnedShifts: Int
-        var inProgressShift: PayShift?
-        var total: Double { earned + inProgress + scheduled }
-    }
-
-    static func split(_ e: PaycheckEstimate, now: Date) -> Split {
-        var s = Split(earned: 0, inProgress: 0, scheduled: 0, earnedShifts: 0, inProgressShift: nil)
-        for shift in e.shifts {
-            if shift.end <= now { s.earned += shift.pay; s.earnedShifts += 1 }
-            else if shift.start <= now { s.inProgress += shift.pay; s.inProgressShift = shift }
-            else { s.scheduled += shift.pay }
-        }
-        return s
-    }
-}
-
 struct PaySnapshot: Equatable, Sendable {
     var payday: Date
     var periodLabel: String
@@ -338,26 +314,16 @@ struct PaySnapshot: Equatable, Sendable {
     static func build(this: PaycheckEstimate?, next: PaycheckEstimate?, showNext: Bool, now: Date,
                       calendar: Calendar, covered: Set<String> = []) -> PaySnapshot? {
         guard let e = (showNext ? next : this) ?? this else { return nil }
-        let split = WidgetPaySplit.split(e, now: now)
+        let split = PaycheckLogic.split(e, at: now)   // earned only once a shift has ended (Phase 1)
         let upcoming = ((this?.shifts ?? []) + (next?.shifts ?? [])).filter { $0.start > now && !covered.contains("shift:" + $0.id) }
             .sorted { $0.start < $1.start }
         return PaySnapshot(payday: e.payday, periodLabel: e.period.label(calendar: calendar),
                            gross: e.gross, earned: split.earned, inProgress: split.inProgress, scheduled: split.scheduled,
-                           shiftCount: e.shifts.count, hours: e.hours, nextShift: upcoming.first, shiftNow: split.inProgressShift,
+                           shiftCount: e.shifts.count, hours: e.hours, nextShift: upcoming.first,
+                           shiftNow: e.shifts.first { PaycheckLogic.state(of: $0, at: now) == .inProgress },
                            isNextPeriod: showNext && next != nil)
     }
 
-    /// Pay from shifts that ended this calendar month (deduplicated across estimates).
-    static func earnedThisMonth(_ estimates: [PaycheckEstimate], now: Date, calendar: Calendar) -> Double {
-        var seen = Set<String>()
-        var total = 0.0
-        for e in estimates {
-            for s in e.shifts where s.end <= now && calendar.isDate(s.start, equalTo: now, toGranularity: .month) {
-                if seen.insert(s.id).inserted { total += s.pay }
-            }
-        }
-        return total
-    }
 }
 
 // MARK: - Gym
@@ -383,24 +349,14 @@ struct GymSnapshot: Equatable, Sendable {
         return worst >= 10 ? .attention : .normal
     }
 
-    /// The next push/pull/legs day from real history: whichever was trained longest ago (never = first),
-    /// with a one-line reason. LOCAL rule, swap point if Phase 1 adds a shared next-workout picker.
-    static func pick(lastTrained: [TrainingCategory: Date], now: Date, calendar: Calendar) -> (TrainingCategory, String) {
-        let days: [(TrainingCategory, Int?)] = splits.map { c in (c, lastTrained[c].map { WidgetFormat.days(from: $0, to: now, calendar: calendar) }) }
-        if let never = days.first(where: { $0.1 == nil }) {
-            return (never.0, "No \(never.0.display.lowercased()) session logged yet")
-        }
-        let oldest = days.max { ($0.1 ?? 0) < ($1.1 ?? 0) }!
-        let n = oldest.1 ?? 0
-        if n >= 7 { return (oldest.0, "\(oldest.0.display) skipped for \(n) days") }
-        return (oldest.0, "Least recent split, \(n) day\(n == 1 ? "" : "s") ago")
-    }
-
     /// `swap`: the split chosen with "Swap day" today (stored per instance as "yyyy-MM-dd|split").
-    static func build(workouts: [(title: String, start: Date)], lastTrained: [TrainingCategory: Date], thisWeek: Int, target: Int?,
+    /// `suggestion` is the shared next-workout pick (`AppModel.nextWorkout`, from real Hevy history).
+    static func build(workouts: [(title: String, start: Date)], suggestion: NextWorkout.Suggestion?, thisWeek: Int, target: Int?,
                       swap: String?, now: Date, calendar: Calendar) -> GymSnapshot? {
-        guard !workouts.isEmpty || !lastTrained.isEmpty else { return nil }
-        var (focus, reason) = pick(lastTrained: lastTrained, now: now, calendar: calendar)
+        guard let suggestion else { return nil }
+        let lastTrained = suggestion.lastByCategory
+        var focus = suggestion.focus
+        var reason = suggestion.detail
         var swapped = false
         if let swap, swap.hasPrefix(LifeCoding.dayString(now) + "|"),
            let c = TrainingCategory(rawValue: String(swap.split(separator: "|").last ?? "")), c != focus {
@@ -535,6 +491,15 @@ struct MoneySnapshot: Equatable, Sendable {
     var urgency: DSUrgency { (net ?? 0) < 0 ? .attention : .normal }
 
     func format(_ v: Double) -> String { Summaries.money(v, currency) }
+
+    /// From the shared month income (`MoneyIncome`, the same numbers the Money page shows).
+    /// `ymcaKnown` / `lawnBrosKnown` say whether that source could be read at all (Calendar allowed,
+    /// signed in); a readable source with no line this month is a real $0.
+    static func from(_ m: MoneyIncome.Month, ymcaKnown: Bool, lawnBrosKnown: Bool, currency: String = "USD") -> MoneySnapshot {
+        let amount: (String) -> Double = { id in m.lines.first { $0.id == id }?.amount ?? 0 }
+        return MoneySnapshot(ymca: ymcaKnown ? amount("ymca") : nil, lawnBros: lawnBrosKnown ? amount("lawnbros") : nil,
+                             expenses: m.expenses, currency: currency)
+    }
 }
 
 // MARK: - Check-in
