@@ -346,7 +346,17 @@ enum QuickAddParser {
 
     /// An area named in the text ("school …", "Bros: …"), else the usual one for the kind.
     static func suggestedArea(for draft: QuickAddDraft, areas: [AreaRef]) -> UUID? {
-        let text = draft.raw.lowercased()
+        if let named = namedArea(in: draft.raw, areas: areas) { return named }
+        switch draft.kind {
+        case .workout: return areas.first { $0.kind == "gym" }?.id
+        case .task, .note: return (areas.first { $0.kind == "tasks" } ?? areas.first)?.id
+        default: return nil
+        }
+    }
+
+    /// An area whose name appears in the text ("school …", "Bros: …" → Lawn Bros), else nil.
+    static func namedArea(in raw: String, areas: [AreaRef]) -> UUID? {
+        let text = raw.lowercased()
         let words = Set(text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
         for a in areas {
             let name = a.name.lowercased()
@@ -359,9 +369,17 @@ enum QuickAddParser {
                 if prefix.count >= 3, parts.contains(prefix) { return a.id }
             }
         }
+        return nil
+    }
+
+    /// The Inbox's on-device guess for a capture: an area named in the text, else an obvious kind
+    /// ("bench 185x5" → the gym area, "spent 12 on lunch" → the finance area). Nil when unsure.
+    static func captureArea(for raw: String, areas: [AreaRef]) -> UUID? {
+        if let named = namedArea(in: raw, areas: areas) { return named }
+        guard let draft = parse(raw, useSystemDetector: false), draft.sure else { return nil }
         switch draft.kind {
         case .workout: return areas.first { $0.kind == "gym" }?.id
-        case .task, .note: return (areas.first { $0.kind == "tasks" } ?? areas.first)?.id
+        case .expense: return areas.first { $0.kind == "finance" }?.id
         default: return nil
         }
     }

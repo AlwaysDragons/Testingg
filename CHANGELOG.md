@@ -1,4 +1,5 @@
 # Changelog (auto-improve loop)
+- Inbox: each capture shows a suggested area (an area named in the text, or the gym/finance area for a workout set or an expense); one tap on File puts it there, press and hold for "File in…" any area or "Let the assistant pick". The ai-agent capture task takes the chosen area as an optional `area` hint (1-60 chars, else `area_invalid`).
 - Quick add: Home's "+" is one text box for everything. "text Sam Friday 5pm", "spent 12 on lunch", "bench 185x5" and "waist 32 in" are understood on-device and shown as a preview (kind, area, date in 12-hour time, amount and unit) you can change before saving; anything unclear goes to the assistant as before.
 - Quick add: every save offers Undo (reminders, tasks, notes, workout sets, expenses, measurements, and assistant-sorted captures).
 - Inbox: the "To sort" header shows how many captures are waiting.

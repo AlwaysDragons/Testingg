@@ -85,6 +85,14 @@ export const TASKS: Record<string, Task> = {
   },
 };
 
+/** The optional area hint for a capture (the area the user tapped): one line of 1-60 characters, else null. */
+export function captureArea(p: Record<string, unknown>): string | null {
+  if (typeof p.area !== "string") return null;
+  const a = p.area.trim();
+  // deno-lint-ignore no-control-regex
+  return a.length >= 1 && a.length <= 60 && !/[\u0000-\u001f\u007f]/.test(a) ? a : null;
+}
+
 const WRITE_TOOLS: ToolName[] = ["create_area", "upsert_item", "log_entry", "record_metric", "create_reminder", "log_expense", "log_interaction", "remember"];
 
 TASKS.capture = {
@@ -92,10 +100,17 @@ TASKS.capture = {
 - Decide what it is: a task (upsert_item), a reminder (create_reminder; only if it has a time, otherwise make it a task with a due date if one is given), an expense (log_expense with the amount and a category), a number to track (record_metric), a hangout or call with a friend (log_interaction), a fact or idea worth remembering (remember), or a note (log_entry).
 - Use an existing area when one fits (check get_dashboard_summary). Only create an area if nothing fits and the capture clearly starts something new.
 - Never invent amounts, dates or times. If it's too unclear to sort, call finish_capture with kind "unsorted".
+- If the user picked an area ("File in area: ..."), put it in that area (create it only if it doesn't exist) and report that area name. If it's unclear what it is, log it there as a note instead of "unsorted".
 - summary: at most 8 words, e.g. "Task in Home: buy milk".`,
-  prompt: (p) => `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "").trim()}`,
+  prompt: (p) => {
+    const area = captureArea(p);
+    return `Capture (${String(p.source ?? "text")}): ${String(p.text ?? "").trim()}${area ? `\nFile in area: ${area}` : ""}`;
+  },
   // Nothing to sort: don't spend a Claude run (and possibly create rows) on an empty capture.
-  check: (p) => typeof p.text === "string" && p.text.trim() ? null : "text_required",
+  check: (p) => {
+    if (!(typeof p.text === "string" && p.text.trim())) return "text_required";
+    return p.area === undefined || p.area === null || captureArea(p) ? null : "area_invalid";
+  },
   tools: [...READ_ONLY_TOOLS, ...WRITE_TOOLS],
   finish: finishTool("finish_capture", "Report where the capture landed.", z.strictObject({
     kind: z.enum(["task", "reminder", "expense", "metric", "note", "hangout", "memory", "unsorted"]),
