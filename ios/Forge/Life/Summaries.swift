@@ -12,6 +12,8 @@ enum Summaries {
         var progress: Double?      // ring, 0...1
         var trend: [Double] = []   // sparkline
         var status: Status = .none
+        /// Nothing to show yet ("–", "nothing yet"): Home folds these cards into one quiet row.
+        var isEmpty: Bool { value == "–" && label == "nothing yet" }
     }
 
     struct Today: Equatable, Sendable {
@@ -49,6 +51,8 @@ enum Summaries {
         if config["hero_metric"]?.string == jobRevenueKey { return jobRevenueHero(d, now: now, calendar: calendar) }
         // Health keeps one fixed main metric (readiness, never a stale one); open items are only a secondary label.
         let heroMetric = config["hero_metric"]?.string
+        // Nutrition (an area with daily targets): today's intake against its target, never a guess.
+        if heroMetric == nil, config["targets"] != nil { return nutritionHero(d, now: now, calendar: calendar) }
         if isHealthArea(d.area), heroMetric == nil || heroMetric == "readiness" { return healthHero(d, now: now, calendar: calendar) }
         // An explicit metric to feature, e.g. {"hero_metric": "sleep_hours"}.
         if let name = heroMetric, let h = metricHero(name, d.metrics) { return h }
@@ -120,6 +124,15 @@ enum Summaries {
             return Hero(value: "–", label: "readiness", secondary: ["Not enough data", openLabel].compactMap { $0 }.joined(separator: " · "))
         }
         return Hero(value: "\(score)", label: "readiness", secondary: openLabel, progress: Double(max(0, min(100, score))) / 100)
+    }
+
+    /// The first target logged today (else the first target): "80" with "g protein today" and "of 140 g".
+    static func nutritionHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
+        let targets = Nutrition.targets(config: d.area.config, metrics: d.metrics, now: now, calendar: calendar)
+        guard let t = targets.first(where: { $0.today > 0 }) ?? targets.first else { return Hero(value: "–", label: "nothing yet") }
+        return Hero(value: number(t.today), label: "\(t.unit) \(t.label.lowercased()) today",
+                    secondary: "of \(number(t.goal)) \(t.unit) \(t.label.lowercased())",
+                    progress: t.progress, status: t.goal > 0 && t.today >= t.goal ? .good : .none)
     }
 
     /// Latest value of a metric with a 14-point trend.
