@@ -443,3 +443,17 @@ Deno.test("thread history: one chat only; the default chat falls back before the
   assertEquals(await loadThreadHistory(null, old), rows);
   assertEquals(asked, ["default", "all"]);
 });
+
+Deno.test("parseImage: optional photo, checked type, size and base64", async () => {
+  const { parseImage, MAX_IMAGE_BASE64 } = await import("./agent.ts");
+  assertEquals(parseImage(undefined), null);
+  assertEquals(parseImage(null), null);
+  const ok = parseImage({ media_type: "image/jpeg", data: "QUJDREVGR0hJSktMTU5PUA==" });
+  assert(ok && ok !== "invalid");
+  assertEquals(ok.source, { type: "base64", media_type: "image/jpeg", data: "QUJDREVGR0hJSktMTU5PUA==" });
+  assertEquals(parseImage("abc"), "invalid");
+  assertEquals(parseImage({ media_type: "image/tiff", data: "QUJDREVGR0hJSktMTU5PUA==" }), "invalid");
+  assertEquals(parseImage({ media_type: "image/png", data: "data:image/png;base64,QUJD" }), "invalid");
+  assertEquals(parseImage({ media_type: "image/png", data: "QUJD" }), "invalid"); // too short
+  assertEquals(parseImage({ media_type: "image/png", data: "A".repeat(MAX_IMAGE_BASE64 + 4) }), "invalid");
+});

@@ -171,6 +171,28 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
   return out;
 }
 
+type ImageBlock = Anthropic.Beta.Messages.BetaImageBlockParam;
+const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
+/** Base64 length cap: about 3.7 MB of image, under Claude's 5 MB per-image limit. The app sends ~0.5 MB JPEGs. */
+export const MAX_IMAGE_BASE64 = 5_000_000;
+const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
+
+/**
+ * An optional photo sent with a chat message: `{ media_type, data }` (base64, no data: prefix).
+ * Returns null when none was sent, "invalid" for a wrong type, size or encoding.
+ * Photos are not stored: only the message text (marked "[Photo]") is saved to the chat history.
+ */
+export function parseImage(v: unknown): ImageBlock | null | "invalid" {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "object") return "invalid";
+  const { media_type, data } = v as { media_type?: unknown; data?: unknown };
+  if (typeof media_type !== "string" || !(IMAGE_TYPES as readonly string[]).includes(media_type)) return "invalid";
+  if (typeof data !== "string" || data.length < 16 || data.length > MAX_IMAGE_BASE64 || data.length % 4 !== 0 || !BASE64_RE.test(data)) {
+    return "invalid";
+  }
+  return { type: "image", source: { type: "base64", media_type: media_type as typeof IMAGE_TYPES[number], data } };
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** The chat a message belongs to: a uuid, null for the default chat (old messages, older apps), or "invalid". */
