@@ -83,7 +83,7 @@ struct NutritionPageSections: View {
             }
             .buttonStyle(.dsSecondary(accent, size: .small))
             .frame(maxWidth: .infinity)
-            .accessibilityLabel("Add \(q.label.dropFirst()) water")
+            .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
         }
     }
 
