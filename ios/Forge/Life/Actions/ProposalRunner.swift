@@ -79,7 +79,7 @@ struct ProposalRunner {
             let oldTitle = (full["title"] as? String) ?? ""
             let newExercises = try await exercises(p, routine: false)
             let description: String?? = p.has("description") ? .some(p.string("description")) : nil
-            let body = HevyWriter.workoutUpdateBody(existing: full, title: p.string("title"), description: description,
+            let body = try HevyWriter.workoutUpdateBody(existing: full, title: p.string("title"), description: description,
                                                     startTime: HevyWriter.hevyTime(p.string("start_time")),
                                                     endTime: HevyWriter.hevyTime(p.string("end_time")), exercises: newExercises)
             try await w.updateWorkout(id: id, body: body)
