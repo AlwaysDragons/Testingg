@@ -149,7 +149,7 @@ struct NutritionSection: View {
 
     var body: some View {
         let accent = DS.Palette.area(for: area)
-        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
+        let targets = Nutrition.targets(config: area.config, metrics: store.metrics(in: area)).map { $0.inDisplayUnits(imperial: model.useLbs) }
         Section {
             HStack {
                 ForEach(targets) { t in

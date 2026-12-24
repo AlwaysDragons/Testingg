@@ -127,6 +127,7 @@ struct ItemDetailView: View {
                     .lineLimit(2...8)
             }
             .listRowBackground(DS.Palette.surface)
+            DuplicateSuggestionSection(itemId: item.id)   // a reminder for the same work: link or merge
 
             Section {
                 DisclosureGroup("More", isExpanded: $showMore) {

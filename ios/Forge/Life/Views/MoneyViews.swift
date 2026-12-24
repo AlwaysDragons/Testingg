@@ -15,6 +15,7 @@ struct MoneySection: View {
 
     var body: some View {
         monthSection
+        incomeSection
         budgetsSection
         subscriptionsSection
         savingsSection
@@ -37,6 +38,30 @@ struct MoneySection: View {
                 .sheet(isPresented: $showExpense) { ExpenseSheet(categories: categories) }
         }
         .listRowBackground(DS.Palette.surface)
+    }
+
+    /// Income this month (YMCA pay, Lawn Bros) and net = income − spent. Each line says where it comes from.
+    @ViewBuilder
+    private var incomeSection: some View {
+        let spent = money.status?.spent ?? Summaries.monthTotal("expense", store.metrics(in: area), now: Date(), calendar: .current)
+        let income = MoneyIncome.current(expenses: spent)
+        if !income.isEmpty {
+            Section {
+                ForEach(income.lines) { line in
+                    ListRow(title: line.label, subtitle: [line.source, line.detail].compactMap { $0 }.joined(separator: "\n"), symbol: line.id == "ymca" ? "dollarsign.circle" : "leaf") {
+                        RowValue(text: Summaries.money(line.amount, currency))
+                    }
+                }
+                if let net = income.net {
+                    ListRow(title: "Net this month", subtitle: "\(Summaries.money(income.income, currency)) in − \(Summaries.money(spent, currency)) spent") {
+                        RowValue(text: Summaries.money(net, currency), color: net < 0 ? DS.Palette.critical : DS.Palette.primary)
+                    }
+                }
+            } header: { SectionHeader(title: "Income this month") } footer: {
+                Text("YMCA pay is gross, estimated from your Calendar shifts. Lawn Bros counts jobs marked completed.")
+            }
+            .listRowBackground(DS.Palette.surface)
+        }
     }
 
     @ViewBuilder

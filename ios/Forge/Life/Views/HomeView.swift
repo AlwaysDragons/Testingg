@@ -97,6 +97,8 @@ struct HomeView: View {
                 .padding(.bottom, DS.Space.m)
             }
             .dsScreen()
+            .duplicateLinkSync()
+            .briefingAutoRefresh()   // regenerates the briefing when an event starts/ends, something's done, or the time of day changes
             .dsBottomDock(isPresented: cloud.isSignedIn) { ChatBar() }   // ask bar + tab bar as one solid bottom area
             .refreshable {
                 await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
@@ -295,6 +297,7 @@ struct HomeView: View {
         i.inboxCount = captures.inbox.count
         let pay = PaycheckStore.shared
         i.paycheck = pay.authorized ? pay.next : nil
+        i.income = MoneyIncome.current(expenses: money.status?.spent)
         return i
     }
 

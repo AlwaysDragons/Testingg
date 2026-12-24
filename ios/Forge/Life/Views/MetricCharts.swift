@@ -52,6 +52,7 @@ enum ChartSeries {
         switch unit.lowercased() {
         case "kg": return ("lb", Fmt.kgToLb)
         case "cm": return ("in", 1 / 2.54)
+        case "ml": return (WaterUnits.unit(imperial: true), 1 / WaterUnits.mlPerFlOz)   // water in fl oz
         default: return (unit, 1)
         }
     }

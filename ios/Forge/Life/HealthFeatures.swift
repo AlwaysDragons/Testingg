@@ -44,6 +44,16 @@ enum Nutrition {
         var goal: Double
         var today: Double
         var progress: Double { goal > 0 ? min(1, today / goal) : 0 }
+
+        /// Water (stored in ml) in fl oz when imperial is on, rounded to whole ounces; other targets unchanged.
+        func inDisplayUnits(imperial: Bool) -> Target {
+            guard WaterUnits.isMl(unit), imperial else { return self }
+            var t = self
+            t.unit = WaterUnits.unit(imperial: true)
+            t.goal = WaterUnits.display(ml: goal, imperial: true).rounded()
+            t.today = WaterUnits.display(ml: today, imperial: true).rounded()
+            return t
+        }
     }
 
     static let defaults: [(String, String, String, Double)] = [

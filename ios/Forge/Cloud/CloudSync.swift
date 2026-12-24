@@ -98,6 +98,7 @@ final class CloudSync {
         await client?.signOut()
         BriefingCache.clear() // today's briefing belongs to the account that just left
         ReminderEventLinks.clear()   // reminder ↔ event links are per account too
+        DuplicateLinks.clear()       // reminder ↔ season-task links and "not the same" answers too
         auth = .signedOut
         statuses = [:]
     }
