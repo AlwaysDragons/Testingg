@@ -227,7 +227,11 @@ struct QuickAddSheet: View {
                 displayedComponents: dateOnly ? DatePickerComponents.date : [.date, .hourAndMinute]
             )
             .environment(\.locale, Locale(identifier: "en_US"))   // 12-hour clock in the picker too
-            Toggle("Time", isOn: Binding(get: { !dateOnly }, set: { pickDate(d, dateOnly: !$0) }))
+            Toggle("Time", isOn: Binding(get: { !dateOnly }, set: { timed in
+                // Turning the time on starts at 9 AM that day rather than 12:01 AM.
+                let start = Calendar.current.date(bySettingHour: ReminderDates.dateOnlyAlertHour, minute: 0, second: 0, of: d) ?? d
+                pickDate(timed ? start : d, dateOnly: !timed)
+            }))
             if kind == .task {
                 Button("Remove due date") { datePick = nil; dateTouched = true }
             }
