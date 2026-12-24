@@ -117,7 +117,7 @@ struct LBAdminData: Codable, Hashable, Sendable {
 
     var jobs: [LBJob] {
         get { (raw["jobs"]?.array ?? []).compactMap { v in if case .object(let o) = v { return LBJob(raw: o) } else { return nil } } }
-        set { raw["jobs"] = .array(newValue.map { .object($0.raw) }) }
+        set { raw["jobs"] = .array(newValue.map { JSONValue.object($0.raw) }) }
     }
 
     /// The `jobs` value exactly as stored (for a save that only changes one job).

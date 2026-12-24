@@ -157,7 +157,7 @@ enum LawnBrosLogic {
 
     /// Visits after `base`, every `every` days, same time, price and crew (Repeat…).
     static func repeats(of base: LBJob, every: Int, count: Int, stamp: Int = Int(Date().timeIntervalSince1970 * 1000)) -> [LBJob] {
-        (1...max(1, count)).map { k in
+        (1...max(1, count)).map { k -> LBJob in
             var j = base
             j.id = "job_\(stamp + k)"
             j.date = addDays(base.date, every * k)
@@ -197,7 +197,7 @@ enum LawnBrosLogic {
             if j.isOpen, j.date >= today, c.next.isEmpty || j.date < c.next { c.next = j.date }
             map[k] = c
         }
-        return order.compactMap { k in
+        return order.compactMap { k -> LBCustomer? in
             guard var c = map[k] else { return nil }
             c.jobs.sort(by: byTime)
             c.jobs.reverse()
