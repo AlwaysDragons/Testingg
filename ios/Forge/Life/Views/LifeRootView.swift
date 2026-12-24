@@ -163,6 +163,7 @@ private struct LifeTabs: View {
                 "checkin.": { _ in everyday.showCheckin = true },
                 "review.": { _ in everyday.showReview = true },
                 "focus.": { _ in focus.showSheet = true },
+                "lawnbros.": { id in LawnBrosStore.shared.handleNotificationTap(id) },   // lead alerts open that lead
             ]
             // Widgets read a snapshot the app writes after every reload.
             store.focusVisible = FocusAreas.visible()

@@ -342,3 +342,11 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
 - 6: remaining locale-dependent times switched to the 12-hour clock.
 - Still open: 15 (tabs, your call), 41 per-area review (needs an ai-agent output change), 49 Start button (no verified Hevy
   deep link), 54 goal line (no stored volume goal).
+- Follow-up (same day): timed jobs go into the Today timeline as events marked "Lawn Bros" (`LawnBrosToday.events`,
+  ids `lawnbros:<jobId>`) and into Plan my day's context; untimed jobs stay in the Lawn Bros section. Lead alerts open
+  the lead via `NotificationScheduler.tapHandlers["lawnbros."]` (`lawnbros.new` opens the single new lead, else the
+  waiting list). Search's "No matches" counts Lawn Bros hits. Ported from app.js: Reviews (`reviews` key), Availability
+  (`availability` key, one day read-modify-written plus `_availabilityDeletes` for a clear, as the backend merges),
+  Clean up leads (bulk `quote_delete`), season goal (this phone only, like `lb2_goal_<year>`), 14-day Jobs strip.
+  Queue: lead add (`quote`, local id remapped to the server id), lead delete (`quote_delete`, `leads_delete`) and
+  review/availability saves are queued offline like jobs. Tests in `Tests/ForgeTests/LawnBrosTests.swift`.

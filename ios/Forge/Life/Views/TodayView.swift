@@ -15,6 +15,8 @@ struct TodayView: View {
     /// Check-in opened from Today: presented by Today itself, so closing it comes back here.
     @State private var checkinType: CheckinChoice?
     @State private var showAllDay = false
+    /// A Lawn Bros job tapped in the timeline.
+    @State private var lawnBrosJob: LBIdBox?
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
 
     /// Items outside Face ID-locked areas (unless unlocked this session).
@@ -47,6 +49,7 @@ struct TodayView: View {
             .sheet(isPresented: $showPlan) { PlanDaySheet() }
             .sheet(item: $reviewQueue) { OverdueReviewSheet(ids: $0.ids) }
             .sheet(item: $checkinType) { CheckinSheet(type: $0.type).environment(everyday) }
+            .sheet(item: $lawnBrosJob) { b in LBJobSheet(jobId: b.id, accent: LawnBrosToday.accent(store.areas)).tint(LawnBrosToday.accent(store.areas)) }
             .toolbar {
                 if useTimeline {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -112,7 +115,7 @@ struct TodayView: View {
             } else {
                 plainToday(now: now, reminders: reminders, groups: itemGroups)
             }
-            LawnBrosTodaySection()   // today's Lawn Bros jobs + due season tasks (only when signed in)
+            LawnBrosTodaySection(timedJobsInTimeline: useTimeline)   // Lawn Bros untimed jobs + due season tasks (timed jobs are in the timeline)
 
             // Tomorrow's to-dos (reminders for tomorrow live in the Reminders list).
             if let tomorrow = itemGroups.first(where: { $0.0 == .tomorrow })?.1, !tomorrow.isEmpty {
@@ -137,7 +140,8 @@ struct TodayView: View {
 
     @ViewBuilder
     private func timelineSections(now: Date, reminders: [Reminder]) -> some View {
-        let entries = Timeline.build(events: calendar.today, items: visibleItems, reminders: reminders, day: now)
+        let lawnBros = LawnBrosToday.events(areas: store.areas, hidden: lockedAreaIds, now: now)   // timed Lawn Bros jobs, marked "Lawn Bros"
+        let entries = Timeline.build(events: calendar.today + lawnBros, items: visibleItems, reminders: reminders, day: now)
         let day = TodayLayout.split(entries, now: now)
         // 2. Now / Next, under a "now" line.
         Section {
@@ -231,11 +235,22 @@ struct TodayView: View {
                     .tint(DS.Palette.positive)
             }
         case .event(let e):
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
-                timeText(time)
-                ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "calendar", accent: eventColor(e))
+            if let jobId = LawnBrosLogic.jobId(fromEventId: e.id) {
+                Button { lawnBrosJob = LBIdBox(id: jobId) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                        timeText(time)
+                        ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "leaf", accent: eventColor(e))
+                    }
+                    .accessibilityElement(children: .combine)
+                }
+                .buttonStyle(.plain)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                    timeText(time)
+                    ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "calendar", accent: eventColor(e))
+                }
+                .accessibilityElement(children: .combine)
             }
-            .accessibilityElement(children: .combine)
         }
     }
 

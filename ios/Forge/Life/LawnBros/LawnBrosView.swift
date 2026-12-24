@@ -79,6 +79,9 @@ struct LawnBrosView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Reviews", systemImage: "star") { open(.reviews) }
+                    Button("Availability", systemImage: "person.crop.circle.badge.checkmark") { open(.availability) }
+                    Button("Clean up leads", systemImage: "checklist.unchecked") { open(.cleanupLeads) }
                     Button("Area items and to-dos", systemImage: "checklist") { showArea = true }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await lb.refresh(force: true) } }
                     Toggle(isOn: Binding(get: { lb.alertsOn }, set: { lb.alertsOn = $0 })) { Label("Lead alerts", systemImage: "bell") }
@@ -112,6 +115,11 @@ enum LBSheet: Identifiable {
     case customer(String)
     case addLead
     case sendQuote(LBQuoteCustomer?)
+    case reviews
+    case availability
+    case cleanupLeads
+    /// Open Nextdoor and new website leads (a lead alert for several leads opens this).
+    case openLeads
 
     var id: String {
         switch self {
@@ -122,6 +130,10 @@ enum LBSheet: Identifiable {
         case .customer(let k): return "cust:" + k
         case .addLead: return "addLead"
         case .sendQuote: return "sendQuote"
+        case .reviews: return "reviews"
+        case .availability: return "availability"
+        case .cleanupLeads: return "cleanupLeads"
+        case .openLeads: return "openLeads"
         }
     }
 }
@@ -139,6 +151,10 @@ struct LBSheetView: View {
         case .customer(let key): LBCustomerSheet(customerKey: key, accent: accent)
         case .addLead: LBAddLeadSheet()
         case .sendQuote(let c): LBQuoteBuilder(customer: c, accent: accent)
+        case .reviews: LBReviewsSheet(accent: accent)
+        case .availability: LBAvailabilitySheet(accent: accent)
+        case .cleanupLeads: LBCleanupLeadsSheet()
+        case .openLeads: LBOpenLeadsSheet(accent: accent)
         }
     }
 }

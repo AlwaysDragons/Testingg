@@ -16,7 +16,7 @@ struct TimelineRow: View {
                 .frame(width: timeWidth, alignment: .leading)
             switch entry.kind {
             case .event(let e):
-                ListRow(title: e.title, subtitle: duration(e) ?? e.calendarTitle, symbol: "calendar")
+                ListRow(title: e.title, subtitle: duration(e) ?? e.calendarTitle, symbol: LawnBrosLogic.jobId(fromEventId: e.id) == nil ? "calendar" : "leaf")
             case .item(let i):
                 let area = store.area(i.areaId)
                 ListRow(title: i.title, subtitle: area?.name, symbol: "circle", accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom"))
@@ -119,7 +119,7 @@ struct PlanDaySheet: View {
         defer { loading = false }
         do {
             let r = try await AgentClient(supabase: client)
-                .task("plan_day", params: ["device_context": .string(Timeline.context(events: calendar.today))], as: TimeBlockPlan.self)
+                .task("plan_day", params: ["device_context": .string(Timeline.context(events: calendar.today + LawnBrosToday.events(areas: [])))], as: TimeBlockPlan.self)   // plans around Lawn Bros jobs too
             plan = r.result
             selected = Set(r.result.blocks)
         } catch {

@@ -43,7 +43,7 @@ struct SearchView: View {
                                actionTitle: "Ask the assistant") { chat.open() }
                 }
                 .listRowBackground(DS.Palette.surface)
-            } else if results.isEmpty && !smart.isSearching {
+            } else if results.isEmpty && !smart.isSearching && !LawnBrosSearchSection.hasHits(query) {   // Lawn Bros results count as matches
                 Section {
                     EmptyState(symbol: "magnifyingglass", title: "No matches for \"\(query)\"", message: "The assistant can look across everything and answer questions.",
                                actionTitle: "Ask the assistant") { chat.open(prefill: query) }
