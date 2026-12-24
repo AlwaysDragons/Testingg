@@ -552,7 +552,7 @@ struct WidgetHost: View {
     private func startHevy() {
         guard let hevy = URL(string: "hevy://") else { return }
         openURL(hevy) { accepted in
-            if !accepted, let store = URL(string: "https://apps.apple.com/app/id1458862350") { openURL(store) }
+            if !accepted, let appStore = URL(string: "https://apps.apple.com/us/search?term=hevy") { openURL(appStore) }
         }
     }
 
