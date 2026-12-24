@@ -40,7 +40,7 @@ struct QuickLogSheet: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    TextField("What did you do?", text: $note)
+                    TextField("What did you do?", text: $note, prompt: Text.dsPrompt("What did you do?"))
                         .focused($noteFocused)
                         .submitLabel(.done)
                         .onSubmit(save)
