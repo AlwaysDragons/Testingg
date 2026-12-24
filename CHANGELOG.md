@@ -201,3 +201,4 @@
 - Assistant: knows today's and tomorrow's Lawn Bros jobs, waiting leads and season earnings when signed in (read-only, hidden while locked, never sends messages).
 - Weekly review: wins, misses and a next step for each area.
 - Home: YMCA pay card (next paycheck from your Calendar shifts) added once; add/remove it in Edit Home.
+- Home: an interrupted refresh no longer shows a "cancelled" sync error. Settings shows the build number (now 2).

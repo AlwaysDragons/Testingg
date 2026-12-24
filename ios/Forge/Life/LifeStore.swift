@@ -101,6 +101,8 @@ final class LifeStore {
             lastSynced = Date()
             onReloaded.forEach { $0() }
             saveCache(repo.client)
+        } catch where ChatStore.isCancellation(error) {
+            // A refresh cut short (pull-to-refresh released, view left) is not a sync failure.
         } catch {
             lastError = error.localizedDescription
         }
@@ -137,6 +139,7 @@ final class LifeStore {
             if tables.contains("user_settings") { let g = nextGeneration(); let v = try await repo.settings(); if isCurrent(repo), isFresher("user_settings", g) { settings = v } }
             guard isCurrent(repo) else { return }
             onTableChange.forEach { $0(tables) }
+        } catch where ChatStore.isCancellation(error) {
         } catch {
             lastError = error.localizedDescription
         }

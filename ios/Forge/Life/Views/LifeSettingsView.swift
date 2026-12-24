@@ -84,7 +84,10 @@ struct LifeSettingsView: View {
                     })) {
                         row("Lock Forge with Face ID", "faceid", detail: lockError ?? (AppLock.shared.enabled ? "On · asks when you come back to the app" : "Off · saved on this device only"))
                     }
-                } header: { Text("Data") }
+                } header: { Text("Data") } footer: {
+                    // Which build is installed, so a sideloaded copy can be told apart from an older one.
+                    Text("Forge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                }
                 .listRowBackground(DS.Palette.surface)
             }
             .scrollContentBackground(.hidden)
