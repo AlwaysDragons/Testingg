@@ -10,11 +10,13 @@ enum LawnBrosContext {
         let lb = LawnBrosStore.shared
         guard lb.isSignedIn else { return nil }
         if let a = LawnBrosToday.area(areas), !isOpen(a) { return nil }
-        return text(jobs: lb.jobs, openLeads: lb.openLeads, now: now)
+        return text(jobs: lb.jobs, openLeads: lb.openLeads, testIds: LBLocalLeads.shared.testIds, now: now)
     }
 
     /// Pure formatting, kept separate so it can be reasoned about without the store.
-    nonisolated static func text(jobs: [LBJob], openLeads: [LBNextdoorLead], now: Date = Date(), limit: Int = 600) -> String {
+    /// Leads marked as tests (`testIds`) are never mentioned to the assistant.
+    nonisolated static func text(jobs: [LBJob], openLeads allOpen: [LBNextdoorLead], testIds: Set<String> = [], now: Date = Date(), limit: Int = 600) -> String {
+        let openLeads = LBLeadLogic.withoutTests(allOpen, testIds: testIds)
         let today = LawnBrosLogic.day(now)
         let tomorrow = LawnBrosLogic.addDays(today, 1)
         func job(_ j: LBJob) -> String {
