@@ -151,3 +151,5 @@
 - Daily briefing: one line under about 90 characters with the takeaway, not a repeat of Home's rows; exact reminder counts, 12-hour times, no workout push late at night. Needs the ai-agent redeploy.
 - Plan my day: swipe or long-press a proposed block to change its title and times before adding it to your calendar.
 - Home's overdue number now counts overdue reminders too (the same number widgets, Siri and the assistant use); the reminders cell shows only ones still ahead today.
+- Widgets: new Lock Screen and Home Screen widgets for your next calendar event, the overdue count and today's workout (planned split, done or not). Data older than a day is marked instead of shown as current.
+- Watch: shows your next event and today's workout when the iPhone data is from today.
