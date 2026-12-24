@@ -1,16 +1,19 @@
 // ai-agent Edge Function.
 // POST { "message": "...", "thread_id"?: uuid, "image"?: { media_type, data (base64) } } with the user's Supabase session token as `Authorization: Bearer <jwt>`.
-// Returns { reply, device_actions, tool_calls, changes, created }: `changes` is one result card per row the turn
-// wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it).
+// Returns { reply, device_actions, tool_calls, changes, created, sources }: `changes` is one result card per row the turn
+// wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it),
+// `sources` the web pages behind the reply ([{ title, url }], at most 8, in the order of the reply's [n] markers;
+// empty when it didn't search).
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
 // Secrets: ANTHROPIC_API_KEY (set with `supabase secrets set`). SUPABASE_URL and SUPABASE_ANON_KEY
 // are injected by Supabase. The service_role key is NOT used: every query runs as the user, so RLS applies.
-// Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium).
+// Optional: AI_MODEL (default claude-sonnet-5-5), AI_EFFORT (default medium), AI_WEB_SEARCH ("off" turns off
+// Anthropic web search and web fetch in chat; on by default).
 import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
-import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseImage, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseImage, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT, webTools } from "./agent.ts";
 import { changeCards } from "./results.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
@@ -25,6 +28,7 @@ const anthropic = new Anthropic({ apiKey: ENV_KEY });
 const effortEnv = Deno.env.get("AI_EFFORT") as AgentDeps["effort"];
 const effort = effortEnv && EFFORTS.includes(effortEnv) ? effortEnv : "medium";
 const model = Deno.env.get("AI_MODEL") || DEFAULT_MODEL;
+const webSearchFlag = Deno.env.get("AI_WEB_SEARCH");
 
 const cors = {
   "Access-Control-Allow-Origin": "*",
@@ -114,6 +118,7 @@ Deno.serve(async (req) => {
       runTool: (name, input) => runTool(name, input, (fn, args) => db.rpc(fn, args)),
       model,
       effort,
+      serverTools: webTools(model, webSearchFlag, settings?.timezone),
     });
 
     // A turn that only called tools can end without text; never show an empty bubble.
@@ -130,7 +135,7 @@ Deno.serve(async (req) => {
     const toolResults = result.toolResults ?? [];
     return json({
       reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
-      changes: changeCards(toolResults), created: createdRows(toolResults),
+      changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
     });
   } catch (err) {
     // Log details server-side only; the app gets a generic error.

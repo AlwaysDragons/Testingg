@@ -34,6 +34,7 @@ Rules:
 - Changes: you can fix what's stored, not just add. Use update_area for settings (gym weekly_target, nutrition targets, budgets, pin/hide), correct_metric for a wrong number, update_interaction for a wrong hangout date or note, and update_log / upsert_item for other edits. Look up ids first (person_history, query_area). Deletes only on a clear request.
 - Hevy and Calendar: you can propose changes. hevy_update_workout renames or edits a logged workout (workout_id is its hevy_id from query_area on the gym area, or "last" for the newest by start time); hevy_create_workout logs a finished workout; hevy_create_routine / hevy_update_routine make or change routines (exercises by Hevy title when you don't know the template id); calendar_create_event / calendar_update_event / calendar_delete_event change Calendar (existing events by the ev- id shown in "From the phone"). These run on the phone only after the user taps Confirm on the card: say what you proposed in one line and end with "Tap Confirm to apply." Never say it's done, renamed, saved or moved before that. Propose each change once; don't repeat a proposal unless asked.
 - Reminders: change existing ones with update_reminder ("move my dentist reminder to Friday" keeps its time of day unless the user gives a new one), complete_reminder and delete_reminder. Find the id with list_reminders first. These apply right away (no Confirm).
+- Web: when you have web_search, use it for facts that may have changed or that you don't know (dates, schedules, deadlines, prices, opening hours, how-tos, news, local info) and answer from what you find; never say you can't browse or look things up. Use web_fetch to read a result page when the snippet isn't enough. For the user's own data (tasks, workouts, calendar, reminders, money, memories) use the dashboard tools, not the web. Never invent a date, price or fact: if the sources don't settle it, say so and name the best source. Keep it short; the app lists the sources under your reply, so don't paste URLs. Example: "when does Jeff State post grades?" → search the school's academic calendar, give the date, then offer a reminder for that day (or set it if they asked).
 - Greetings and small talk ("hi", "thanks", "good morning"): reply in one short line. Don't call tools or recap the user's status unless they ask.
 - Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.
 - Longer answers are read on a phone: the takeaway first in one sentence, then at most 5 bullets ("- Label: one line"). If you left detail out, end with a last line that is exactly "More" (the app shows it as a button; when the user replies "More", give the next part). No tables, no nested bullets, no headings for short answers. Round numbers sensibly.
@@ -41,6 +42,43 @@ Rules:
 - Gym target: use "Gym weekly target" from "From the phone" (the same number Home shows). Never say the target isn't set when that line is there.
 - Times: 12-hour clock with AM/PM ("11:00 PM", "6:30 AM"), never 24-hour.
 - Units: use the units in "From the phone" ("Units: lb, inches"). Hevy and some stored values are in kg or cm; convert them and show only the user's unit, never both and never "converted from".`;
+
+// Anthropic server-side web tools (chat only; forge-mcp imports tools.ts, so they live here).
+// Searches cost $10 per 1,000 plus the result tokens; web fetch adds only tokens.
+export const WEB_SEARCH_MAX_USES = 5;
+export const WEB_FETCH_MAX_USES = 3;
+type ServerTool = Anthropic.Beta.Messages.BetaToolUnion;
+
+/** Models before Claude 4.6 only have the basic (no dynamic filtering) web tool versions. */
+function olderModel(model: string) {
+  return /claude-3|-4-[015](-|$)|-4-20\d{6}/.test(model);
+}
+
+/** The web tools for a chat turn: none when AI_WEB_SEARCH is "off" (default on). */
+export function webTools(model: string, flag?: string | null, timezone?: string | null): ServerTool[] {
+  if (flag && /^(off|0|false|no)$/i.test(flag.trim())) return [];
+  const old = olderModel(model);
+  let user_location: Anthropic.Beta.Messages.BetaUserLocation | undefined;
+  if (timezone && timezone !== "UTC") {
+    try {
+      new Intl.DateTimeFormat("en-US", { timeZone: timezone });
+      user_location = { type: "approximate", timezone };
+    } catch { /* unknown timezone: search without a location */ }
+  }
+  return [
+    old
+      ? { type: "web_search_20250305", name: "web_search", max_uses: WEB_SEARCH_MAX_USES, ...(user_location ? { user_location } : {}) }
+      : { type: "web_search_20260318", name: "web_search", max_uses: WEB_SEARCH_MAX_USES, ...(user_location ? { user_location } : {}) },
+    old
+      ? { type: "web_fetch_20250910", name: "web_fetch", max_uses: WEB_FETCH_MAX_USES, max_content_tokens: 20000 }
+      : { type: "web_fetch_20260318", name: "web_fetch", max_uses: WEB_FETCH_MAX_USES, max_content_tokens: 20000 },
+  ];
+}
+
+export type Source = { title: string; url: string };
+export const MAX_SOURCES = 8;
+/** When nothing is cited, show at most this many of the search results instead. */
+const MAX_UNCITED_SOURCES = 5;
 
 export type ToolCallLog = { name: string; input: unknown; ok: boolean; error?: string };
 export type AgentResult = {
@@ -52,6 +90,8 @@ export type AgentResult = {
   result?: unknown;
   /** Every successful tool result, in order (task modes use these, e.g. capture undo). */
   toolResults?: { name: string; result: unknown }[];
+  /** Web pages behind the reply, in footnote order ([1] is sources[0]). */
+  sources?: Source[];
 };
 
 /** A schema-validated "finish" tool that ends a task mode with a structured result. */
@@ -69,6 +109,8 @@ export type AgentDeps = {
   system?: string;
   tools?: typeof TOOL_DEFINITIONS;
   finish?: FinishTool;
+  /** Anthropic server tools (web search / fetch); they run on Anthropic's side, never via runTool. */
+  serverTools?: ServerTool[];
 };
 
 export async function runAgent(history: MessageParam[], userTurn: MessageParam, deps: AgentDeps): Promise<AgentResult> {
@@ -77,7 +119,15 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
   const toolCalls: ToolCallLog[] = [];
   const deviceActions: DeviceAction[] = [];
   const toolResults: { name: string; result: unknown }[] = [];
-  const tools = [...(deps.tools ?? TOOL_DEFINITIONS), ...(deps.finish ? [deps.finish.definition] : [])];
+  const tools: ServerTool[] = [
+    ...(deps.tools ?? TOOL_DEFINITIONS),
+    ...(deps.finish ? [deps.finish.definition] : []),
+    ...(deps.serverTools ?? []),
+  ];
+  // Every response of this turn, for web sources (search results can come before a client tool round).
+  const turn: Anthropic.Beta.Messages.BetaContentBlock[][] = [];
+  // Web tools' dynamic filtering runs in a code-execution container; later requests reuse it.
+  let container: string | undefined;
 
   for (let step = 0; step < MAX_STEPS; step++) {
     const response = await deps.createMessage({
@@ -92,7 +142,10 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
       // Retry policy declines on a fallback model instead of failing the turn.
       betas: ["server-side-fallback-2026-07-01"],
       fallbacks: "default",
+      ...(container ? { container } : {}),
     });
+    if (response.container?.id) container = response.container.id;
+    turn.push(response.content);
 
     if (response.stop_reason === "refusal") {
       return { reply: "I can't help with that one.", toolCalls, deviceActions, stopReason: "refusal", toolResults };
@@ -104,9 +157,11 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
       continue;
     }
 
+    // Only client tools; server_tool_use blocks (web search) already ran and stay in the content as is.
     const toolUses = response.content.filter((b): b is Anthropic.Beta.Messages.BetaToolUseBlock => b.type === "tool_use");
     if (response.stop_reason !== "tool_use" || toolUses.length === 0) {
-      return { reply: textOf(response.content), toolCalls, deviceActions, stopReason: response.stop_reason, toolResults };
+      const sources = collectSources(response.content, turn);
+      return { reply: textOf(response.content, sources), toolCalls, deviceActions, stopReason: response.stop_reason, toolResults, sources };
     }
 
     messages.push({ role: "assistant", content: response.content });
@@ -149,12 +204,79 @@ export function clipResult(s: string): string {
     : `${s.slice(0, MAX_TOOL_RESULT_CHARS)}… [cut: result too large; ask for a shorter date range or fewer rows]`;
 }
 
-function textOf(content: Anthropic.Beta.Messages.BetaContentBlock[]): string {
-  return content
-    .filter((b): b is Anthropic.Beta.Messages.BetaTextBlock => b.type === "text")
-    .map((b) => b.text)
-    .join("\n")
-    .trim();
+type Block = Anthropic.Beta.Messages.BetaContentBlock;
+
+/**
+ * The reply text. Adjacent text blocks are one passage (citations split a sentence into blocks), so they
+ * are joined directly; passages separated by tool blocks get a newline. A cited block ends with its
+ * footnote markers ("[1][2]", matching `sources`); raw citation data never reaches the text.
+ */
+function textOf(content: Block[], sources: Source[] = []): string {
+  const index = new Map(sources.map((s, i) => [urlKey(s.url), i + 1]));
+  const passages: string[] = [];
+  let current: string | null = null;
+  let lastMarks = "";
+  for (const b of content) {
+    if (b.type !== "text") {
+      if (current !== null) passages.push(current);
+      current = null;
+      lastMarks = "";
+      continue;
+    }
+    let text = b.text;
+    const nums = [...new Set((b.citations ?? []).flatMap((c) => {
+      const n = c.type === "web_search_result_location" ? index.get(urlKey(c.url) ?? "") : undefined;
+      return n ? [n] : [];
+    }))].sort((x, y) => x - y);
+    const marks = nums.map((n) => `[${n}]`).join("");
+    if (marks && marks !== lastMarks) text = text.replace(/(\s*)$/, ` ${marks}$1`);
+    if (marks) lastMarks = marks;
+    current = (current ?? "") + text;
+  }
+  if (current !== null) passages.push(current);
+  return passages.map((p) => p.trim()).filter(Boolean).join("\n").trim();
+}
+
+/** A dedupe key for a web URL (no fragment, no trailing slash), or null for anything but http(s). */
+function urlKey(url: string): string | null {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "https:" && u.protocol !== "http:") return null;
+    u.hash = "";
+    return u.toString().replace(/\/$/, "");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The reply's web sources, deduped by URL: pages the final text cites (in citation order), then pages
+ * read with web_fetch this turn. If nothing was cited or fetched, the first search results instead.
+ */
+export function collectSources(final: Block[], turn: Block[][]): Source[] {
+  const out: Source[] = [];
+  const seen = new Set<string>();
+  const add = (url: string | null | undefined, title: string | null | undefined, cap = MAX_SOURCES) => {
+    const key = url ? urlKey(url) : null;
+    if (!key || seen.has(key) || out.length >= cap) return;
+    seen.add(key);
+    const t = (title ?? "").replace(/\s+/g, " ").trim().slice(0, 200);
+    out.push({ title: t || new URL(key).hostname.replace(/^www\./, ""), url: key });
+  };
+  for (const b of final) {
+    if (b.type !== "text") continue;
+    for (const c of b.citations ?? []) if (c.type === "web_search_result_location") add(c.url, c.title);
+  }
+  for (const b of turn.flat()) {
+    if (b.type === "web_fetch_tool_result" && b.content.type === "web_fetch_result") add(b.content.url, b.content.content.title);
+  }
+  if (out.length) return out;
+  for (const b of turn.flat()) {
+    if (b.type === "web_search_tool_result" && Array.isArray(b.content)) {
+      for (const r of b.content) add(r.url, r.title, MAX_UNCITED_SOURCES);
+    }
+  }
+  return out;
 }
 
 // Rebuild prior turns from stored ai_messages (text only, oldest first). Consecutive

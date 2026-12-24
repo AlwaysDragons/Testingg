@@ -1,4 +1,6 @@
 # Changelog (auto-improve loop)
+- Chat: the assistant can search the web. Questions about dates, schedules, prices, hours, how-tos or local info ("when does Jeff State post grades?") are looked up instead of "I can't browse the web"; it reads a result page when the snippet isn't enough, answers in a line or two with [1]-style markers, and can then set a reminder for the date it found. Your own tasks, workouts, calendar and money still come from your data, never the web.
+- Chat: replies that used the web return their sources (title and link, up to 8, in [1] order) for the app to show under the reply. Server setting AI_WEB_SEARCH=off turns web search off; it is on by default. Each search costs $10 per 1,000 on your Anthropic bill plus the tokens of the results; at most 5 searches and 3 page reads per message.
 - Widgets (review pass 2): a date-only to-do due tomorrow no longer shows as due today on the Tasks widget.
 - Widgets: after midnight, iPhone Tasks, Tasks left, Overdue and Today widgets say "Open Forge to refresh" instead of showing yesterday's list as today's; opening Forge on a new day always rewrites them.
 - Widgets: the iPhone Tasks widget's "Reminders only" and "To-dos only" counts include overdue reminders in the right one, and checking off an overdue reminder lowers the overdue count.
