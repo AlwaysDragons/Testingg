@@ -1,7 +1,8 @@
 import SwiftUI
 
-/// Health area → Overview: readiness with its reasons, today's body signals with their dates,
-/// nutrition today, and when Apple Health last synced. Old readings are never shown as current.
+/// Health area → Overview: current signals first (steps today + 7 days), readiness with its reasons,
+/// one "Fix Apple Health" card for everything stale, nutrition today, and when Apple Health last synced.
+/// Old readings are never shown as current.
 struct HealthOverviewSections: View {
     @Environment(AppModel.self) private var model
     @Environment(LifeStore.self) private var store
@@ -10,26 +11,16 @@ struct HealthOverviewSections: View {
 
     var body: some View {
         let signals = HealthStatus.signals(health: model.health, stored: store.metrics(in: area))
-        RecoverySection(accent: accent)
+        // Lead with what Apple Health has now; everything it stopped sending is one "Fix Apple Health" card.
+        HealthTodaySection(signals: signals, accent: accent)
+        RecoverySection(accent: accent)   // the one place readiness is explained in full; elsewhere it's ReadinessLinkRow
+        FixAppleHealthSection(missing: HealthPage.missing(signals))
         Section {
-            ForEach(signals) { s in signalRow(s) }
             NavigationLink { MeasurementsView() } label: { ListRow(title: "Measurements", symbol: "ruler") }
         } header: { SectionHeader(title: "Body") }
         .listRowBackground(DS.Palette.surface)
         nutrition
-        HealthSyncSection(signals: signals)
-    }
-
-    private func signalRow(_ s: HealthStatus.Signal) -> some View {
-        let subtitle: String
-        if let d = s.latestDate {
-            subtitle = s.isFresh ? Summaries.relative(d, now: Date()).capitalizedFirst : "No data since \(d.formatted(.dateTime.month(.abbreviated).day().year()))"
-        } else {
-            subtitle = "No data yet"
-        }
-        let value = s.isFresh ? s.latestValue.map { HealthFormat.value(s.metric, $0, lbs: model.useLbs) } : nil
-        return ListRow(title: s.name, subtitle: subtitle) { RowValue(text: value ?? "–") }
-            .accessibilityElement(children: .combine)
+        HealthSyncSection(signals: signals, includeFix: false)
     }
 
     @ViewBuilder
@@ -55,9 +46,11 @@ struct HealthSyncSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let signals: [HealthStatus.Signal]
+    /// False where a `FixAppleHealthSection` already shows the fix (no second set of the same buttons).
+    var includeFix = true
 
     var body: some View {
-        let stale = HealthStatus.staleLine(signals)
+        let stale = includeFix ? HealthStatus.staleLine(signals) : nil
         Section {
             HStack {
                 VStack(alignment: .leading, spacing: DS.Space.xs) {
