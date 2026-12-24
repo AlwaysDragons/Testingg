@@ -128,3 +128,11 @@
 - Chat: Close button, mic for dictation, Stop while answering, day-aware suggestions, long-press to copy, edit or retry, clearer errors with Retry.
 - Chat history (new chat, saved chats, rename, delete with confirmation, search): turns on once the new chat_threads migration is applied.
 - Home: an Inbox count appears in the toolbar while captures wait to be filed.
+- Metric names read properly everywhere ("HRV", "Resting heart rate", "Active energy", "Sleep").
+- Health card always shows readiness, or "–" with "Not enough data"; Gym card reads "0/3 workouts this week" without "· push".
+- Health Overview: readiness with reasons, each body signal with its latest date ("No data since Oct 29"), nutrition, measurements, last synced and Sync now, and a fix path when data stops arriving.
+- Charts: one remembered range, a real time axis, "N days of data", bars for totals and dots for readings, Latest with average and change; empty charts collapse to one line.
+- Gym tabs are Today, History and Progress (from Hevy, not "No metrics yet"); weekly volume shows units, values on tap and rest weeks at zero; PRs show previous best, date and gain. Health tabs are Overview, Trends and Log.
+- Logs can be edited, carry a number and date, and deleting an item asks first.
+- Item editor: title, Done, due and notes first, the rest under More; status, progress and Done stay consistent; repeat options; tag chips.
+- Measurements default to your units, prefill the last value, take a date and several at once, and show change since last time. Progress photos stay on this device unless you turn on private cloud backup.
