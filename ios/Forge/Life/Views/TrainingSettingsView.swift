@@ -88,7 +88,7 @@ struct TrainingSettingsView: View {
                 Picker("Model", selection: $model.aiModel) {
                     ForEach(ClaudeClient.models, id: \.id) { Text($0.name).tag($0.id) }
                 }
-                TextField("Goals and notes (e.g. lean bulk, bad left shoulder)", text: $model.goals, axis: .vertical)
+                TextField("Goals and notes (e.g. lean bulk, bad left shoulder)", text: $model.goals, prompt: Text.dsPrompt("Goals and notes (e.g. lean bulk, bad left shoulder)"), axis: .vertical)
                     .lineLimit(2...5)
             } header: { Text("Gym coach") } footer: {
                 Text("Uses your Claude key from API keys.")
