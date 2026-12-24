@@ -17,6 +17,7 @@ struct WidgetMenuHandlers {
     var resize: (ForgeWidgetSize) -> Void
     var configure: () -> Void
     var hide: () -> Void
+    var editHome: () -> Void
 }
 
 /// The suggestion the Assistant widget shows, cached on this phone for a few hours.
@@ -362,6 +363,7 @@ struct WidgetHost: View {
                     } label: { Label("Resize", systemImage: "arrow.up.left.and.arrow.down.right") }
                 }
                 Button("Configure", systemImage: "slider.horizontal.3") { menu.configure() }
+                Button("Edit Home", systemImage: "square.grid.2x2") { menu.editHome() }
                 Button("Hide from Home", systemImage: "eye.slash", role: .destructive) { menu.hide() }
             }
         }
