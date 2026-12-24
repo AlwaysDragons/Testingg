@@ -39,6 +39,8 @@ enum DS {
         static let m: CGFloat = 16
         static let l: CGFloat = 24
         static let xl: CGFloat = 32
+        /// Padding for the one most important card on a screen, so it carries more weight than the rest.
+        static let hero: CGFloat = 24
     }
 
     // MARK: Shape

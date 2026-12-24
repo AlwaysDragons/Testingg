@@ -237,7 +237,7 @@ struct TodayStrip: View {
             cell(today.remindersAhead, "reminders", color: DS.Palette.primary)
             cell(today.habitsLeft, "habits left", color: DS.Palette.primary)
         }
-        .dsCard(padding: DS.Space.m)
+        .dsCard(padding: DS.Space.hero)   // Home's most important card when there's no overview
         .animation(DS.Motion.spring, value: [today.dueToday, today.allOverdue, today.remindersAhead, today.habitsLeft])
     }
 

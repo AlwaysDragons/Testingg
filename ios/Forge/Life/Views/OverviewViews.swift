@@ -20,7 +20,7 @@ struct OverviewCard: View {
             }
         }
         .padding(.vertical, -DS.Space.xs)
-        .dsCard(padding: DS.Space.m)
+        .dsCard(padding: DS.Space.hero)   // Home's most important card
     }
 }
 
