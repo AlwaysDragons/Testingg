@@ -15,7 +15,9 @@ enum DS {
         /// Inputs and pressed states: one more step.
         static let raised = Color(light: 0xEDEDEF, dark: 0x26262A)
         static let primary = Color.primary
-        static let secondary = Color.secondary
+        /// Secondary text. Opaque so it meets 4.5:1 on background, surface and raised in both modes
+        /// (system `.secondary` measured 3.2–3.4:1 in light mode).
+        static let secondary = Color(light: 0x6A6A6F, dark: 0x98989F)
         /// Default accent when an area has none.
         static let accent = Color(rgb: RGB(hex: AreaPalette.fallback)!)
         // Status colors signal meaning only (done, behind, overdue).
