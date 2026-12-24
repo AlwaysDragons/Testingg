@@ -6,6 +6,7 @@ import UIKit
 
 struct PeopleView: View {
     @Environment(AdminStore.self) private var admin
+    @Environment(LifeStore.self) private var store
     @State private var editing: Person?
     @State private var showNew = false
     /// Friend tracker quick-add: type a name, press return, say what you did.
@@ -31,7 +32,10 @@ struct PeopleView: View {
                 }
                 if !trimmed.isEmpty, !admin.friends.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
                     Button(action: logTyped) {
-                        ListRow(title: "Log time with \u{201C}\(trimmed)\u{201D}", subtitle: "New person", symbol: "plus")
+                        HStack(spacing: DS.Space.sm) {
+                            DSIconBadge(symbol: "plus", color: DS.Palette.area(.people))
+                            ListRow(title: "Log time with \u{201C}\(trimmed)\u{201D}", subtitle: "New person")
+                        }
                     }
                     .buttonStyle(.plain)
                 }
@@ -42,8 +46,12 @@ struct PeopleView: View {
                 if !admin.birthdays.isEmpty {
                     Section {
                         ForEach(admin.birthdays, id: \.self) { b in
-                            ListRow(title: b.name, subtitle: b.turns.map { "Turns \($0)" }, symbol: "gift") {
-                                RowValue(text: LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next)
+                            HStack(spacing: DS.Space.sm) {
+                                DSIconBadge(symbol: "gift", color: DS.Palette.area(.people))
+                                ListRow(title: b.name, subtitle: b.turns.map { "Turns \($0)" }) {
+                                    DSChip(LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next,
+                                           color: DS.Palette.area(.people))
+                                }
                             }
                         }
                     } header: { SectionHeader(title: "Upcoming birthdays") }
@@ -59,7 +67,12 @@ struct PeopleView: View {
                 let rest = admin.friends.filter { !$0.due }
                 Section {
                     if admin.people.isEmpty {
-                        EmptyState(symbol: "person.2", title: "No people yet", message: "Birthdays get a reminder the day before.", actionTitle: "Add someone") { showNew = true }
+                        if store.hasLoaded {
+                            DSEmptyState(symbol: "person.2", title: "No people yet", message: "Birthdays get a reminder the day before.",
+                                         color: DS.Palette.area(.people), actionTitle: "Add someone") { showNew = true }
+                        } else {
+                            ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
+                        }
                     }
                     ForEach(rest) { f in friendRow(f) }
                 } header: { if !rest.isEmpty { SectionHeader(title: "In touch") } }
@@ -70,7 +83,7 @@ struct PeopleView: View {
         .dsScreen()
         .navigationTitle("People")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add person") } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("Add person") } }
         .sheet(item: $editing) { PersonEditor(person: $0) }
         .sheet(isPresented: $showNew) { PersonEditor(person: nil) }
         .sheet(item: $logging) { QuickLogSheet(target: $0) { query = "" } }
@@ -95,7 +108,7 @@ struct PeopleView: View {
                     if let p = admin.people.first(where: { $0.id == f.id }) { Task { await admin.logContact(p) } }
                 }
                 .tint(DS.Palette.positive)
-                Button("Log", systemImage: "plus.bubble") { log(f) }.tint(DS.Palette.accent)
+                Button("Log", systemImage: "plus.bubble") { log(f) }.tint(DS.Palette.area(.people))
             }
             .swipeActions(edge: .trailing) {
                 if let p = admin.people.first(where: { $0.id == f.id }) {
@@ -201,6 +214,7 @@ struct PersonEditor: View {
 
 struct DocumentsView: View {
     @Environment(AdminStore.self) private var admin
+    @Environment(LifeStore.self) private var store
     @State private var editing: LifeDocument?
     @State private var showNew = false
     @State private var opening: URL?
@@ -209,7 +223,12 @@ struct DocumentsView: View {
         List {
             if admin.documents.isEmpty {
                 Section {
-                    EmptyState(symbol: "doc", title: "No documents yet", message: "Note where things are and when they expire.", actionTitle: "Add") { showNew = true }
+                    if store.hasLoaded {
+                        DSEmptyState(symbol: "doc", title: "No documents yet", message: "Note where things are and when they expire.",
+                                     actionTitle: "Add document") { showNew = true }
+                    } else {
+                        ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1).padding(.vertical, DS.Space.xs) }
+                    }
                 }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -225,7 +244,7 @@ struct DocumentsView: View {
         .dsScreen()
         .navigationTitle("Documents")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Add document") } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("Add document") } }
         .sheet(item: $editing) { DocumentEditor(document: $0) }
         .sheet(isPresented: $showNew) { DocumentEditor(document: nil) }
         .refreshable { await admin.reload() }
@@ -234,14 +253,32 @@ struct DocumentsView: View {
     private func docRow(_ d: LifeDocument) -> some View {
         let expires = d.expiresAt.flatMap(LifeCoding.parse)
         let soon = expires.map { $0.timeIntervalSinceNow < 30 * 86_400 } ?? false
+        let expired = expires.map { $0 < Date() } ?? false
         return Button { editing = d } label: {
-            ListRow(title: d.title, subtitle: d.locationNote, symbol: d.filePath == nil ? "doc" : "doc.richtext") {
-                if let expires { RowValue(text: "Expires " + expires.formatted(date: .abbreviated, time: .omitted), color: soon ? DS.Palette.warning : DS.Palette.secondary) }
+            HStack(spacing: DS.Space.sm) {
+                DSIconBadge(symbol: d.filePath == nil ? "doc" : "doc.richtext", color: expired ? DS.Palette.critical : soon ? DS.Palette.warning : DS.Palette.accent)
+                // Where it is wraps to the detail line; the expiry is the one status chip.
+                ListRow(title: d.title, subtitle: d.locationNote ?? expires.map { "Expires " + $0.formatted(date: .abbreviated, time: .omitted) }) {
+                    if let expires {
+                        if expired { DSChip(urgency: .urgent, text: "Expired") }
+                        else if soon { DSChip(urgency: .attention, text: expires.formatted(.dateTime.month(.abbreviated).day())) }
+                        else { DSChip(expires.formatted(.dateTime.month(.abbreviated).year())) }
+                    }
+                }
             }
         }
         .buttonStyle(.plain)
+        .accessibilityHint("Edit")
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { Task { await admin.delete(d) } }
+        }
+        .swipeActions(edge: .leading) {
+            if d.filePath != nil {
+                Button("Open", systemImage: "arrow.up.forward.square") {
+                    Task { if let url = await admin.fileURL(d) { _ = await UIApplication.shared.open(url) } }
+                }
+                .tint(DS.Palette.accent)
+            }
         }
         .contextMenu {
             if d.filePath != nil {
@@ -337,6 +374,7 @@ struct ShoppingListView: View {
     let area: Area
     @State private var list = "Groceries"
     @State private var newItem = ""
+    @FocusState private var addFocused: Bool
 
     private var lists: [String] {
         Array(Set(store.items(in: area).map(Admin.list) + ["Groceries"])).sorted()
@@ -349,27 +387,36 @@ struct ShoppingListView: View {
         List {
             Section {
                 TextField("Add to \(list)", text: $newItem, prompt: Text.dsPrompt("Add to \(list)"))
+                    .focused($addFocused)
                     .autocorrectionDisabled()   // Return must not swap the typed text for a suggestion
                     .submitLabel(.done)
                     .onSubmit(add)
             }
             .listRowBackground(DS.Palette.surface)
             if items.isEmpty {
-                Section { EmptyState(symbol: "cart", title: "\(list) is empty", message: "Type above and press return to add.") }
-                    .listRowBackground(DS.Palette.surface)
+                Section {
+                    DSEmptyState(symbol: "cart", title: "\(list) is empty", actionTitle: "Add an item") { addFocused = true }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             Section {
                 ForEach(open) { item in
                     Button {
                         DS.Haptics.tap()
                         Task { await store.setDone(item, true) }
-                    } label: { ListRow(title: item.title, symbol: "circle") }
+                    } label: { ListRow(title: item.title, symbol: "circle", accent: DS.Palette.secondary) }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(item.title)
+                    .accessibilityHint("Marks it as in the cart")
+                    .swipeActions(edge: .leading) {
+                        Button("Got it", systemImage: "checkmark") { DS.Haptics.tap(); Task { await store.setDone(item, true) } }
+                            .tint(DS.Palette.positive)
+                    }
                     .swipeActions(edge: .trailing) {
                         Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.delete(item) } }
                     }
                 }
-            }
+            } header: { if !open.isEmpty { SectionHeader(title: "To get · \(open.count)") } }
             .listRowBackground(DS.Palette.surface)
             if !done.isEmpty {
                 Section {
@@ -378,8 +425,13 @@ struct ShoppingListView: View {
                             ListRow(title: item.title, symbol: "checkmark.circle.fill", accent: DS.Palette.positive, isDone: true)
                         }
                         .buttonStyle(.plain)
+                        .accessibilityHint("Puts it back on the list")
+                        .swipeActions(edge: .trailing) {
+                            Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.delete(item) } }
+                        }
                     }
                     Button("Clear checked") { Task { for i in done { await store.delete(i) } } }
+                        .buttonStyle(.dsQuiet(size: .small))
                 } header: { SectionHeader(title: "In the cart") }
                 .listRowBackground(DS.Palette.surface)
             }
@@ -394,7 +446,7 @@ struct ShoppingListView: View {
                     Picker("List", selection: $list) { ForEach(lists, id: \.self) { Text($0).tag($0) } }
                     Button("New list", systemImage: "plus") { list = "List \(lists.count + 1)" }
                     ShareLink(item: Admin.shareText(list: list, items: open)) { Label("Share list", systemImage: "square.and.arrow.up") }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                 .accessibilityLabel("List options")
             }
         }
@@ -427,15 +479,25 @@ struct TravelView: View {
             .sorted { ($0.data["start"]?.string ?? "") > ($1.data["start"]?.string ?? "") }
         List {
             if trips.isEmpty {
-                Section { EmptyState(symbol: "airplane", title: "No trips yet", message: "Plan a trip and pack from a reusable list.", actionTitle: "New trip") { showNew = true } }
-                    .listRowBackground(DS.Palette.surface)
+                Section {
+                    DSEmptyState(symbol: "airplane", title: "No trips yet", message: "Plan a trip and pack from a reusable list.",
+                                 actionTitle: "New trip") { showNew = true }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             Section {
                 ForEach(trips) { t in
                     NavigationLink { TripView(area: area, trip: t) } label: {
                         let packed = store.children(of: t)
-                        ListRow(title: t.title, subtitle: tripDates(t), symbol: "airplane") {
-                            if !packed.isEmpty { RowValue(text: "\(packed.filter(\.isDone).count)/\(packed.count) packed") }
+                        let done = packed.filter(\.isDone).count
+                        HStack(spacing: DS.Space.sm) {
+                            DSIconBadge(symbol: "airplane", color: DS.Palette.area(for: area))
+                            ListRow(title: t.title, subtitle: tripDates(t)) {
+                                if !packed.isEmpty {
+                                    DSChip("\(done)/\(packed.count) packed", symbol: done == packed.count ? "checkmark" : nil,
+                                           color: done == packed.count ? DS.Palette.positive : DS.Palette.secondary)
+                                }
+                            }
                         }
                     }
                 }
@@ -446,7 +508,7 @@ struct TravelView: View {
         .dsScreen()
         .navigationTitle("Travel")
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("New trip") } }
+        .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("New trip") } }
         .sheet(isPresented: $showNew) { NewTripSheet(area: area) }
     }
 
@@ -545,12 +607,20 @@ private struct TripView: View {
                                 accent: p.isDone ? DS.Palette.positive : DS.Palette.secondary, isDone: p.isDone)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(p.title)
+                    .accessibilityValue(p.isDone ? "Packed" : "Not packed")
                     .swipeActions(edge: .trailing) {
                         Button("Delete", systemImage: "trash", role: .destructive) { Task { await store.delete(p) } }
                     }
                 }
             } header: {
-                SectionHeader(title: packing.isEmpty ? "Packing list" : "Packing · \(packing.filter(\.isDone).count)/\(packing.count)")
+                VStack(alignment: .leading, spacing: DS.Space.s) {
+                    SectionHeader(title: packing.isEmpty ? "Packing list" : "Packing · \(packing.filter(\.isDone).count)/\(packing.count)")
+                    if !packing.isEmpty {
+                        DSProgressBar(progress: Double(packing.filter(\.isDone).count) / Double(packing.count), color: DS.Palette.area(for: current))
+                            .padding(.horizontal, DS.Space.xs)
+                    }
+                }
             }
             .listRowBackground(DS.Palette.surface)
         }
@@ -566,7 +636,7 @@ private struct TripView: View {
                         Button("Add “\(name)” list") { addTemplate(templates[name] ?? [], existing: packing) }
                     }
                     if !packing.isEmpty { Button("Save as reusable list", systemImage: "square.and.arrow.down") { showSaveTemplate = true } }
-                } label: { Image(systemName: "ellipsis") }
+                } label: { Image(systemName: "ellipsis").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                 .accessibilityLabel("Packing list options")
             }
         }
@@ -602,7 +672,10 @@ struct AdminAreaHost<Content: View>: View {
 
     var body: some View {
         Group {
-            if let area = store.area(area?.id) ?? area { content(area) } else { ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity).dsScreen() }
+            if let area = store.area(area?.id) ?? area { content(area) } else {
+                // Skeleton while the area is found or created, instead of a lone spinner.
+                ScrollView { DSSkeleton(lines: 4).dsCard().padding(DS.Space.m) }.dsScreen()
+            }
         }
         .task { if area == nil { area = await store.adminArea(named: name, icon: icon) } }
     }

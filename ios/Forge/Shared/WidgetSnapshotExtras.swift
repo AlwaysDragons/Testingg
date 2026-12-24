@@ -108,7 +108,7 @@ extension WidgetSnapshot {
 
 /// Pay earned so far in a shift: the shift's estimated pay spread evenly over its length.
 /// Before the start it's 0; after the end it's the whole estimate. Never more than the estimate.
-enum ShiftPay {
+enum ShiftEarnings {
     static func earned(pay: Double, start: Date, end: Date, at date: Date) -> Double {
         let length = end.timeIntervalSince(start)
         guard length > 0, pay.isFinite, pay > 0 else { return 0 }

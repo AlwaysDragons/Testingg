@@ -305,6 +305,8 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         var inboxCount = 0
         /// nil without Calendar access (never a made-up $0).
         var paycheck: PaycheckEstimate? = nil
+        /// Income this month (YMCA pay, Lawn Bros); nil or empty when neither source is connected.
+        var income: MoneyIncome.Month? = nil
     }
 
     func card(_ i: Inputs, calendar: Calendar = .current) -> HomeCards.Card {
@@ -332,6 +334,15 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
             let line = first.map { f in f.name + (f.daysSince.map { ", \($0) day\($0 == 1 ? "" : "s")" } ?? "") } ?? "Everyone's up to date"
             return HomeCards.Card(hero: Hero(value: "\(due.count)", label: "to reach out to", secondary: line))
         case .money:
+            // Income known: net = income − spent, with both shown (sources are on the Money page).
+            if let inc = i.income, !inc.isEmpty {
+                let currency = i.budget?.currency ?? "USD"
+                let spent = i.budget?.spent ?? inc.expenses ?? 0
+                let net = inc.income - spent
+                return HomeCards.Card(hero: Hero(value: Summaries.money(net, currency), label: "net this month",
+                                                 secondary: Summaries.money(inc.income, currency) + " in · " + Summaries.money(spent, currency) + " out",
+                                                 status: net < 0 ? .overdue : .none))
+            }
             guard let b = i.budget else { return HomeCards.Card(hero: Hero(value: "–", label: "spent this month", secondary: "No spending yet")) }
             let currency = b.currency ?? "USD"
             let line = b.monthlyBudget.map { "of " + Summaries.money($0, currency) } ?? b.daysLeft.map { "\($0) days left" }
@@ -359,8 +370,11 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         case .paycheck:
             guard let p = i.paycheck else { return HomeCards.Card(hero: Hero(value: "–", label: "next paycheck", secondary: "Allow Calendar to estimate")) }
             let day = p.payday.formatted(.dateTime.month(.abbreviated).day())
-            return HomeCards.Card(hero: Hero(value: PaycheckLogic.money(p.gross), label: "on " + day,
-                                             secondary: p.shifts.isEmpty ? "No shifts found yet" : PaycheckLogic.summary(shifts: p.shifts.count, hours: p.hours)))
+            // Only ended shifts are earned; with shifts still ahead the total is labeled a projection.
+            let split = PaycheckLogic.split(p, at: i.now)
+            return HomeCards.Card(hero: Hero(value: PaycheckLogic.money(p.gross), label: (split.isFinal ? "on " : "projected for ") + day,
+                                             secondary: p.shifts.isEmpty ? "No shifts found yet"
+                                                : PaycheckLogic.earnedVsProjected(split) ?? PaycheckLogic.summary(shifts: p.shifts.count, hours: p.hours)))
         }
     }
 

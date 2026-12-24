@@ -15,6 +15,7 @@ struct MoneySection: View {
 
     var body: some View {
         monthSection
+        incomeSection
         budgetsSection
         subscriptionsSection
         savingsSection
@@ -30,13 +31,54 @@ struct MoneySection: View {
     private var monthSection: some View {
         let s = money.status
         Section {
-            StatView(value: Summaries.money(s?.spent ?? 0, currency), label: "Spent this month",
-                     secondary: s?.monthlyBudget.map { "of \(Summaries.money($0, currency)) · \(s?.daysLeft ?? 0) days left" })
-            Button("Add expense") { showExpense = true }
+            VStack(alignment: .leading, spacing: DS.Space.sm) {
+                HStack(alignment: .top, spacing: DS.Space.sm) {
+                    DSIconBadge(symbol: DSArea.money.symbol, color: accent)
+                    Text("Spent this month").font(DS.Typo.headline)
+                    Spacer(minLength: DS.Space.s)
+                    if let s, let budget = s.monthlyBudget, s.spent > budget { DSChip(urgency: .urgent, text: "Over budget") }
+                }
+                DSNumber(value: Summaries.money(s?.spent ?? 0, currency))
+                if let s, let budget = s.monthlyBudget, budget > 0 {
+                    DSProgressBar(progress: s.spent / budget, color: s.spent > budget ? DS.Palette.critical : accent,
+                                  accessibilityText: "\(Summaries.money(s.spent, currency)) of \(Summaries.money(budget, currency))")
+                    Text("of \(Summaries.money(budget, currency)) · \(s.daysLeft ?? 0) days left")
+                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                }
+            }
+            .padding(.vertical, DS.Space.xs)
+            .dsSkeleton(s == nil && !store.hasLoaded)   // placeholder blocks until the first load, not a $0
+            Button("Add expense", systemImage: "plus") { showExpense = true }
+                .buttonStyle(.dsPrimary(accent))
+                .listRowSeparator(.hidden)
                 // Each sheet hangs off the row that opens it: on a Section it would attach to every row.
                 .sheet(isPresented: $showExpense) { ExpenseSheet(categories: categories) }
         }
         .listRowBackground(DS.Palette.surface)
+    }
+
+    /// Income this month (YMCA pay, Lawn Bros) and net = income − spent. Each line says where it comes from.
+    @ViewBuilder
+    private var incomeSection: some View {
+        let spent = money.status?.spent ?? Summaries.monthTotal("expense", store.metrics(in: area), now: Date(), calendar: .current)
+        let income = MoneyIncome.current(expenses: spent)
+        if !income.isEmpty {
+            Section {
+                ForEach(income.lines) { line in
+                    ListRow(title: line.label, subtitle: [line.source, line.detail].compactMap { $0 }.joined(separator: "\n"), symbol: line.id == "ymca" ? "dollarsign.circle" : "leaf") {
+                        RowValue(text: Summaries.money(line.amount, currency))
+                    }
+                }
+                if let net = income.net {
+                    ListRow(title: "Net this month", subtitle: "\(Summaries.money(income.income, currency)) in − \(Summaries.money(spent, currency)) spent") {
+                        RowValue(text: Summaries.money(net, currency), color: net < 0 ? DS.Palette.critical : DS.Palette.primary)
+                    }
+                }
+            } header: { SectionHeader(title: "Income this month") } footer: {
+                Text("YMCA pay is gross, estimated from your Calendar shifts. Lawn Bros counts jobs marked completed.")
+            }
+            .listRowBackground(DS.Palette.surface)
+        }
     }
 
     @ViewBuilder
@@ -57,10 +99,13 @@ struct MoneySection: View {
         let budget = c.budget ?? 0
         let over = c.spent > budget
         return VStack(spacing: DS.Space.xs) {
-            ProgressRing(progress: budget > 0 ? c.spent / budget : 0, accent: over ? DS.Palette.critical : accent, lineWidth: 5, size: 48)
-            Text(c.category.capitalizedFirst).font(DS.Typo.caption)
-            Text(Summaries.money(c.left ?? 0, currency) + " left").font(DS.Typo.caption)
+            // Red only when a category is over budget (a problem); otherwise the Money gold.
+            DSRing(progress: budget > 0 ? c.spent / budget : 0, color: over ? DS.Palette.critical : accent, size: 48)
+            Text(c.category.capitalizedFirst).font(DS.Typo.caption).dsLineLimit(2).multilineTextAlignment(.center)
+            Text(over ? Summaries.money(c.spent - budget, currency) + " over" : Summaries.money(c.left ?? 0, currency) + " left")
+                .font(DS.Typo.caption).monospacedDigit()
                 .foregroundStyle(over ? DS.Palette.critical : DS.Palette.secondary)
+                .dsLineLimit(1)
         }
         .accessibilityElement(children: .combine)
     }
@@ -69,15 +114,34 @@ struct MoneySection: View {
     private var subscriptionsSection: some View {
         Section {
             ForEach(money.subscriptions) { sub in
-                ListRow(title: sub.name, subtitle: sub.renewsOn.flatMap(LifeCoding.parse).map { "Renews " + $0.formatted(date: .abbreviated, time: .omitted) }) {
-                    RowValue(text: Summaries.money(sub.amount, sub.currency) + " / " + cycleLabel(sub.billingCycle))
+                let renews = sub.renewsOn.flatMap(LifeCoding.parse)
+                let soon = renews.map { $0.timeIntervalSinceNow < 7 * 86_400 } ?? false
+                HStack(spacing: DS.Space.sm) {
+                    DSIconBadge(symbol: "repeat", color: accent)
+                    // Amount and renewal on the detail line; one chip only when it renews this week.
+                    ListRow(title: sub.name,
+                            subtitle: ([Summaries.money(sub.amount, sub.currency) + " / " + cycleLabel(sub.billingCycle)]
+                                       + [renews.map { "Renews " + $0.formatted(date: .abbreviated, time: .omitted) }].compactMap { $0 })
+                                .joined(separator: " · ")) {
+                        if soon, let renews { DSChip(urgency: .attention, text: renews.formatted(.dateTime.month(.abbreviated).day())) }
+                    }
                 }
                 .swipeActions(edge: .trailing) {
                     Button("Delete", systemImage: "trash", role: .destructive) { Task { await money.delete(sub) } }
                 }
             }
-            Button("Add subscription") { showSubscription = true }
-                .sheet(isPresented: $showSubscription) { SubscriptionSheet() }
+            // One stable row, so its sheets stay attached when the empty state turns into a button.
+            VStack(alignment: .leading, spacing: 0) {
+                if money.subscriptions.isEmpty {
+                    DSEmptyState(symbol: "repeat", title: "No subscriptions yet", message: "Get a reminder before each renewal.",
+                                 color: accent, compact: true, actionTitle: "Add subscription") { showSubscription = true }
+                        .padding(.vertical, DS.Space.xs)
+                } else {
+                    Button("Add subscription", systemImage: "plus") { showSubscription = true }
+                        .buttonStyle(.dsQuiet(accent, size: .small))
+                }
+            }
+            .sheet(isPresented: $showSubscription) { SubscriptionSheet() }
         } header: {
             SectionHeader(title: money.subscriptions.isEmpty ? "Subscriptions" : "Subscriptions · \(Summaries.money(money.subscriptionsMonthly, currency)) a month")
         }
@@ -91,21 +155,38 @@ struct MoneySection: View {
             ForEach(goals) { g in
                 Button { addingTo = g } label: {
                     VStack(alignment: .leading, spacing: DS.Space.s) {
-                        HStack {
-                            Text(g.title).font(DS.Typo.body)
-                            Spacer()
-                            Text("\(Summaries.money(Savings.saved(g), currency)) of \(Summaries.money(Savings.target(g), currency))")
-                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit()
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(g.title).font(DS.Typo.body).dsLineLimit(2)
+                            Spacer(minLength: DS.Space.s)
+                            if Savings.progress(g) >= 1 { DSChip("Reached", symbol: "checkmark", color: DS.Palette.positive) }
                         }
-                        ProgressView(value: Savings.progress(g)).tint(accent)
+                        DSProgressBar(progress: Savings.progress(g), color: Savings.progress(g) >= 1 ? DS.Palette.positive : accent)
+                        Text("\(Summaries.money(Savings.saved(g), currency)) of \(Summaries.money(Savings.target(g), currency))")
+                            .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit().dsLineLimit(1)
                     }
                     .padding(.vertical, DS.Space.xs)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityElement(children: .combine)
+                .accessibilityHint("Add savings")
+                .swipeActions(edge: .leading) {
+                    Button("Add", systemImage: "plus") { addingTo = g }.tint(DS.Palette.positive)
+                }
             }
-            Button("New savings goal") { showGoal = true }
-                .sheet(isPresented: $showGoal) { SavingsGoalSheet(area: area) }
-                .sheet(item: $addingTo) { AddSavingsSheet(goal: $0, currency: currency) }
+            // One stable row, so its sheets stay attached when the empty state turns into a button.
+            VStack(alignment: .leading, spacing: 0) {
+                if goals.isEmpty {
+                    DSEmptyState(symbol: "banknote", title: "No savings goals yet", color: accent, compact: true,
+                                 actionTitle: "New savings goal") { showGoal = true }
+                        .padding(.vertical, DS.Space.xs)
+                } else {
+                    Button("New savings goal", systemImage: "plus") { showGoal = true }
+                        .buttonStyle(.dsQuiet(accent, size: .small))
+                }
+            }
+            .sheet(isPresented: $showGoal) { SavingsGoalSheet(area: area) }
+            .sheet(item: $addingTo) { AddSavingsSheet(goal: $0, currency: currency) }
         } header: { SectionHeader(title: "Savings") }
         .listRowBackground(DS.Palette.surface)
     }

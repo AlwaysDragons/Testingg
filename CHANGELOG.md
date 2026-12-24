@@ -208,3 +208,13 @@
 - Nutrition: one page with water, protein and calories against editable goals, quick water, recent meals with one-tap Repeat; water in fl oz when imperial is on.
 - New look: three surface levels with hairline edges, opaque readable cards, area signature colours (Lawn Bros green, Health pink, Gym coral...), red only for problems, new buttons/chips/rings/bars and loading/empty/stale/error states. Appearance: Automatic / Light / Dark; accent works on every background.
 - Layout: the ask bar and tab bar form one solid bottom area; the tab bar no longer collapses over rows; the top toolbar gets a solid background when scrolling.
+- Readiness shows "No data" instead of 100 without body data; bogus saved scores are hidden from Home, Health and Trends.
+- YMCA pay: Earned, In progress and Scheduled shifts, with a projected total; a shift under way no longer counts as worked.
+- Next workout comes from Hevy history (least recently trained push/pull/legs, 7+ days skipped flagged) with a one-line reason.
+- The briefing refreshes when an event starts or ends, a task is done, or the time of day changes.
+- Likely duplicate reminders and tasks can be linked or merged (never deleted); linked ones finish together.
+- Lawn Bros season plan is split into Overdue, This week and Later.
+- Money includes YMCA pay and Lawn Bros income this month, with net after expenses.
+- Water shows in fl oz when Pounds and inches is on.
+- New look on Reminders, People, Documents, Shopping, Travel, Money, Habits, Focus, Check-in, Weekly review, Journal, Plan my day, Settings, Areas, Chat and Measurements: area-coloured badges, one detail line and one chip per row, two-line wrapping, skeleton loading, one-button empty states, bottom actions in a solid dock.
+- Gym: the next workout's target weights follow the history-based pick (least recently trained split).

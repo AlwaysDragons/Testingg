@@ -231,7 +231,7 @@ struct PayWidgetView: View {
             if let cs = snapshot.currentShift(at: now) {
                 let s = cs.shift
                 if cs.inProgress {
-                    Text(money3(ShiftPay.earned(pay: s.pay, start: s.start, end: s.end, at: now)))
+                    Text(money3(ShiftEarnings.earned(pay: s.pay, start: s.start, end: s.end, at: now)))
                         .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit().privacySensitive()
                         .lineLimit(1).minimumScaleFactor(0.6)
                     Text("earned of \(money3(s.pay))").font(.caption).foregroundStyle(.secondary).privacySensitive().lineLimit(1)

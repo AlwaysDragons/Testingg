@@ -13,7 +13,7 @@ enum Phase3Timeline {
         if let midnight = calendar.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) { dates.insert(midnight) }
         for e in s.events ?? [] { dates.insert(e.start); dates.insert(e.end) }
         for t in s.openTasks { if let d = t.due, !t.isOverdue { dates.insert(d) } }
-        for sh in s.shifts ?? [] { ShiftPay.checkpoints(start: sh.start, end: sh.end, from: now).forEach { dates.insert($0) } }
+        for sh in s.shifts ?? [] { ShiftEarnings.checkpoints(start: sh.start, end: sh.end, from: now).forEach { dates.insert($0) } }
         let horizon = now.addingTimeInterval(24 * 60 * 60)
         return Array(dates.filter { $0 >= now && $0 <= horizon }.sorted().prefix(80))
     }

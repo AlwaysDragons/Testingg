@@ -41,6 +41,8 @@ enum Summaries {
         var weeklyTarget: Int?
         /// Gym only: today's readiness (0-100) for "skip or push today?".
         var readiness: Int?
+        /// Finance only: income this month (YMCA pay, Lawn Bros), see `MoneyIncome`.
+        var income: MoneyIncome.Month? = nil
     }
 
     // MARK: Hero stat
@@ -82,6 +84,14 @@ enum Summaries {
             }
         case "finance":
             let spent = monthTotal("expense", d.metrics, now: now, calendar: calendar)
+            // Income known (YMCA pay, Lawn Bros): net this month = income − expenses logged here.
+            if let income = d.income, !income.isEmpty {
+                let currency = config["currency"]?.string ?? "USD"
+                let net = income.income - spent
+                return Hero(value: money(net, currency), label: "net this month",
+                            secondary: "\(money(income.income, currency)) in · \(money(spent, currency)) out",
+                            status: net < 0 ? .overdue : .none)
+            }
             if spent > 0 || d.metrics.contains(where: { $0.name == "expense" }) {
                 let currency = config["currency"]?.string ?? "USD"
                 let budget = config["monthly_budget"]?.double
@@ -116,19 +126,22 @@ enum Summaries {
     /// Readiness when it's known for today (passed in, or today's stored "readiness" metric, which the app
     /// only writes when the score rests on recent body data); otherwise "–" with "Not enough data". Never a stale score.
     static func healthHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
-        let stored = d.metrics.filter { $0.name == "readiness" && calendar.isDate($0.recordedAt, inSameDayAs: now) }
+        // Only points with body data behind them (old builds saved training-load-only scores like 100).
+        let stored = ReadinessGate.supportedMetrics(d.metrics, calendar: calendar)
+            .filter { $0.name == "readiness" && calendar.isDate($0.recordedAt, inSameDayAs: now) }
             .max { $0.recordedAt < $1.recordedAt }.map { Int($0.value.rounded()) }
         let open = d.items.filter { !$0.isDone }.count
         let openLabel: String? = open == 0 ? nil : open == 1 ? "1 open item" : "\(open) open items"
         guard let score = d.readiness ?? stored else {
-            return Hero(value: "–", label: "readiness", secondary: ["Not enough data", openLabel].compactMap { $0 }.joined(separator: " · "))
+            return Hero(value: "–", label: "readiness", secondary: ["No data", openLabel].compactMap { $0 }.joined(separator: " · "))
         }
         return Hero(value: "\(score)", label: "readiness", secondary: openLabel, progress: Double(max(0, min(100, score))) / 100)
     }
 
     /// The first target logged today (else the first target): "80" with "g protein today" and "of 140 g".
-    static func nutritionHero(_ d: AreaData, now: Date, calendar: Calendar) -> Hero {
+    static func nutritionHero(_ d: AreaData, now: Date, calendar: Calendar, imperial: Bool = WaterUnits.imperial) -> Hero {
         let targets = Nutrition.targets(config: d.area.config, metrics: d.metrics, now: now, calendar: calendar)
+            .map { $0.inDisplayUnits(imperial: imperial) }   // water in fl oz when imperial is on
         guard let t = targets.first(where: { $0.today > 0 }) ?? targets.first else { return Hero(value: "–", label: "nothing yet") }
         return Hero(value: number(t.today), label: "\(t.unit) \(t.label.lowercased()) today",
                     secondary: "of \(number(t.goal)) \(t.unit) \(t.label.lowercased())",
@@ -152,9 +165,13 @@ enum Summaries {
                     secondary: booked == 0 ? nil : "\(booked) job\(booked == 1 ? "" : "s") booked")
     }
 
-    static func metricHero(_ name: String, _ metrics: [Metric]) -> Hero? {
+    static func metricHero(_ name: String, _ metrics: [Metric], imperial: Bool = WaterUnits.imperial) -> Hero? {
         let series = metrics.filter { $0.name == name }.sorted { $0.recordedAt < $1.recordedAt }
         guard let last = series.last else { return nil }
+        if WaterUnits.isMl(last.unit) {   // water: fl oz when imperial is on (stored in ml)
+            return Hero(value: WaterUnits.text(ml: last.value, imperial: imperial), label: label(forMetric: name),
+                        trend: series.suffix(14).map { WaterUnits.display(ml: $0.value, imperial: imperial) })
+        }
         return Hero(value: number(last.value) + (last.unit.map { unitSuffix($0) } ?? ""), label: label(forMetric: name),
                     trend: series.suffix(14).map(\.value))
     }

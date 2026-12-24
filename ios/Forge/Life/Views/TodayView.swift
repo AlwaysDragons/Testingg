@@ -44,6 +44,7 @@ struct TodayView: View {
             .navigationTitle("Today")
             .refreshable { await store.reloadAll() }
             .environment(undo)
+            .duplicateLinkSync()   // linked season-plan tasks and reminders finish together
             .safeAreaInset(edge: .bottom) { UndoBar(undo: undo) }
             .sheet(item: $editingReminder) { ReminderEditor(reminder: $0) }
             .sheet(isPresented: $showPlan) { PlanDaySheet() }
@@ -105,6 +106,18 @@ struct TodayView: View {
                         SectionHeader(title: "Overdue", actionTitle: "Review \(overdueReminders.count)") {
                             reviewQueue = OverdueQueue(ids: overdueReminders.map(\.id))
                         }
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+
+            // The same work entered as a reminder and a to-do / season task: review, never auto-deleted.
+            let duplicates = DuplicateActions.pairs(store: store).count
+            if duplicates > 0 {
+                Section {
+                    NavigationLink { DuplicateReviewView() } label: {
+                        ListRow(title: duplicates == 1 ? "1 possible duplicate" : "\(duplicates) possible duplicates",
+                                subtitle: "Link or merge them so they finish together", symbol: "square.on.square")
                     }
                 }
                 .listRowBackground(DS.Palette.surface)

@@ -28,6 +28,8 @@ enum Overview {
         var target: Int? = nil
         var todayFocus: String? = nil
         var lastWorkout: Date? = nil
+        /// Why that split ("Legs: last trained Nov 18 · 36 days ago"), from `NextWorkout`.
+        var focusReason: String? = nil
     }
 
     static func build(now: Date = Date(), events: [CalEvent]?, reminders: [Reminder], items: [Item],
@@ -111,8 +113,9 @@ enum Overview {
         }
         let wd = calendar.component(.weekday, from: now)
         if g.trainingDays.contains(wd) {
+            let detail = [verdict, g.focusReason ?? week].compactMap { $0 }.joined(separator: " · ")
             return Line(id: "gym", symbol: "figure.strengthtraining.traditional", text: g.todayFocus.map { "\($0) day" } ?? "Gym day",
-                        detail: verdict.map { "\($0) · \(week)" } ?? week, target: .gym)
+                        detail: detail, target: .gym)
         }
         // Next usual training day within a week.
         for i in 1...7 {
@@ -170,11 +173,17 @@ extension AppModel {
     /// nil when there's no gym data at all.
     var overviewGym: Overview.Gym? {
         guard hasHevy || !workouts.isEmpty else { return nil }
-        return Overview.Gym(trainedToday: workouts.contains { Calendar.current.isDateInToday($0.startTime) },
+        let trainedToday = workouts.contains { Calendar.current.isDateInToday($0.startTime) }
+        let planned = plan.first(where: { Calendar.current.isDateInToday($0.date) && $0.isTraining })?.focus?.display
+        // Not trained yet today: the split comes from the Hevy history (least recently trained), not
+        // the weekday pattern. Trained today: the plan already names what was done.
+        let next = trainedToday ? nil : nextWorkout
+        return Overview.Gym(trainedToday: trainedToday,
                             trainingDays: trainingDays, thisWeek: analysis.workoutsThisWeek,
                             verdict: SkipOrPush.verdict(trustedReadiness?.score)?.label,
-                            todayFocus: plan.first(where: { Calendar.current.isDateInToday($0.date) && $0.isTraining })?.focus?.display,
-                            lastWorkout: workouts.map(\.startTime).max())
+                            todayFocus: next?.focus.display ?? planned,
+                            lastWorkout: workouts.map(\.startTime).max(),
+                            focusReason: next?.reason)
     }
 
     /// Same, with the gym area's stored target (one value everywhere, see GymTarget).

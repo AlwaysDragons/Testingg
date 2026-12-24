@@ -79,10 +79,10 @@ struct ChatSheet: View {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: DS.Space.m) {
                         if chat.messages.isEmpty {
-                            EmptyState(symbol: "sparkle", title: "Your assistant",
-                                       message: "Try \"remind me to call mom tomorrow at 6\" or \"how did I sleep this week?\"",
-                                       actionTitle: chat.resumable != nil ? "Continue last chat" : nil,
-                                       action: resumeAction)
+                            DSEmptyState(symbol: "sparkle", title: "Your assistant",
+                                         message: "Try \"remind me to call mom tomorrow at 6\" or \"how did I sleep this week?\"",
+                                         actionTitle: chat.resumable != nil ? "Continue last chat" : nil,
+                                         action: resumeAction)
                                 .padding(.top, DS.Space.xl)
                         }
                         ForEach(chat.messages) { m in
@@ -97,7 +97,11 @@ struct ChatSheet: View {
                                 .id(m.id)
                         }
                         if chat.isSending {
-                            ProgressView().controlSize(.small).padding(.leading, DS.Space.s).id("pending")
+                            // A short skeleton reply while the assistant answers.
+                            DSSkeleton(lines: 2, showsBadge: false)
+                                .frame(maxWidth: 240, alignment: .leading)
+                                .accessibilityLabel("Assistant is replying")
+                                .id("pending")
                         }
                     }
                     .padding(DS.Space.m)
@@ -111,7 +115,8 @@ struct ChatSheet: View {
                 }
                 .onAppear { if let last = chat.messages.last?.id { proxy.scrollTo(last, anchor: .bottom) } }
             }
-            .safeAreaInset(edge: .bottom) {
+            // One solid bottom dock: starters, attachment and the input bar. Messages never show through it.
+            .dsBottomDock {
               VStack(spacing: DS.Space.s) {
                 // One-tap starters while the field is empty (scroll sideways; hidden while typing).
                 if chat.draft.isEmpty && !chat.isSending && !dictation.isRecording {
@@ -119,12 +124,7 @@ struct ChatSheet: View {
                         HStack(spacing: DS.Space.s) {
                             ForEach(suggestions, id: \.self) { s in
                                 Button(s) { DS.Haptics.tap(); chat.submit(s) }
-                                    .font(DS.Typo.caption)
-                                    .foregroundStyle(DS.Palette.primary)
-                                    .padding(.horizontal, DS.Space.m)
-                                    .padding(.vertical, DS.Space.s)
-                                    .dsGlass(in: Capsule(), interactive: true)
-                                    .buttonStyle(.plain)
+                                    .buttonStyle(.dsSecondary(size: .small))
                             }
                         }
                         .padding(.horizontal, DS.Space.m)
@@ -143,9 +143,12 @@ struct ChatSheet: View {
                             .accessibilityLabel("Attached photo")
                         Text("Photo attached").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         Spacer()
-                        Button { chat.attachment = nil; photoItem = nil } label: { Image(systemName: "xmark.circle.fill").font(.title3) }
+                        Button { chat.attachment = nil; photoItem = nil } label: {
+                            Image(systemName: "xmark.circle.fill").font(.title3)
+                                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                                .contentShape(Rectangle())
+                        }
                             .foregroundStyle(DS.Palette.secondary)
-                            .frame(minWidth: 44, minHeight: 44)
                             .accessibilityLabel("Remove photo")
                     }
                     .padding(.horizontal, DS.Space.m)
@@ -154,11 +157,12 @@ struct ChatSheet: View {
                     PhotosPicker(selection: $photoItem, matching: .images) {
                         Image(systemName: "photo").font(.title3.weight(DS.symbolWeight))
                             .frame(width: 34, height: 34)
+                            .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                            .contentShape(Rectangle())
                     }
                     .foregroundStyle(DS.Palette.secondary)
                     .disabled(chat.isSending)
-                    .padding(.leading, DS.Space.s)
-                    .padding(.bottom, 3)
+                    .padding(.leading, DS.Space.xs)
                     .accessibilityLabel("Add photo")
                     TextField("Ask or tell me anything", text: $chat.draft, prompt: Text.dsPrompt("Ask or tell me anything"), axis: .vertical)
                         .lineLimit(1...5)
@@ -169,7 +173,6 @@ struct ChatSheet: View {
                         .fixedSize()
                         .layoutPriority(1)   // a long draft can't push the button out of the bar
                         .padding(.trailing, DS.Space.xs)
-                        .padding(.bottom, 3)
                 }
                 .dsGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
                 .padding(.horizontal, DS.Space.m)
@@ -184,9 +187,9 @@ struct ChatSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 if chat.threadsAvailable {
                     ToolbarItemGroup(placement: .primaryAction) {
-                        Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath") }
+                        Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                             .accessibilityLabel("Chat history")
-                        Button { DS.Haptics.tap(); chat.newChat(); focused = true } label: { Image(systemName: "square.and.pencil") }
+                        Button { DS.Haptics.tap(); chat.newChat(); focused = true } label: { Image(systemName: "square.and.pencil").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                             .accessibilityLabel("New chat")
                             .disabled(chat.isSending || chat.messages.isEmpty)
                     }
@@ -242,6 +245,7 @@ struct ChatSheet: View {
         if chat.isSending {
             Button { DS.Haptics.tap(); chat.stop() } label: {
                 Image(systemName: "stop.circle.fill").font(.title).symbolRenderingMode(.hierarchical)
+                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
             }
             .accessibilityLabel("Stop")
         } else if dictation.isRecording || (chat.draft.isEmpty && chat.attachment == nil) {
@@ -249,7 +253,7 @@ struct ChatSheet: View {
                 Task { await dictation.toggle { chat.draft = $0 } }
             } label: {
                 Image(systemName: dictation.isRecording ? "stop.circle" : "mic").font(.title2.weight(DS.symbolWeight))
-                    .frame(width: 34, height: 34)
+                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
             }
             .foregroundStyle(dictation.isRecording ? DS.Palette.accent : DS.Palette.secondary)
             .accessibilityLabel(dictation.isRecording ? "Stop dictation" : "Dictate")
@@ -263,6 +267,7 @@ struct ChatSheet: View {
             } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.title)
                     .symbolRenderingMode(.hierarchical)
+                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
             }
             .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.attachment == nil)
             .accessibilityLabel("Send")
@@ -280,6 +285,7 @@ struct ChatHistoryView: View {
     @State private var renameText = ""
     @State private var deleting: ChatThread?
     @State private var error: String?
+    @State private var loaded = false
 
     private var shown: [ChatThread] {
         guard !query.trimmingCharacters(in: .whitespaces).isEmpty else { return chat.threads }
@@ -293,10 +299,14 @@ struct ChatHistoryView: View {
         NavigationStack {
             List {
               Section {
+                if !loaded && chat.threads.isEmpty {
+                    ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1, showsBadge: false).padding(.vertical, DS.Space.xs) }
+                }
                 ForEach(shown) { t in
                     Button { open(t.id) } label: {
-                        ListRow(title: t.title, subtitle: t.updatedAt.formatted(.relative(presentation: .named)),
-                                symbol: t.id == chat.threadId ? "checkmark" : nil, accent: DS.Palette.accent)
+                        ListRow(title: t.title, subtitle: t.updatedAt.formatted(.relative(presentation: .named))) {
+                            if t.id == chat.threadId { DSChip("Open", color: DS.Palette.accent) }
+                        }
                     }
                     .buttonStyle(.plain)
                     .swipeActions(edge: .trailing) {
@@ -313,16 +323,17 @@ struct ChatHistoryView: View {
                 if showsDefault {
                     // Messages from before chat history existed (and any sent without a chat).
                     Button { open(nil) } label: {
-                        ListRow(title: "Earlier chat", subtitle: "Messages from before chat history",
-                                symbol: chat.threadId == nil ? "checkmark" : nil, accent: DS.Palette.accent)
+                        ListRow(title: "Earlier chat", subtitle: "Messages from before chat history") {
+                            if chat.threadId == nil { DSChip("Open", color: DS.Palette.accent) }
+                        }
                     }
                     .buttonStyle(.plain)
                 }
                 if !query.isEmpty && shown.isEmpty && !showsDefault {
-                    EmptyState(symbol: "magnifyingglass", title: "No matching chats")
+                    DSEmptyState(symbol: "magnifyingglass", title: "No matching chats", actionTitle: "Clear search") { query = "" }
                 }
                 if let error {
-                    Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                    DSErrorState(title: error, compact: true)
                 }
               }
               .listRowBackground(DS.Palette.surface)
@@ -335,12 +346,12 @@ struct ChatHistoryView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 ToolbarItem(placement: .primaryAction) {
-                    Button { chat.newChat(); dismiss() } label: { Image(systemName: "square.and.pencil") }
+                    Button { chat.newChat(); dismiss() } label: { Image(systemName: "square.and.pencil").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                         .accessibilityLabel("New chat")
                         .disabled(chat.isSending)
                 }
             }
-            .task { await chat.loadThreads() }
+            .task { await chat.loadThreads(); loaded = true }
             .refreshable { await chat.loadThreads() }
             .task(id: query) {
                 // Search message text too, after a short pause in typing.
@@ -401,8 +412,11 @@ private struct MessageRow: View {
                 .font(DS.Typo.body)
                 .foregroundStyle(message.isError ? DS.Palette.critical : DS.Palette.primary)
                 .padding(.horizontal, isUser ? DS.Space.m : 0)
-                .padding(.vertical, isUser ? DS.Space.s + 2 : 0)
+                .padding(.vertical, isUser ? DS.Space.sm : 0)
                 .background(isUser ? DS.Palette.surface : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+                .overlay {
+                    if isUser { RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(DS.Palette.hairline, lineWidth: 1) }
+                }
                 .contextMenu {
                     Button("Copy", systemImage: "doc.on.doc") {
                         UIPasteboard.general.string = ChatText.splitMore(message.content ?? "").body
@@ -419,18 +433,12 @@ private struct MessageRow: View {
                     .foregroundStyle(DS.Palette.secondary)
             }
             if message.isError && canRetry {
-                Button("Retry", action: onRetry)
-                    .font(DS.Typo.caption)
-                    .foregroundStyle(DS.Palette.accent)
-                    .frame(minHeight: 44, alignment: .leading)
+                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+                    .buttonStyle(.dsSecondary(size: .small))
             } else if hasMore && showMore {
+                // Inline in the conversation, so a plain secondary button (glass is for floating controls only).
                 Button("More", action: onMore)
-                    .font(DS.Typo.caption)
-                    .foregroundStyle(DS.Palette.primary)
-                    .padding(.horizontal, DS.Space.m)
-                    .padding(.vertical, DS.Space.s)
-                    .dsGlass(in: Capsule(), interactive: true)
-                    .buttonStyle(.plain)
+                    .buttonStyle(.dsSecondary(size: .small))
             }
         }
         .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
@@ -451,17 +459,11 @@ private struct ResultCards: View {
                 row(card)
             }
             if !message.created.isEmpty && !message.undone {
-                Button(action: onUndo) {
-                    HStack(spacing: DS.Space.s) {
-                        if undoing { ProgressView().controlSize(.small) }
-                        Text("Undo")
-                    }
-                    .frame(minHeight: 44, alignment: .leading)
-                }
-                .font(DS.Typo.caption)
-                .foregroundStyle(DS.Palette.accent)
-                .disabled(undoing)
-                .accessibilityHint("Removes what this reply added")
+                Button("Undo", systemImage: "arrow.uturn.backward", action: onUndo)
+                    .buttonStyle(.dsQuiet(size: .small))
+                    .dsLoading(undoing)
+                    .disabled(undoing)
+                    .accessibilityHint("Removes what this reply added")
             }
         }
     }
@@ -473,8 +475,10 @@ private struct ResultCards: View {
 
     @ViewBuilder private func row(_ card: AgentClient.ChangeCard) -> some View {
         let gone = card.action == "deleted" || isUndone(card)
-        let label = ListRow(title: card.title, subtitle: Self.subtitle(card, undone: isUndone(card)),
-                            symbol: Self.symbol(card.kind), isDone: gone)
+        let label = HStack(spacing: DS.Space.sm) {
+            DSIconBadge(symbol: Self.symbol(card.kind), color: gone ? DS.Palette.secondary : Self.color(card.kind), size: .small)
+            ListRow(title: card.title, subtitle: Self.subtitle(card, undone: isUndone(card)), isDone: gone)
+        }
         if !gone, let target = destination(card) {
             NavigationLink { target } label: { label }
                 .buttonStyle(.plain)
@@ -501,6 +505,16 @@ private struct ResultCards: View {
             return AnyView(MemorySettingsView())
         default:
             return nil
+        }
+    }
+
+    /// Area colour for a card's badge (tasks blue, people purple, health pink); accent otherwise.
+    static func color(_ kind: String) -> Color {
+        switch kind {
+        case "item", "reminder": return DS.Palette.area(.tasks)
+        case "person", "interaction": return DS.Palette.area(.people)
+        case "metric": return DS.Palette.area(.health)
+        default: return DS.Palette.accent
         }
     }
 

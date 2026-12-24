@@ -34,14 +34,15 @@ struct CheckinSheet: View {
                         if type == "morning", !priorityChoices.isEmpty { priorityPicker }
                     }
                     if let e = everyday.lastError {
-                        Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                        DSErrorState(title: "Couldn't save", message: e, compact: true).dsCard()
                     }
                 }
                 .padding(DS.Space.m)
             }
-            .safeAreaInset(edge: .bottom) {
+            // Solid bottom dock so the scale never shows through behind Save.
+            .dsBottomDock {
                 VStack(spacing: DS.Space.xs) {
-                    Button(saving ? "Saving…" : "Save") {
+                    Button("Save") {
                         guard !saving else { return }
                         saving = true
                         Task {
@@ -53,14 +54,15 @@ struct CheckinSheet: View {
                             saving = false
                         }
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(.dsPrimary)
+                    .dsLoading(saving)
                     .disabled(isEmpty || saving)
                     Text(isEmpty ? "All optional. Pick any one to save." : " ")
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         .accessibilityHidden(!isEmpty)
                 }
-                .padding(DS.Space.m)
-                .background(.bar)
+                .padding(.horizontal, DS.Space.m)
+                .padding(.bottom, DS.Space.s)
             }
             .dsScreen()
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")
@@ -70,7 +72,7 @@ struct CheckinSheet: View {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu {
                         Picker("Type", selection: $type) { Text("Morning").tag("morning"); Text("Evening").tag("evening") }
-                    } label: { Image(systemName: "ellipsis") }
+                    } label: { Image(systemName: "ellipsis").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                     .accessibilityLabel("Check-in type")
                 }
             }
@@ -106,9 +108,10 @@ struct CheckinSheet: View {
                     } label: {
                         Text(title).font(DS.Typo.caption).lineLimit(1)
                             .padding(.horizontal, DS.Space.m)
-                            .frame(minHeight: 44)
-                            .foregroundStyle(on ? DS.Palette.primary : DS.Palette.secondary)
-                            .background(on ? DS.Palette.raised : DS.Palette.surface, in: Capsule())
+                            .frame(minHeight: DS.Layout.minTouch)
+                            .foregroundStyle(on ? DS.Palette.accent : DS.Palette.secondary)
+                            .background(on ? DS.Palette.accent.opacity(0.16) : DS.Palette.surface, in: Capsule())
+                            .overlay(Capsule().strokeBorder(on ? Color.clear : DS.Palette.hairline, lineWidth: 1))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Top priority: \(title)")
@@ -144,7 +147,8 @@ struct CheckinSheet: View {
                             .font(.title2.weight(DS.symbolWeight))
                             .frame(maxWidth: .infinity, minHeight: 48)
                             .foregroundStyle(selected ? DS.Palette.accent : DS.Palette.secondary)
-                            .background(selected ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .background(selected ? DS.Palette.accent.opacity(0.16) : DS.Palette.raised.opacity(0.5),
+                                        in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("\(title) \(n) of 5, \(words[n - 1])")
@@ -210,15 +214,26 @@ struct WeeklyReviewView: View {
                 if !r.suggestions.isEmpty {
                     Section {
                         ForEach(r.suggestions, id: \.self) { s in
+                            let area = store.area(named: s.area)
                             Button { accept(s) } label: {
-                                ListRow(title: s.title, subtitle: s.area, symbol: added.contains(s) ? "checkmark.circle.fill" : "plus.circle",
-                                        accent: added.contains(s) ? DS.Palette.positive : DS.Palette.accent)
+                                HStack(spacing: DS.Space.sm) {
+                                    DSIconBadge(symbol: area?.symbol ?? "plus", color: DS.Palette.area(for: area))
+                                    ListRow(title: s.title, subtitle: s.area) {
+                                        if added.contains(s) { DSChip("Added", symbol: "checkmark", color: DS.Palette.positive) }
+                                        else { DSChip("Add", symbol: "plus", color: DS.Palette.accent) }
+                                    }
+                                }
                             }
                             .buttonStyle(.plain)
                             .disabled(added.contains(s))
+                            .accessibilityHint(added.contains(s) ? "Added for next Monday" : "Adds it for next Monday")
+                            .swipeActions(edge: .leading) {
+                                if !added.contains(s) { Button("Add", systemImage: "plus") { accept(s) }.tint(DS.Palette.positive) }
+                            }
                         }
                         if added.count < r.suggestions.count {
                             Button("Add all") { r.suggestions.forEach(accept) }
+                                .buttonStyle(.dsSecondary(size: .small))
                         }
                     } header: { SectionHeader(title: "Suggestions") }
                     .listRowBackground(DS.Palette.surface)
@@ -226,22 +241,28 @@ struct WeeklyReviewView: View {
             } else {
                 Section {
                     if everyday.isGenerating {
-                        VStack(spacing: DS.Space.s) {
-                            ProgressView()
-                            Text("Writing your review from this week's items, logs and check-ins…")
-                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).multilineTextAlignment(.center)
+                        VStack(alignment: .leading, spacing: DS.Space.sm) {
+                            DSSkeleton(lines: 4)
+                            Text("Writing your review from this week's items, logs and check-ins.")
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         }
-                        .frame(maxWidth: .infinity)
-                        .padding(DS.Space.l)
+                        .padding(.vertical, DS.Space.s)
                     } else {
-                        EmptyState(symbol: "calendar", title: "This week's review", message: "Wins, misses and one next step, from what you logged this week.",
-                                   actionTitle: "Generate my review") { Task { await everyday.generateReview() } }
+                        DSEmptyState(symbol: "calendar", title: "This week's review", message: "Wins, misses and one next step, from what you logged.",
+                                     actionTitle: "Generate my review") { Task { await everyday.generateReview() } }
                     }
                 }
                 .listRowBackground(DS.Palette.surface)
             }
             if let e = everyday.lastError {
-                Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                Section {
+                    if current == nil {
+                        DSErrorState(title: "Couldn't write the review", message: e, compact: true) { await everyday.generateReview() }
+                    } else {
+                        DSErrorState(title: "Something went wrong", message: e, compact: true)
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             if !pastWeeks.isEmpty {
                 Section {
@@ -254,7 +275,12 @@ struct WeeklyReviewView: View {
                                     .navigationTitle(Self.weekTitle(w))
                                     .navigationBarTitleDisplayMode(.inline)
                             } label: {
-                                ListRow(title: Self.weekTitle(w), subtitle: entry.review.summary.nilIfEmpty)
+                                HStack(spacing: DS.Space.sm) {
+                                    DSIconBadge(symbol: "calendar", color: DS.Palette.area(.calendar))
+                                    ListRow(title: Self.weekTitle(w), subtitle: entry.review.summary.nilIfEmpty) {
+                                        if entry.edited { DSChip("Edited") }
+                                    }
+                                }
                             }
                         }
                     }
@@ -275,7 +301,7 @@ struct WeeklyReviewView: View {
                             if archive[week]?.edited == true { confirmRewrite = true } else { Task { await everyday.generateReview() } }
                         }
                         .disabled(everyday.isGenerating)
-                    } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight) }
+                    } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight).frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
                     .accessibilityLabel("More")
                 }
             }
@@ -455,9 +481,13 @@ struct JournalView: View {
                 if let today {
                     Text(today.content).font(DS.Typo.body).onTapGesture { editing = Date() }
                         .accessibilityAddTraits(.isButton).accessibilityHint("Edit")
+                        .swipeActions(edge: .leading) { Button("Edit", systemImage: "pencil") { editing = Date() }.tint(DS.Palette.accent) }
+                } else if everyday.isGenerating {
+                    DSSkeleton(lines: 3, showsBadge: false).padding(.vertical, DS.Space.s)
                 } else {
-                    Button(everyday.isGenerating ? "Writing…" : "Write today's entry") { Task { await everyday.generateJournal(for: Date()) } }
-                        .disabled(everyday.isGenerating)
+                    DSEmptyState(symbol: "book", title: "No entry yet today", message: "Written from today's logs, check-ins and workouts.",
+                                 compact: true, actionTitle: "Write today's entry") { Task { await everyday.generateJournal(for: Date()) } }
+                        .padding(.vertical, DS.Space.xs)
                 }
             } header: { SectionHeader(title: "Today") }
             .listRowBackground(DS.Palette.surface)
@@ -475,12 +505,15 @@ struct JournalView: View {
                         .accessibilityElement(children: .combine)
                         .accessibilityAddTraits(.isButton)
                         .accessibilityHint("Edit")
+                        .swipeActions(edge: .leading) {
+                            Button("Edit", systemImage: "pencil") { editing = LifeCoding.parse(e.date) }.tint(DS.Palette.accent)
+                        }
                     }
                 } header: { SectionHeader(title: "Earlier") }
                 .listRowBackground(DS.Palette.surface)
             }
             if let e = everyday.lastError {
-                Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                Section { DSErrorState(title: "Something went wrong", message: e, compact: true) }.listRowBackground(DS.Palette.surface)
             }
         }
         .scrollContentBackground(.hidden)

@@ -32,7 +32,7 @@ final class ShiftActivityController {
         }
         guard let shift = current else { return }
         let state = ShiftActivityAttributes.ContentState(
-            earned: ShiftPay.earned(pay: shift.pay, start: shift.start, end: shift.end, at: now), asOf: now)
+            earned: ShiftEarnings.earned(pay: shift.pay, start: shift.start, end: shift.end, at: now), asOf: now)
         let content = ActivityContent(state: state, staleDate: shift.end)
         if let existing = running.first(where: { $0.attributes.shiftId == shift.id && $0.attributes.end > now }) {
             Task { await existing.update(content) }

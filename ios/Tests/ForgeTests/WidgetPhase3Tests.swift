@@ -207,15 +207,15 @@ final class ShiftPayAndRouteTests: XCTestCase {
 
     func testEarnedSoFar() {
         let end = start.addingTimeInterval(4 * 3600)
-        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(-60)), 0)
-        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(3600)), 15)
-        XCTAssertEqual(ShiftPay.earned(pay: 60, start: start, end: end, at: end.addingTimeInterval(600)), 60)
-        XCTAssertEqual(ShiftPay.earned(pay: 60, start: end, end: start, at: start), 0)   // bad window: nothing
+        XCTAssertEqual(ShiftEarnings.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(-60)), 0)
+        XCTAssertEqual(ShiftEarnings.earned(pay: 60, start: start, end: end, at: start.addingTimeInterval(3600)), 15)
+        XCTAssertEqual(ShiftEarnings.earned(pay: 60, start: start, end: end, at: end.addingTimeInterval(600)), 60)
+        XCTAssertEqual(ShiftEarnings.earned(pay: 60, start: end, end: start, at: start), 0)   // bad window: nothing
     }
 
     func testCheckpointsCoverTheShift() {
         let end = start.addingTimeInterval(3600)
-        let points = ShiftPay.checkpoints(start: start, end: end, from: start.addingTimeInterval(-60))
+        let points = ShiftEarnings.checkpoints(start: start, end: end, from: start.addingTimeInterval(-60))
         XCTAssertEqual(points.first, start)
         XCTAssertEqual(points.last, end)
         XCTAssertEqual(points.count, 5)   // start, +15, +30, +45, end

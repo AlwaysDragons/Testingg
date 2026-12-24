@@ -18,13 +18,18 @@ struct GymLinksSection: View {
         if today != nil || last != nil {
             Section {
                 if let today {
-                    let title = today.isTraining ? "Today: \(today.focus?.display ?? "Training") day" : "Today: rest day"
-                    if today.completedTitle == nil, today.isTraining, let focus = today.focus,
+                    // Not done yet: the split trained least recently in Hevy (NextWorkout), not the weekday pattern.
+                    let next = today.completedTitle == nil && today.isTraining ? model.nextWorkout : nil
+                    let todayFocus = next?.focus ?? today.focus
+                    let title = today.isTraining ? "Today: \(todayFocus?.display ?? "Training") day" : "Today: rest day"
+                    if today.completedTitle == nil, today.isTraining, let focus = todayFocus,
                        let prev = GymToday.lastSession(of: focus, in: model.workouts, category: model.resolver.category(of:)) {
                         // Today's split opens your last session of it (what you lifted last time).
                         NavigationLink { GymWorkoutDetailView(workout: prev) } label: {
-                            ListRow(title: title, subtitle: "Last \(focus.display.lowercased()) day: " + lastLine(prev), symbol: "calendar", accent: accent)
+                            ListRow(title: title, subtitle: next?.detail ?? ("Last \(focus.display.lowercased()) day: " + lastLine(prev)), symbol: "calendar", accent: accent)
                         }
+                    } else if let next {
+                        ListRow(title: title, subtitle: next.detail, symbol: "calendar", accent: accent)
                     } else {
                         ListRow(title: title, subtitle: today.completedTitle != nil ? today.headline : today.notes.first, symbol: "calendar", accent: accent)
                     }
