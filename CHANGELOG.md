@@ -122,3 +122,8 @@
 - Gym overview starts with Today ("Today: Push day", or done) and your last workout (date, sets, minutes, volume in your units), one tap to its detail.
 - Home: placeholder cards while the first load runs, instead of a blank screen.
 - Siri and Shortcuts: "What's next in Forge" reads your overdue, due-today, reminders and habits count from the phone, and says how old it is.
+- Assistant answers "hi" briefly and leads with the takeaway, at most 5 bullets, with a More button for the rest.
+- Assistant gives the same reminder counts and gym target as Home; the phone context it reads is no longer cut off at 2,000 characters on busy days.
+- Assistant uses 12-hour times and your units without "converted from"; replies keep line breaks, show tappable links and never show raw Markdown.
+- Chat: Close button, mic for dictation, Stop while answering, day-aware suggestions, long-press to copy, edit or retry, clearer errors with Retry.
+- Chat history (new chat, saved chats, rename, delete with confirmation, search): turns on once the new chat_threads migration is applied.
