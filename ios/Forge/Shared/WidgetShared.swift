@@ -71,11 +71,14 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Older than a day: widgets mark it instead of showing it as current.
     func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }
 
-    /// The next timed event that hasn't ended at `date`; else an all-day event of that day.
+    /// The next event that hasn't ended at `date`: timed events today, then all-day today, then tomorrow's.
     func nextEvent(at date: Date, calendar: Calendar = .current) -> Event? {
-        let list = events ?? []
-        if let timed = list.first(where: { !$0.isAllDay && $0.end > date }) { return timed }
-        return list.first { $0.isAllDay && calendar.isDate($0.start, inSameDayAs: date) }
+        let upcoming = (events ?? []).filter { $0.end > date }.sorted { $0.start < $1.start }
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: date)) ?? date
+        return upcoming.first { !$0.isAllDay && $0.start < tomorrow }
+            ?? upcoming.first { $0.isAllDay && $0.start < tomorrow }
+            ?? upcoming.first { !$0.isAllDay }
+            ?? upcoming.first
     }
 
     /// Today's gym plan, only if the snapshot was written today (yesterday's "done" isn't today's).
