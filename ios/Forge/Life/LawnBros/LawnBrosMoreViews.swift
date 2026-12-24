@@ -401,8 +401,8 @@ struct LBOpenLeadsSheet: View {
             List {
                 Section {
                     if lb.openLeads.isEmpty && lb.newQuotes.isEmpty { EmptyState(symbol: "tray", title: "Nothing waiting", message: "New leads show up here.") }
-                    ForEach(lb.openLeads) { l in Button { open = .nextdoor(l.key) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain) }
-                    ForEach(lb.newQuotes) { q in Button { open = .quote(q.id) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain) }
+                    ForEach(lb.prioritizedOpenLeads) { l in Button { open = .nextdoor(l.key) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain) }
+                    ForEach(lb.prioritizedNewQuotes) { q in Button { open = .quote(q.id) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain) }
                 }
                 .listRowBackground(DS.Palette.surface)
             }

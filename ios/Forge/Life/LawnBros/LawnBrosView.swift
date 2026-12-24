@@ -10,6 +10,7 @@ struct LawnBrosView: View {
     @State private var sheet: LBSheet?
     @State private var confirmSignOut = false
     @State private var showArea = false
+    @State private var showJunk = false
 
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
     private var accent: Color { DS.Palette.area(hex: area.color, kind: area.kind) }
@@ -30,6 +31,7 @@ struct LawnBrosView: View {
         .navigationTitle(area.name)
         .navigationBarTitleDisplayMode(.inline)
         .navigationDestination(isPresented: $showArea) { AreaDetailView(area: area) }
+        .navigationDestination(isPresented: $showJunk) { JunkReviewView() }
         .alert("Lawn Bros", isPresented: Binding(get: { lb.notice != nil }, set: { if !$0 { lb.notice = nil } })) {
             Button("OK", role: .cancel) { lb.notice = nil }
         } message: { Text(lb.notice ?? "") }
@@ -38,10 +40,7 @@ struct LawnBrosView: View {
     private var content: some View {
         List {
             Section {
-                Picker("Section", selection: $tab) {
-                    ForEach(LBTab.allCases) { Text($0.rawValue).tag($0) }
-                }
-                .pickerStyle(.segmented)
+                LBTabRow(tab: $tab, accent: accent)   // scrolls, so "Customers" never truncates
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.xs, bottom: 0, trailing: DS.Space.xs))
             } footer: {
@@ -82,6 +81,7 @@ struct LawnBrosView: View {
                     Button("Reviews", systemImage: "star") { open(.reviews) }
                     Button("Availability", systemImage: "person.crop.circle.badge.checkmark") { open(.availability) }
                     Button("Clean up leads", systemImage: "checklist.unchecked") { open(.cleanupLeads) }
+                    Button("Review junk and test leads", systemImage: "testtube.2") { showJunk = true }
                     Button("Area items and to-dos", systemImage: "checklist") { showArea = true }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await lb.refresh(force: true) } }
                     Toggle(isOn: Binding(get: { lb.alertsOn }, set: { lb.alertsOn = $0 })) { Label("Lead alerts", systemImage: "bell") }

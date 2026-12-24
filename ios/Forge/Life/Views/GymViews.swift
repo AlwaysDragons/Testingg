@@ -110,7 +110,7 @@ struct LiftsView: View {
                                 Text("Stalled").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                             } else if let t = lift.trendPct, abs(t) >= 0.5 {
                                 Text(String(format: "%+.0f%%", t)).font(DS.Typo.caption).monospacedDigit()
-                                    .foregroundStyle(t > 0 ? DS.Palette.positive : DS.Palette.secondary)
+                                    .foregroundStyle(GymTrend.color(t))
                             }
                         }
                     }
@@ -138,8 +138,13 @@ struct GymLiftDetailView: View {
         List {
             Section {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
-                    StatView(value: Fmt.weight(lift.bestE1RM, lbs: lbs), label: "Best estimated 1RM",
-                             secondary: lift.trendPct.map { String(format: "%+.0f%% vs the 4 weeks before", $0) })
+                    StatView(value: Fmt.weight(lift.bestE1RM, lbs: lbs), label: "Best estimated 1RM")
+                    // Same colour as the Lifts list: an improvement is green everywhere.
+                    if let t = lift.trendPct {
+                        Text(String(format: "%+.0f%% vs the 4 weeks before", t))
+                            .font(DS.Typo.caption).monospacedDigit()
+                            .foregroundStyle(GymTrend.color(t))
+                    }
                     // Top set weight per session; PR sessions in green. Tap to inspect.
                     if series.count > 1 {
                         LiftWeightChart(points: series, unit: lbs ? "lb" : "kg", accent: accent)
@@ -344,4 +349,11 @@ enum GymToday {
         let startOfToday = calendar.startOfDay(for: now)
         return workouts.filter { $0.startTime < startOfToday && category($0) == focus }.max { $0.startTime < $1.startTime }
     }
+}
+
+/// One colour rule for lift changes and PRs: improvements green, everything else neutral gray.
+/// Red stays for real problems only.
+enum GymTrend {
+    static func isImprovement(_ pct: Double) -> Bool { pct >= 0.5 }
+    static func color(_ pct: Double) -> Color { isImprovement(pct) ? DS.Palette.positive : DS.Palette.secondary }
 }

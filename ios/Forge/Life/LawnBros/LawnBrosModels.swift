@@ -270,7 +270,7 @@ enum LBConst {
     static let jobStatuses: [Option] = [.init(id: "scheduled", label: "Scheduled"), .init(id: "in-progress", label: "In progress"),
                                         .init(id: "completed", label: "Done"), .init(id: "cancelled", label: "Cancelled")]
     static let leadStatuses: [Option] = [.init(id: "new", label: "New"), .init(id: "contacted", label: "Contacted"),
-                                         .init(id: "quoted", label: "Quoted"), .init(id: "booked", label: "Booked"), .init(id: "dead", label: "Closed")]
+                                         .init(id: "quoted", label: "Quoted"), .init(id: "booked", label: "Won"), .init(id: "dead", label: "Lost")]
     /// Nextdoor statuses written with `lead_status` ("" = open).
     static let nextdoorStatuses: [Option] = [.init(id: "", label: "Open"), .init(id: "replied", label: "Replied"),
                                              .init(id: "not_fit", label: "Not a fit"), .init(id: "booked", label: "Booked")]

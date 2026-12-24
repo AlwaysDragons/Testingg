@@ -166,8 +166,9 @@ final class LawnBrosStore {
     var jobs: [LBJob] { data.jobs }
     var today: String { LawnBrosLogic.day(Date()) }
     var customers: [LBCustomer] { LawnBrosLogic.customers(jobs, today: today) }
-    var openLeads: [LBNextdoorLead] { LawnBrosLogic.openLeads(leads, localDone: localDone) }
-    var newQuotes: [LBQuote] { quotes.filter { $0.status == "new" } }
+    /// Leads marked as tests on this phone are left out here, so counts, Home, alerts and the assistant skip them.
+    var openLeads: [LBNextdoorLead] { LBLeadLogic.withoutTests(LawnBrosLogic.openLeads(leads, localDone: localDone), testIds: LBLocalLeads.shared.testIds) }
+    var newQuotes: [LBQuote] { LBLeadLogic.withoutTests(quotes.filter { $0.status == "new" }, testIds: LBLocalLeads.shared.testIds) }
 
     /// "Saving…", "Syncing…", "Offline", "Synced 3:41 PM".
     var syncLabel: String {

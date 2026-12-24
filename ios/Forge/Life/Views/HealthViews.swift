@@ -26,7 +26,7 @@ struct PRBanner: View {
     var body: some View {
         Button(action: dismiss) {
             HStack(spacing: DS.Space.m) {
-                Image(systemName: "trophy").font(.title3.weight(DS.symbolWeight)).foregroundStyle(DS.Palette.area(hex: nil, kind: "gym"))
+                Image(systemName: "trophy").font(.title3.weight(DS.symbolWeight)).foregroundStyle(DS.Palette.positive)   // improvements are green; red means a problem
                 VStack(alignment: .leading, spacing: 2) {
                     Text("New PR: \(pr.title)").font(DS.Typo.bodyEmphasis)
                     Text("\(Fmt.weight(pr.e1rm, lbs: model.useLbs)) estimated 1RM, up from \(Fmt.weight(pr.previousBest, lbs: model.useLbs))")

@@ -311,7 +311,7 @@ struct AreaDetailView: View {
                             if l.isStalled {
                                 RowValue(text: "Stalled")
                             } else if let t = l.trendPct {
-                                RowValue(text: String(format: "%+.0f%%", t))
+                                RowValue(text: String(format: "%+.0f%%", t), color: GymTrend.color(t))
                             }
                         }
                     }
@@ -329,8 +329,8 @@ struct AreaDetailView: View {
         let gain = Fmt.weightValue(pr.e1rm - pr.previousBest, lbs: lbs)
         return ListRow(title: pr.title,
                        subtitle: hasPrevious ? "\(date) · previous best \(Fmt.weight(pr.previousBest, lbs: lbs))" : "\(date) · first record",
-                       symbol: "trophy") {
-            RowValue(text: Fmt.weight(pr.e1rm, lbs: lbs) + (hasPrevious ? String(format: " (+%.0f)", gain) : ""), color: accent)
+                       symbol: "trophy", accent: DS.Palette.positive) {
+            RowValue(text: Fmt.weight(pr.e1rm, lbs: lbs) + (hasPrevious ? String(format: " (+%.0f)", gain) : ""), color: DS.Palette.positive)
         }
     }
 

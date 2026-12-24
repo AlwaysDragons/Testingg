@@ -24,7 +24,8 @@ struct LBContactRows: View {
     }
 
     private func row(_ title: String, _ sub: String?, _ symbol: String, _ url: URL?) -> some View {
-        Button { if let url { openURL(url) } } label: { ListRow(title: title, subtitle: sub, symbol: symbol, accent: DS.Palette.accent) }
+        // Long addresses wrap to two lines instead of cutting off.
+        Button { if let url { openURL(url) } } label: { LBWrapRow(title: title, subtitle: sub, symbol: symbol, accent: DS.Palette.accent) }
             .buttonStyle(.plain)
     }
 }
@@ -312,8 +313,9 @@ struct LBWebLeadSheet: View {
                             Text([q.services, LawnBrosLogic.ago(q.timestamp)].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         }
-                        Picker("Status", selection: Binding(get: { q.status }, set: { s in Task { await lb.updateQuote(q, status: s) } })) {
-                            ForEach(LBConst.leadStatuses) { Text($0.label).tag($0.id) }
+                        // New → Contacted → Quoted → Won / Lost (saved as the sheet's status; Won = booked, Lost = dead).
+                        Picker("Status", selection: Binding(get: { LBLeadLogic.stage(q) }, set: { s in Task { await lb.setStage(q, s) } })) {
+                            ForEach(LBLeadStage.allCases) { Text($0.label).tag($0) }
                         }
                         .pickerStyle(.menu)
                     }
@@ -350,6 +352,7 @@ struct LBWebLeadSheet: View {
                         Button("Delete lead", role: .destructive) { confirmDelete = true }
                     }
                     .listRowBackground(DS.Palette.surface)
+                    LBTestLeadToggle(id: LBLeadLogic.id(quote: q))
                 }
                 .lbSheet("Website lead")
                 .onAppear { if !loadedNotes { notes = q.adminNotes; loadedNotes = true } }
@@ -433,10 +436,11 @@ struct LBNextdoorSheet: View {
                     .listRowBackground(DS.Palette.surface)
 
                     Section {
-                        Picker("Status", selection: Binding(get: { status }, set: { s in Task { await lb.setLeadStatus(l, s) } })) {
-                            ForEach(LBConst.nextdoorStatuses) { Text($0.label).tag($0.id) }
+                        // Contacted = Replied and Lost = Not a fit on the sheet; Quoted is kept on this phone only.
+                        Picker("Status", selection: Binding(get: { lb.stage(l) }, set: { s in Task { await lb.setStage(l, s) } })) {
+                            ForEach(LBLeadStage.allCases) { Text($0.label).tag($0) }
                         }
-                        .pickerStyle(.segmented)
+                        .pickerStyle(.menu)
                         if !l.statusAt.isEmpty, !status.isEmpty {
                             Text("Marked " + (LawnBrosLogic.doneStatuses[status] ?? "") + " " + LawnBrosLogic.ago(l.statusAt)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         }
@@ -464,6 +468,7 @@ struct LBNextdoorSheet: View {
                         if !l.postId.isEmpty { Button("Delete lead", role: .destructive) { confirmDelete = true } }
                     }
                     .listRowBackground(DS.Palette.surface)
+                    LBTestLeadToggle(id: LBLeadLogic.id(lead: l))
                 }
                 .lbSheet("Nextdoor lead")
                 .onAppear { if !loaded { message = LawnBrosLogic.draft(for: l); loaded = true } }
@@ -493,9 +498,14 @@ struct LBCustomerSheet: View {
             if let c = lb.customer(customerKey) {
                 List {
                     Section {
-                        StatView(value: LawnBrosLogic.money(c.spent), label: c.name.nilIfEmpty ?? LawnBrosLogic.formatPhone(c.phone),
-                                 secondary: "\(c.visits) job\(c.visits == 1 ? "" : "s") done" + (c.next.isEmpty ? "" : " · next " + LawnBrosLogic.dayLabel(c.next)))
-                            .padding(.vertical, DS.Space.xs)
+                        VStack(alignment: .leading, spacing: DS.Space.xs) {
+                            Text(LawnBrosLogic.money(c.spent)).font(DS.Typo.hero).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(c.name.nilIfEmpty ?? LawnBrosLogic.formatPhone(c.phone)).font(DS.Typo.body).lineLimit(2)   // long names wrap
+                            Text("\(c.visits) job\(c.visits == 1 ? "" : "s") done" + (c.next.isEmpty ? "" : " · next " + LawnBrosLogic.dayLabel(c.next)))
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(2)
+                        }
+                        .padding(.vertical, DS.Space.xs)
+                        .accessibilityElement(children: .combine)
                     }
                     .listRowBackground(DS.Palette.surface)
                     Section {
@@ -507,11 +517,23 @@ struct LBCustomerSheet: View {
                     }
                     .listRowBackground(DS.Palette.surface)
                     Section {
-                        Button("New job for \(LawnBrosLogic.firstName(c.name))") {
-                            booking = LBJob.new(customer: c.name, phone: c.phone, address: c.address, service: c.services.first ?? "Lawn Mowing",
-                                                date: LawnBrosLogic.addDays(lb.today, 1), price: c.jobs.first?.priceText ?? "", assigned: [lb.who.nilIfEmpty ?? "raoul"])
+                        // Real buttons, side by side: the main action filled, the other outlined.
+                        HStack(spacing: DS.Space.s) {
+                            Button {
+                                booking = LBJob.new(customer: c.name, phone: c.phone, address: c.address, service: c.services.first ?? "Lawn Mowing",
+                                                    date: LawnBrosLogic.addDays(lb.today, 1), price: c.jobs.first?.priceText ?? "", assigned: [lb.who.nilIfEmpty ?? "raoul"])
+                            } label: { Label("New job", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity) }
+                            .buttonStyle(.borderedProminent)
+                            Button {
+                                quoting = LBQuoteCustomer(name: c.name, phone: c.phone, address: c.address, services: c.services.joined(separator: ", "))
+                            } label: { Label("Send a quote", systemImage: "dollarsign").frame(maxWidth: .infinity) }
+                            .buttonStyle(.bordered)
                         }
-                        Button("Send a quote") { quoting = LBQuoteCustomer(name: c.name, phone: c.phone, address: c.address, services: c.services.joined(separator: ", ")) }
+                        .controlSize(.large)
+                        .tint(accent)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .accessibilityHint("For \(LawnBrosLogic.firstName(c.name))")
                         if !c.last.isEmpty {
                             Toggle("One-time customer", isOn: Binding(get: { c.oneTime }, set: { v in Task { await lb.setOneTime(c, v) } }))
                         }
