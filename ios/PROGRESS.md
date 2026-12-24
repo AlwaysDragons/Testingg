@@ -314,6 +314,5 @@ shared reminder counts for the assistant, Home (one Today, search icon, cards, o
 Search, Inbox, People, Settings (status rows, units, key Test, export), gym overview (today, last workout, gaps),
 assistant (prompt rules, chat history, stop, mic, retry). Proposals for Phase 5 in PROPOSALS.md.
 
-Manual steps you owe:
-- Review then apply `supabase/migrations/20261027000034_chat_threads.sql` (additive: new table, nullable column).
-- Redeploy the assistant: `npx supabase functions deploy ai-agent --use-api`.
+Done Dec 24 (with your OK): `chat_threads` migration applied to project hqlmhgpqomfkrncblarb, and ai-agent deployed (version 2).
+Still yours: pick 3 or 4 tabs (PROPOSALS.md).
