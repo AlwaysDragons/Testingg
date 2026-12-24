@@ -171,6 +171,27 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
   return out;
 }
 
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** The chat a message belongs to: a uuid, null for the default chat (old messages, older apps), or "invalid". */
+export function parseThreadId(v: unknown): string | null | "invalid" {
+  if (v === undefined || v === null || v === "") return null;
+  return typeof v === "string" && UUID_RE.test(v.trim()) ? v.trim().toLowerCase() : "invalid";
+}
+
+type Rows = { data: { role: string; content: string | null }[] | null; error: unknown };
+/**
+ * Prior turns of one chat. `query(filter)` reads ai_messages: "thread" = that thread only, "default" =
+ * rows with no thread, "all" = no filter. Before the chat_threads migration is applied there is no
+ * thread_id column, so the default chat falls back to reading everything (the old behaviour).
+ */
+export async function loadThreadHistory(threadId: string | null, query: (filter: "thread" | "default" | "all") => PromiseLike<Rows>) {
+  if (threadId) return (await query("thread")).data ?? [];
+  const scoped = await query("default");
+  if (!scoped.error) return scoped.data ?? [];
+  return (await query("all")).data ?? [];
+}
+
 /** Today's calendar / gym day from the phone (EventKit data is read on-device and sent per message only). */
 export const MAX_DEVICE_CONTEXT_CHARS = 4000;
 export function deviceBlock(context: unknown): string {

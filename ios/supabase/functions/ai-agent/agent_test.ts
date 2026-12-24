@@ -396,3 +396,32 @@ Deno.test("submit_checkin can back-fill a date", async () => {
   assertEquals(calls[0], ["ai_submit_checkin", { p: { type: "evening", mood: 4, date: "2026-12-20" } }]);
   assert(!(await runTool("submit_checkin", { type: "evening", date: "yesterday" }, rpc)).ok);
 });
+
+Deno.test("thread id: uuid, none (default chat) or invalid", async () => {
+  const { parseThreadId } = await import("./agent.ts");
+  assertEquals(parseThreadId(undefined), null);
+  assertEquals(parseThreadId(null), null);
+  assertEquals(parseThreadId(""), null);
+  assertEquals(parseThreadId(ID.toUpperCase()), ID);
+  assertEquals(parseThreadId("not-a-uuid"), "invalid");
+  assertEquals(parseThreadId(42), "invalid");
+});
+
+Deno.test("thread history: one chat only; the default chat falls back before the migration", async () => {
+  const { loadThreadHistory } = await import("./agent.ts");
+  const rows = [{ role: "user", content: "hi" }];
+  const asked: string[] = [];
+  // After the migration: the thread or the no-thread rows, never everything.
+  const ok = (f: "thread" | "default" | "all") => { asked.push(f); return Promise.resolve({ data: rows, error: null }); };
+  assertEquals(await loadThreadHistory(ID, ok), rows);
+  assertEquals(await loadThreadHistory(null, ok), rows);
+  assertEquals(asked, ["thread", "default"]);
+  // Before the migration (no thread_id column): the default chat reads all messages, as it used to.
+  asked.length = 0;
+  const old = (f: "thread" | "default" | "all") => {
+    asked.push(f);
+    return Promise.resolve(f === "all" ? { data: rows, error: null } : { data: null, error: { code: "42703" } });
+  };
+  assertEquals(await loadThreadHistory(null, old), rows);
+  assertEquals(asked, ["default", "all"]);
+});
