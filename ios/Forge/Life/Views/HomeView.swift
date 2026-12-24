@@ -12,20 +12,16 @@ struct HomeView: View {
     @Environment(Celebrations.self) private var celebrations
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
-    @Environment(AdminStore.self) private var admin
     @Environment(EverydayStore.self) private var everyday
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
-    @Environment(\.selectTab) private var selectTab
     @State private var nutritionArea: Area?
     @State private var path: [UUID] = []
     @State private var showNewArea = false
     @State private var showEditHome = false
-    @State private var showCloud = false
     @State private var showSearch = false
     @Environment(HabitsStore.self) private var habits
     @Environment(FocusStore.self) private var focus
-    @Environment(MoneyStore.self) private var money
     /// Home's widgets and order (phone + cloud). Replaces the `home.layout` AppStorage (same key, migrated).
     private var layoutStore: HomeLayoutStore { .shared }
     @State private var undo = WidgetUndo()
@@ -145,7 +141,6 @@ struct HomeView: View {
             .sheet(isPresented: $showGallery) { WidgetGallery() }
             .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
             .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
-            .sheet(isPresented: $showCloud) { NavigationStack { CloudSettingsView() } }
         }
     }
 

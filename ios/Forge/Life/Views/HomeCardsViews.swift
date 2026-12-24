@@ -60,7 +60,7 @@ struct HomeCardView: View {
 enum HomeCardSource {
     /// An area card: locked areas say so; the Lawn Bros area on Automatic shows today's jobs and leads.
     static func card(for area: Area, store: LifeStore, model: AppModel, habits: HabitsStore, lock: AreaLock) -> HomeCards.Card {
-        if !lock.isOpen(area) { return HomeCards.Card(hero: Summaries.Hero(value: "–", label: "locked")) }
+        if !lock.isOpen(area) { return HomeCards.Card(hero: Summaries.Hero(value: "Locked", label: "Face ID to open")) }   // never a bare dash
         let choice = HomeCards.choice(area.config)
         if choice.show == .auto, LawnBrosView.handles(area) { return HomeWidget.lawnBros.card(lawnBrosInputs()) }
         let gym = area.kind == "gym" ? (model.analysis.workoutsThisWeek, GymTarget.effective(config: area.config, trainingDays: model.trainingDays).value) : nil
@@ -152,33 +152,6 @@ struct AreaCardOptions: View {
         // Read the latest config so a quick second change doesn't drop the first.
         let current = store.area(area.id) ?? area
         Task { await store.updateArea(current, ["config": HomeCards.config(current.config, with: c)]) }
-    }
-}
-
-/// Edit Home → a widget card: its size, or remove it.
-struct WidgetCardOptions: View {
-    let widget: HomeWidget
-    @Binding var saved: HomeLayout.Saved
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        List {
-            Section {
-                Picker("Size", selection: Binding(get: { saved.wide.contains(widget) ? HomeCards.Size.wide : .small },
-                                                  set: { saved.setWide(widget, $0 == .wide) })) {
-                    ForEach(HomeCards.Size.allCases) { Text($0.title).tag($0) }
-                }
-            } footer: { Text(widget.blurb + ". Saved on this phone.") }
-            .listRowBackground(DS.Palette.surface)
-            Section {
-                Button("Remove from Home", role: .destructive) { saved.remove(widget); dismiss() }
-            }
-            .listRowBackground(DS.Palette.surface)
-        }
-        .scrollContentBackground(.hidden)
-        .dsScreen()
-        .navigationTitle(widget.title)
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 

@@ -264,14 +264,15 @@ struct PeopleWidgetBody: View {
     let size: ForgeWidgetSize
     let accent: Color
     var actions: [ForgeWidgetAction] = ForgeWidgetKind.people.availableActions
+    var now = Date()
     let send: (WidgetIntent) -> Void
 
     var body: some View {
-        ForgeWidgetShell(kind: .people, title: "Reach out", accent: accent, size: size) {
+        ForgeWidgetShell(kind: .people, title: snapshot.due.isEmpty ? nil : "Reach out", accent: accent, size: size) {
             switch size {
             case .small: small
-            case .wide: list(limit: 2)
-            case .large: list(limit: 5)
+            case .wide: list(limit: snapshot.birthday == nil ? 2 : 1)
+            case .large: list(limit: 4)
             }
         }
     }
@@ -280,8 +281,21 @@ struct PeopleWidgetBody: View {
         r.daysSince.map { "\($0) day\($0 == 1 ? "" : "s") since you talked" } ?? "Nothing logged yet"
     }
 
+    // Small: a birthday in the next few days leads (it's time-bound), else the longest gap.
     @ViewBuilder private var small: some View {
-        if let top = snapshot.due.first {
+        if let b = snapshot.birthday, snapshot.birthdaySoon || snapshot.due.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Label { Text(b.name).font(DS.Typo.number).dsLineLimit(1) } icon: {
+                    Image(systemName: "gift").foregroundStyle(accent).accessibilityHidden(true)
+                }
+                Text("Birthday · " + b.when(now: now, calendar: .current))
+                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                if !snapshot.due.isEmpty {
+                    Text("\(snapshot.due.count) to reach out to").font(DS.Typo.caption.weight(.semibold)).foregroundStyle(accent)
+                }
+            }
+            .accessibilityElement(children: .combine)
+        } else if let top = snapshot.due.first {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 Text(top.name).font(DS.Typo.number).dsLineLimit(1)
                 Text(since(top)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
@@ -301,6 +315,19 @@ struct PeopleWidgetBody: View {
                     if let phone = r.phone, !phone.isEmpty {
                         if actions.contains(.text) { icon("message", "Text \(r.name)") { send(.action(.text, target: r.id.uuidString)) } }
                         if actions.contains(.call) { icon("phone", "Call \(r.name)") { send(.action(.call, target: r.id.uuidString)) } }
+                    }
+                }
+            }
+            if snapshot.due.count > limit {
+                Text("\(snapshot.due.count - limit) more to reach out to").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            if let b = snapshot.birthday {
+                HStack(spacing: DS.Space.s) {
+                    Image(systemName: "gift").font(DS.Typo.secondary).foregroundStyle(accent).accessibilityHidden(true)
+                    WidgetRowText(title: b.name + "'s birthday", detail: b.when(now: now, calendar: .current),
+                                  detailColor: b.daysAway == 0 ? accent : DS.Palette.secondary)
+                    if let phone = b.phone, !phone.isEmpty, actions.contains(.text) {
+                        icon("message", "Text \(b.name)") { send(.action(.text, target: b.id.uuidString)) }
                     }
                 }
             }
@@ -348,7 +375,7 @@ extension WidgetPreviewData {
         .init(id: UUID(), name: "Mia", daysSince: 45, phone: "2055550103"),
         .init(id: UUID(), name: "Grandpa", daysSince: 31, phone: "2055550104"),
         .init(id: UUID(), name: "Jordan", daysSince: nil, phone: nil),
-    ], total: 12)
+    ], total: 12, birthday: PeopleSnapshot.NextBirthday(id: UUID(), name: "Grandma", date: at(60 * 24 * 2), daysAway: 2, turns: 80, phone: "2055550105"))
 }
 
 #Preview("Gym light") {

@@ -181,12 +181,65 @@ final class HomeWidgetsTests: XCTestCase {
         XCTAssertEqual(covered.next?.id, "e2")
     }
 
+    func testNowNextGapStartsWhenTheCurrentEventEndsWhenNothingIsNext() {
+        let e = CalEvent(id: "e1", title: "Shift", start: date(9), end: date(11), isAllDay: false, calendarTitle: "Work")
+        let s = NowNextSnapshot.build(events: [e], now: date(10), calendar: cal)
+        XCTAssertNil(s.next)
+        XCTAssertEqual(s.freeFrom, date(11), "a task added to the gap lands after the shift, not in the middle of it")
+        XCTAssertEqual(NowNextSnapshot.build(events: [], now: date(10), calendar: cal).freeFrom, date(10))
+    }
+
+    // MARK: People
+
+    func testPeopleShowsTheNextBirthdayWithinTwoWeeks() {
+        let now = Date()
+        let day: (Int) -> String = { LifeCoding.dayString(Calendar.current.date(byAdding: .day, value: $0, to: now)!) }
+        let mia = UUID(), sam = UUID()
+        let birthdays = [Birthday(id: UUID(), name: "Later", next: day(20), turns: nil),
+                         Birthday(id: mia, name: "Mia", next: day(2), turns: 30),
+                         Birthday(id: sam, name: "Sam", next: day(5), turns: nil)]
+        let people = [Person(id: mia, name: "Mia", birthday: nil, lastContacted: nil, notes: nil, giftIdeas: .array([]),
+                             contactEveryDays: nil, phone: "2055550103")]
+        let s = PeopleSnapshot.build(friends: [], people: people, birthdays: birthdays, now: now, calendar: .current)
+        XCTAssertEqual(s.birthday?.name, "Mia")
+        XCTAssertEqual(s.birthday?.daysAway, 2)
+        XCTAssertEqual(s.birthday?.phone, "2055550103")
+        XCTAssertTrue(s.birthdaySoon)
+        XCTAssertTrue(s.hasContent, "a birthday alone is worth showing, even with nobody due")
+        XCTAssertTrue(s.birthday?.when(now: now, calendar: .current).hasSuffix("turns 30") ?? false)
+
+        let far = PeopleSnapshot.build(friends: [], people: [], birthdays: [birthdays[0]], now: now, calendar: .current)
+        XCTAssertNil(far.birthday, "more than two weeks away stays off Home")
+        XCTAssertFalse(far.hasContent)
+    }
+
+    func testPeopleBirthdayTodayCounts() {
+        let now = Date()
+        let s = PeopleSnapshot.build(friends: [], people: [], birthdays: [Birthday(id: UUID(), name: "Ana", next: LifeCoding.dayString(now), turns: nil)],
+                                     now: now, calendar: .current)
+        XCTAssertEqual(s.birthday?.daysAway, 0)
+        XCTAssertTrue(s.birthday?.when(now: now, calendar: .current).hasPrefix("Today") ?? false)
+    }
+
     // MARK: Grid
 
     func testGridPacksSmallsInPairsAndKeepsOrder() {
         let rows = HomeGrid.rows([.small, .small, .wide, .small, .large, .small, .small, .small])
         XCTAssertEqual(rows.map(\.indexes), [[0, 1], [2], [3], [4], [5, 6], [7]])
         XCTAssertEqual(rows.map(\.size), [.small, .wide, .small, .large, .small, .small])
+    }
+
+    func testEmptyWideWidgetsPackAsOneSmallCell() {
+        // Tasks (wide) with nothing due and Gym (large) needing Hevy shrink to small cells and pair up.
+        let drawn: [ForgeWidgetSize] = [
+            WidgetEmptyChoice.shrink("Nothing due today").renderedSize(.wide),
+            WidgetEmptyChoice.setup(.connectHevy).renderedSize(.large),
+            WidgetEmptyChoice.content.renderedSize(.wide),
+            WidgetEmptyChoice.content.renderedSize(.small),
+        ]
+        XCTAssertEqual(drawn, [.small, .small, .wide, .small])
+        let rows = HomeGrid.rows(drawn)
+        XCTAssertEqual(rows.map(\.indexes), [[0, 1], [2], [3]], "no half-empty full-width row for an empty widget")
     }
 
     // MARK: Undo

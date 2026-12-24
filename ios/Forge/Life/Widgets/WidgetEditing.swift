@@ -25,22 +25,30 @@ struct HomeWidgetGrid<AreaTile: View>: View {
     private var layoutStore: HomeLayoutStore { .shared }
 
     var body: some View {
-        VStack(spacing: WidgetMetrics.spacing) {
-            ForEach(Array(HomeGrid.rows(sizes).enumerated()), id: \.offset) { _, row in
-                HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
-                    ForEach(row.indexes, id: \.self) { i in tile(entries[i]) }
-                    if row.size == .small, row.indexes.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+        WidgetSourcesReader { sources in
+            let sizes = drawnSizes(sources)
+            VStack(spacing: WidgetMetrics.spacing) {
+                ForEach(Array(HomeGrid.rows(sizes).enumerated()), id: \.offset) { _, row in
+                    HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
+                        ForEach(row.indexes, id: \.self) { i in tile(entries[i]) }
+                        if row.size == .small, row.indexes.count == 1 { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)   // both smalls in a row get the same height
                 }
-                .fixedSize(horizontal: false, vertical: true)   // both smalls in a row get the same height
             }
+            .animation(DS.Motion.spring, value: entries.map(\.id))
+            .animation(DS.Motion.spring, value: sizes)
         }
-        .animation(DS.Motion.spring, value: entries.map(\.id))
     }
 
-    private var sizes: [ForgeWidgetSize] {
+    /// The size each entry is drawn at: an empty widget (setup prompt or calm line) takes one small cell,
+    /// so it pairs with the next small instead of leaving half a row blank.
+    private func drawnSizes(_ sources: WidgetSources) -> [ForgeWidgetSize] {
         entries.map { e in
-            if case .area(let id) = e { return areaWide.contains(id) ? .wide : .small }
-            return e.size
+            switch e {
+            case .area(let id): return areaWide.contains(id) ? .wide : .small
+            case .widget(let spec): return sources.renderedSize(spec, covered: covered)
+            }
         }
     }
 
@@ -255,12 +263,8 @@ struct WidgetGallery: View {
                 }
                 .pickerStyle(.segmented)
             }
-            HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
-                WidgetHost(spec: ForgeWidgetSpec(id: "preview-" + kind.rawValue, kind: kind, size: size), isPreview: true)
-                if size == .small { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-            }
-            .fixedSize(horizontal: false, vertical: true)
-            .accessibilityHidden(true)
+            WidgetPreviewRow(spec: ForgeWidgetSpec(id: "preview-" + kind.rawValue, kind: kind, size: size))
+                .accessibilityHidden(true)
             Button {
                 DS.Haptics.success()
                 layoutStore.edit { $0.add(kind, size: size) }
@@ -300,14 +304,10 @@ struct WidgetSettingsSheet: View {
     private func form(_ spec: ForgeWidgetSpec) -> some View {
         List {
             Section {
-                HStack(alignment: .top, spacing: WidgetMetrics.spacing) {
-                    WidgetHost(spec: spec, isPreview: true)
-                    if spec.size == .small { Color.clear.frame(maxWidth: .infinity, maxHeight: 1) }
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .listRowInsets(EdgeInsets())
-                .listRowBackground(Color.clear)
-                .accessibilityHidden(true)
+                WidgetPreviewRow(spec: spec)
+                    .listRowInsets(EdgeInsets())
+                    .listRowBackground(Color.clear)
+                    .accessibilityHidden(true)
             } header: { SectionHeader(title: "Preview") }
 
             Section {
