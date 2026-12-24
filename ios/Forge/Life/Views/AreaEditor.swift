@@ -128,6 +128,6 @@ struct AreaEditor: View {
                 await store.updateArea(created, ["pinned": .bool(pinned), "config": created.config.setting("locked", .bool(locked))])
             }
         }
-        if store.lastError == nil { dismiss() }
+        if store.lastError == nil { DS.Haptics.success(); dismiss() }
     }
 }

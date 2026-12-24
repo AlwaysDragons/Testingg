@@ -501,7 +501,7 @@ private struct JournalEditor: View {
                     Button("Save") {
                         saving = true
                         Task {
-                            if await everyday.saveJournal(text, for: day) { dismiss() }   // stays open on failure
+                            if await everyday.saveJournal(text, for: day) { DS.Haptics.success(); dismiss() }   // stays open on failure
                             saving = false
                         }
                     }

@@ -166,6 +166,7 @@ struct ItemDetailView: View {
                 Section {
                     ForEach(children) { child in
                         Button {
+                            if !child.isDone { DS.Haptics.success() }
                             Task { await store.setDone(child, !child.isDone) }
                         } label: {
                             ListRow(title: child.title, symbol: child.isDone ? "checkmark.circle.fill" : "circle",

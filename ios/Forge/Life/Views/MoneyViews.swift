@@ -158,6 +158,7 @@ private struct ExpenseSheet: View {
                             defer { saving = false }
                             guard await money.addExpense(amount: v, category: c, note: n) else { return }   // keep the sheet; error shows
                             await store.reload(["metrics"])
+                            DS.Haptics.success()
                             dismiss()
                         }
                     }
@@ -210,7 +211,7 @@ private struct SubscriptionSheet: View {
                         let n = name.trimmingCharacters(in: .whitespacesAndNewlines), c = cycle, r = renews
                         guard !saving, !n.isEmpty else { return }
                         saving = true
-                        Task { defer { saving = false }; if await money.saveSubscription(name: n, amount: v, cycle: c, renewsOn: r) { dismiss() } }
+                        Task { defer { saving = false }; if await money.saveSubscription(name: n, amount: v, cycle: c, renewsOn: r) { DS.Haptics.success(); dismiss() } }
                     }
                     .disabled(name.trimmingCharacters(in: .whitespaces).isEmpty || parsed == nil || saving)
                 }
@@ -259,7 +260,7 @@ private struct SavingsGoalSheet: View {
                             await store.reload(["items"])
                             saving = false
                             failed = !ok
-                            if ok { dismiss() }   // stays open on failure, so nothing typed is lost
+                            if ok { DS.Haptics.success(); dismiss() }   // stays open on failure, so nothing typed is lost
                         }
                     }
                     .disabled(title.trimmingCharacters(in: .whitespaces).isEmpty || target.positiveNumber == nil || saving)
@@ -313,7 +314,7 @@ private struct AddSavingsSheet: View {
                             saving = false
                             failed = !ok
                             guard ok else { return }   // stays open on failure
-                            if fields["status"] != nil { DS.Haptics.success() }
+                            if fields["status"] != nil { DS.Haptics.success() } else { DS.Haptics.tap() }
                             dismiss()
                         }
                     }

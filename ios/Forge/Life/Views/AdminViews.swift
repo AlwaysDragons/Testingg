@@ -191,7 +191,7 @@ struct PersonEditor: View {
         saving = true
         Task {
             // Stays open with the error on failure, so nothing typed is lost.
-            if await admin.savePerson(id: person?.id, name: n, birthday: b, notes: note, gifts: list, contactEvery: e, phone: ph) { dismiss() }
+            if await admin.savePerson(id: person?.id, name: n, birthday: b, notes: note, gifts: list, contactEvery: e, phone: ph) { DS.Haptics.success(); dismiss() }
             saving = false
         }
     }
@@ -324,7 +324,7 @@ private struct DocumentEditor: View {
         guard !t.isEmpty else { return }
         saving = true
         Task {
-            if await admin.saveDocument(existing: document, title: t, category: c, location: l, expires: e, notes: n, file: f) { dismiss() }
+            if await admin.saveDocument(existing: document, title: t, category: c, location: l, expires: e, notes: n, file: f) { DS.Haptics.success(); dismiss() }
             saving = false
         }
     }
@@ -501,6 +501,7 @@ private struct NewTripSheet: View {
                             // Stays open with the error on failure, so the destination isn't lost.
                             guard ok else { failed = true; return }
                             await store.reload(["items"])
+                            DS.Haptics.success()
                             dismiss()
                         }
                     }
