@@ -21,7 +21,7 @@ enum DS {
         // Status colors signal meaning only (done, behind, overdue).
         static let positive = Color(light: 0x2E9E6B, dark: 0x3CC48A)
         static let warning = Color(light: 0xC7861D, dark: 0xE8A23B)
-        static let critical = Color(light: 0xD0473A, dark: 0xF0685A)
+        static let critical = Color(light: 0xD62A5B, dark: 0xFF4D7A)   // crimson-pink, clearly apart from the gym coral (#E86A5C)
 
         /// An area's accent from `areas.color`, falling back to the kind's default.
         static func area(hex: String?, kind: String = "custom") -> Color {
