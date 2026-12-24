@@ -30,12 +30,12 @@ struct SnapshotProvider: TimelineProvider {
     func placeholder(in context: Context) -> SnapshotEntry { SnapshotEntry(date: Date(), snapshot: .placeholder) }
 
     func getSnapshot(in context: Context, completion: @escaping (SnapshotEntry) -> Void) {
-        completion(SnapshotEntry(date: Date(), snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .empty)))
+        completion(SnapshotEntry(date: Date(), snapshot: context.isPreview ? .placeholder : (WidgetSnapshot.load() ?? .notShared)))
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<SnapshotEntry>) -> Void) {
         let now = Date()
-        let snapshot = WidgetSnapshot.load() ?? .empty
+        let snapshot = WidgetSnapshot.load() ?? .notShared
         // A second entry at midnight so yesterday's checked-off habits reset even if the app isn't opened.
         let midnight = Calendar.current.nextDate(after: now, matching: DateComponents(hour: 0, minute: 0), matchingPolicy: .nextTime) ?? now
         // Also redraw when an event starts or ends (next event moves on) and when the data turns a day old.
@@ -79,20 +79,20 @@ struct TodayWidgetView: View {
     var body: some View {
         switch family {
         case .accessoryInline:
-            Text(counts)
+            Text(snapshot.isBlank ? snapshot.blankStatus : counts)
         case .accessoryCircular:
             if let r = snapshot.readiness {
                 Gauge(value: Double(r), in: 0...100) { Image(systemName: "heart") } currentValueLabel: { Text("\(r)") }
                     .gaugeStyle(.accessoryCircular)
             } else {
                 VStack(spacing: 0) {
-                    Text("\(snapshot.dueToday + snapshot.overdue)").font(.title3.weight(.semibold))
+                    Text(snapshot.isBlank ? "–" : "\(snapshot.dueToday + snapshot.overdue)").font(.title3.weight(.semibold))
                     Text("due").font(.caption2)
                 }
             }
         case .accessoryRectangular:
             VStack(alignment: .leading, spacing: 2) {
-                Text(counts).font(.headline).widgetAccentable()
+                Text(snapshot.isBlank ? "Forge" : counts).font(.headline).widgetAccentable()
                 Text(snapshot.line).font(.caption).lineLimit(2)
             }
         case .systemMedium:
@@ -115,7 +115,11 @@ struct TodayWidgetView: View {
                     Text("Today").font(.caption).foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 0)
-                Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                if snapshot.isBlank {
+                    Text(snapshot.line).font(.subheadline).lineLimit(3)
+                } else {
+                    Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                }
             }
         }
     }
@@ -138,7 +142,12 @@ struct TodayWidgetView: View {
 
 // Snapshot states the new widgets share: nothing written yet / signed out, or older than a day.
 private extension WidgetSnapshot {
-    var isBlank: Bool { line == WidgetSnapshot.empty.line && areas.isEmpty && habits.isEmpty }
+    /// Signed out / never written (`empty`), or nothing readable at all (`notShared`).
+    var isBlank: Bool {
+        (line == WidgetSnapshot.empty.line || line == WidgetSnapshot.notShared.line) && areas.isEmpty && habits.isEmpty
+    }
+    /// Short status for a blank snapshot.
+    var blankStatus: String { line == WidgetSnapshot.notShared.line ? "Open Forge once" : "Open Forge to get started" }
 }
 
 private func dayWord(_ d: Date, from now: Date, calendar: Calendar = .current) -> String {
@@ -172,7 +181,7 @@ struct NextEventView: View {
 
     /// Title and detail lines; nil event = an honest status instead.
     private var lines: (title: String, detail: String, event: WidgetSnapshot.Event?) {
-        if snapshot.isBlank { return ("Next event", "Open Forge to get started", nil) }
+        if snapshot.isBlank { return ("Next event", snapshot.blankStatus, nil) }
         if snapshot.isStale(at: now) { return ("Next event", "Open Forge to refresh", nil) }
         guard snapshot.events != nil else { return ("Next event", "Calendar is off in Forge", nil) }
         guard let e = snapshot.nextEvent(at: now) else { return ("No more events", "Today and tomorrow are clear", nil) }
@@ -286,7 +295,7 @@ struct WorkoutView: View {
 
     /// Headline, detail and whether today's workout is done (nil = not known for today).
     private var state: (title: String, detail: String, done: Bool?) {
-        if snapshot.isBlank { return ("Gym", "Open Forge to get started", nil) }
+        if snapshot.isBlank { return ("Gym", snapshot.blankStatus, nil) }
         guard let written = snapshot.gym else { return ("No workouts yet", "Connect Hevy in Forge", nil) }
         guard let g = snapshot.gymToday(at: now) else {
             // Written on an earlier day: today's plan isn't known, only the last workout.
@@ -348,7 +357,7 @@ struct NextPaycheckView: View {
 
     /// The paycheck, or nil with an honest status line (no made-up numbers).
     private var state: (paycheck: WidgetSnapshot.Paycheck?, status: String) {
-        if snapshot.isBlank { return (nil, "Open Forge to get started") }
+        if snapshot.isBlank { return (nil, snapshot.blankStatus) }
         guard let p = snapshot.paycheck else { return (nil, "Allow Calendar in Forge → YMCA pay") }
         if p.date < Calendar.current.startOfDay(for: now) || snapshot.isStale(at: now) { return (nil, "Open Forge to refresh") }
         return (p, "")
@@ -438,7 +447,7 @@ struct HabitsWidgetView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text("Habits").font(.caption).foregroundStyle(.secondary)
             if snapshot.habits.isEmpty {
-                Text("No habits yet").font(.subheadline).foregroundStyle(.secondary)
+                Text(snapshot.isBlank ? snapshot.blankStatus : "No habits yet").font(.subheadline).foregroundStyle(.secondary)
             }
             ForEach(snapshot.habits.prefix(4)) { h in
                 let done = isDone(h)

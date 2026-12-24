@@ -1,0 +1,97 @@
+# Sideload project: the app + the ForgeWidgets extension (Home/Lock Screen/StandBy widgets and the focus
+# Live Activity), without the Watch app. Built UNSIGNED by .github/workflows/ios-ipa-widgets.yml into
+# Forge-widgets.ipa, which AltStore / SideStore / Sideloadly / PPQ-less certificate signers re-sign.
+#   xcodegen --spec project-sideload.yml && open Forge.xcodeproj
+# Generated from project.yml's Forge + ForgeWidgets targets; keep the three specs in step.
+# The App Group id lives in three places that must agree: APP_GROUP_ID below, both entitlements lists,
+# and AppGroup.id in Forge/Shared/WidgetShared.swift (the code also finds renamed groups; see SIDELOADING.md).
+name: Forge
+options:
+  bundleIdPrefix: com.yourname
+  deploymentTarget:
+    iOS: "17.0"
+  createIntermediateGroups: true
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    MARKETING_VERSION: "1.0"
+    CURRENT_PROJECT_VERSION: "3"
+    # Written into both Info.plists as ForgeAppGroup, read at runtime by AppGroup (WidgetShared.swift).
+    APP_GROUP_ID: group.com.raoulreinder.forge
+targets:
+  Forge:
+    type: application
+    platform: iOS
+    sources:
+      - Forge
+    settings:
+      base:
+        # Change this to something unique (e.g. com.raoul.forge) before signing.
+        PRODUCT_BUNDLE_IDENTIFIER: com.yourname.forge
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
+    info:
+      path: Support/Xcode-Info.plist
+      properties:
+        CFBundleDisplayName: Forge
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        ForgeAppGroup: "$(APP_GROUP_ID)"
+        LSRequiresIPhoneOS: true
+        UILaunchScreen:
+          UIColorName: AccentColor
+        UISupportedInterfaceOrientations:
+          - UIInterfaceOrientationPortrait
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        NSHealthShareUsageDescription: Forge reads your sleep, HRV, resting heart rate, activity, body composition and nutrition to calculate readiness and optimize your training and recovery.
+        NSHealthUpdateUsageDescription: Forge does not write to Apple Health.
+        BGTaskSchedulerPermittedIdentifiers: [com.forge.briefing]
+        UIBackgroundModes: [fetch]
+        NSSupportsLiveActivities: true
+        NSFaceIDUsageDescription: Forge uses Face ID to open areas you've locked.
+        NSSpeechRecognitionUsageDescription: Forge turns what you say into a quick capture.
+        NSMicrophoneUsageDescription: Forge listens only while you dictate a capture.
+        CFBundleURLTypes:
+          - CFBundleURLName: forge
+            CFBundleURLSchemes: [forge]
+        NSCalendarsFullAccessUsageDescription: Forge shows your events in Today and, only when you approve, adds planned time blocks.
+        NSRemindersFullAccessUsageDescription: Forge syncs the Reminders lists you choose with your dashboard, both ways.
+    dependencies:
+      # Embedded in Forge.app/PlugIns.
+      - target: ForgeWidgets
+    entitlements:
+      path: Support/Xcode.entitlements
+      properties:
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
+        com.apple.security.application-groups: [group.com.raoulreinder.forge]
+  # Widgets, Lock Screen / StandBy and the focus Live Activity (same sources as project.yml).
+  ForgeWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - ForgeWidgets
+      - Forge/Shared
+      - Forge/Design/HexColor.swift
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.yourname.forge.widgets
+        CODE_SIGN_STYLE: Automatic
+        TARGETED_DEVICE_FAMILY: "1"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: WIDGET
+    info:
+      path: ForgeWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: Forge
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        ForgeAppGroup: "$(APP_GROUP_ID)"
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    entitlements:
+      path: ForgeWidgets/ForgeWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.raoulreinder.forge]

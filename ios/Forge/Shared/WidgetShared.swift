@@ -1,4 +1,7 @@
 import Foundation
+#if canImport(Security)
+import Security
+#endif
 #if canImport(ActivityKit)
 import ActivityKit
 #endif
@@ -6,9 +9,143 @@ import ActivityKit
 // Shared between the app and the ForgeWidgets extension (both targets compile this file).
 
 /// App Group used to hand the widget a snapshot. Must match the App Group capability on both targets.
+///
+/// Sideloading re-signs the app, and the entitlements can't be read on device: AltStore/SideStore rename
+/// the group (`group.com.raoulreinder.forge.ABCDE12345`), and PPQ-less certificate signers (Feather,
+/// ESign, KSign, GBox, Scarlet) usually use a wildcard profile with no App Group at all. So the container
+/// is found by trying, in order (the first one iOS hands a container for wins):
+/// 1. `ForgeAppGroup` in Info.plist (`$(APP_GROUP_ID)` build setting; see project-sideload.yml),
+/// 2. `ALTAppGroups` in Info.plist (AltStore/SideStore write the renamed ids there),
+/// 3. the hardcoded `id`,
+/// 4. each of those ids with `.<team id>` appended (team id read from this app's own keychain group).
+/// No container: the snapshot goes through the shared keychain instead (`SharedKeychain`), and if that
+/// isn't allowed either, the app keeps working and widgets show "Open Forge once" (never a crash).
 enum AppGroup {
     static let id = "group.com.raoulreinder.forge"
-    static var container: URL? { FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: id) }
+    /// Info.plist key holding the group id, so a build can override it without code changes.
+    static let infoKey = "ForgeAppGroup"
+    /// Info.plist key AltStore/SideStore fill with the group ids they actually signed with.
+    static let altStoreKey = "ALTAppGroups"
+
+    static var container: URL? { resolved?.url }
+    /// The group id in use, or nil when no App Group container is available.
+    static var resolvedID: String? { resolved?.id }
+
+    private static let resolved: (id: String, url: URL)? = {
+        var tried = Set<String>()
+        func attempt(_ ids: [String]) -> (id: String, url: URL)? {
+            for g in ids where tried.insert(g).inserted {
+                if let url = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: g) { return (g, url) }
+            }
+            return nil
+        }
+        let direct = candidates(infos: infoDictionaries)
+        if let hit = attempt(direct) { return hit }
+        // Only now touch the keychain to try team-suffixed ids.
+        guard let team = SharedKeychain.teamIdentifier else { return nil }
+        return attempt(teamSuffixed(direct, team: team))
+    }()
+
+    /// Ids to try before the team-suffixed ones, in order, without duplicates, blanks or unexpanded `$(...)`.
+    static func candidates(infos: [[String: Any]]) -> [String] {
+        var out: [String] = []
+        func add(_ g: String?) {
+            guard let g = g?.trimmingCharacters(in: .whitespacesAndNewlines), !g.isEmpty,
+                  !g.contains("$("), !out.contains(g) else { return }
+            out.append(g)
+        }
+        for info in infos { add(info[infoKey] as? String) }
+        for info in infos { ((info[altStoreKey] as? [String]) ?? []).forEach { add($0) } }
+        add(id)
+        return out
+    }
+
+    /// `group.x` -> `group.x.TEAMID` (skips ids that already end in the team id).
+    static func teamSuffixed(_ ids: [String], team: String) -> [String] {
+        ids.filter { !$0.hasSuffix("." + team) }.map { "\($0).\(team)" }
+    }
+
+    /// Info.plists to read: this bundle and, inside an extension (Forge.app/PlugIns/X.appex), the app's.
+    private static var infoDictionaries: [[String: Any]] {
+        var infos = [Bundle.main.infoDictionary ?? [:]]
+        let url = Bundle.main.bundleURL
+        if url.pathExtension == "appex",
+           let app = Bundle(url: url.deletingLastPathComponent().deletingLastPathComponent()) {
+            infos.append(app.infoDictionary ?? [:])
+        }
+        return infos
+    }
+}
+
+/// Fallback hand-off when there's no App Group (typical with PPQ-less / wildcard-profile signing):
+/// one keychain item in the access group `<TEAMID>.forge.shared`. Wildcard and free-account profiles
+/// allow `TEAMID.*` keychain groups, so the app and the widget extension can both reach it. Every call
+/// fails soft (nil / false) when the signature doesn't allow it.
+enum SharedKeychain {
+    static let service = "forge.widget-snapshot"
+
+    /// The signing team id, from the access group of a keychain item this process owns
+    /// ("TEAMID.bundle.id"). Nil if the keychain can't be used (e.g. unsigned simulator builds).
+    static let teamIdentifier: String? = {
+        #if canImport(Security)
+        var query: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                    kSecAttrService as String: "forge.team-probe",
+                                    kSecAttrAccount as String: "team",
+                                    kSecReturnAttributes as String: true]
+        var result: CFTypeRef?
+        var status = SecItemCopyMatching(query as CFDictionary, &result)
+        if status == errSecItemNotFound {
+            query[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            status = SecItemAdd(query as CFDictionary, &result)
+        }
+        guard status == errSecSuccess, let attrs = result as? [String: Any],
+              let group = attrs[kSecAttrAccessGroup as String] as? String,
+              let team = group.split(separator: ".").first, team.count >= 4 else { return nil }
+        return String(team)
+        #else
+        return nil
+        #endif
+    }()
+
+    static var accessGroup: String? { teamIdentifier.map { "\($0).forge.shared" } }
+
+    #if canImport(Security)
+    private static func baseQuery(_ group: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service,
+         kSecAttrAccount as String: "snapshot", kSecAttrAccessGroup as String: group]
+    }
+    #endif
+
+    static func read() -> Data? {
+        #if canImport(Security)
+        guard let group = accessGroup else { return nil }
+        var q = baseQuery(group)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var result: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &result) == errSecSuccess else { return nil }
+        return result as? Data
+        #else
+        return nil
+        #endif
+    }
+
+    @discardableResult
+    static func write(_ data: Data) -> Bool {
+        #if canImport(Security)
+        guard let group = accessGroup else { return false }
+        let q = baseQuery(group)
+        let attrs: [String: Any] = [kSecValueData as String: data,
+                                    kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock]
+        let status = SecItemUpdate(q as CFDictionary, attrs as CFDictionary)
+        if status == errSecSuccess { return true }
+        guard status == errSecItemNotFound else { return false }
+        let add = q.merging(attrs, uniquingKeysWith: { _, new in new })
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        #else
+        return false
+        #endif
+    }
 }
 
 /// What the widgets show. The app writes it after every reload; widgets only read it.
@@ -118,22 +255,30 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     static let empty = WidgetSnapshot(updated: Date(), line: "Open Forge to get started.", dueToday: 0, overdue: 0,
                                       remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
 
+    /// What widgets show when they can't read any snapshot: Forge hasn't been opened since install, or
+    /// (sideloaded) the app and the widget share neither an App Group nor a keychain group. See ios/SIDELOADING.md.
+    static let notShared = WidgetSnapshot(updated: Date(), line: "Open Forge once to show your day here.", dueToday: 0, overdue: 0,
+                                          remindersDue: 0, habitsLeft: 0, areas: [], habits: [], readiness: nil)
+
     private static var url: URL? { AppGroup.container?.appendingPathComponent("widget-snapshot.json") }
 
+    /// From the App Group file, or from the shared keychain when there's no App Group.
     static func load() -> WidgetSnapshot? {
-        guard let url, let data = try? Data(contentsOf: url) else { return nil }
+        let stored: Data?
+        if let url { stored = try? Data(contentsOf: url) } else { stored = SharedKeychain.read() }
+        guard let data = stored else { return nil }
         let d = JSONDecoder()
         d.dateDecodingStrategy = .secondsSince1970
         return try? d.decode(WidgetSnapshot.self, from: data)
     }
 
-    /// Returns false when the App Group isn't available (e.g. free signing without the capability).
+    /// Returns false when neither the App Group nor the shared keychain is available.
     @discardableResult
     func save() -> Bool {
-        guard let url = Self.url else { return false }
         let e = JSONEncoder()
         e.dateEncodingStrategy = .secondsSince1970
         guard let data = try? e.encode(self) else { return false }
+        guard let url = Self.url else { return SharedKeychain.write(data) }
         return (try? data.write(to: url, options: .atomic)) != nil
     }
 }

@@ -1,3 +1,5 @@
+# Full project: app + ForgeWidgets + Watch app. project-phone.yml (app only) and project-sideload.yml
+# (app + widgets, for Forge-widgets.ipa) are generated from these targets; keep the three in step.
 name: Forge
 options:
   bundleIdPrefix: com.yourname
