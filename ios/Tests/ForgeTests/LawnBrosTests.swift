@@ -296,4 +296,26 @@ final class LawnBrosTests: XCTestCase {
         XCTAssertEqual(LawnBrosLogic.notificationTarget("lawnbros.new", singleNewLead: nil), .leads)
         XCTAssertNil(LawnBrosLogic.notificationTarget("checkin.morning", singleNewLead: "abc"))
     }
+
+    // MARK: Assistant context line
+
+    func testAssistantContextListsJobsLeadsAndSeason() {
+        let now = ISO8601DateFormatter().date(from: "2026-12-24T12:00:00Z")!
+        let today = LawnBrosLogic.day(now), tomorrow = LawnBrosLogic.addDays(today, 1)
+        var t = job("t", "Linda Moore", service: "Leaf Removal", date: today, status: "scheduled", price: .string("85"))
+        t.time = "09:30"
+        let jobs = [t,
+                    job("m", "Christie", date: tomorrow, status: "scheduled", price: .string("")),
+                    job("x", "Gone", date: today, status: "cancelled"),
+                    job("d", "Pat", date: String(today.prefix(4)) + "-01-15", price: .string("50"))]
+        let leads = [lead(scraped: "2026-12-24T10:00:00Z", postId: "a"), lead(scraped: "2026-12-22T12:00:00Z", postId: "b")]
+        let s = LawnBrosContext.text(jobs: jobs, openLeads: leads, now: now)
+        XCTAssertTrue(s.contains("jobs today: 9:30 AM Linda Moore Leaf Removal $85"), s)
+        XCTAssertTrue(s.contains("tomorrow: Christie Lawn Mowing"), s)
+        XCTAssertFalse(s.contains("Gone"), "cancelled jobs are left out")
+        XCTAssertTrue(s.contains("leads waiting for a reply: 2 (oldest: Sam Neighbor 48h, Sam Neighbor 2h)"), s)
+        XCTAssertTrue(s.contains("earned so far: $50 from 1 completed jobs"), s)
+        XCTAssertLessThanOrEqual(LawnBrosContext.text(jobs: Array(repeating: t, count: 40), openLeads: leads, now: now).count, 600)
+        XCTAssertTrue(LawnBrosContext.text(jobs: [], openLeads: [], now: now).contains("jobs today: none, tomorrow: none, leads waiting for a reply: 0"))
+    }
 }

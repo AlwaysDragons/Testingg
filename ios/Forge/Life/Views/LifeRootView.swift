@@ -181,7 +181,7 @@ private struct LifeTabs: View {
             // The agent's changes arrive by realtime; also refresh right after a reply and push
             // any new reminders to Apple Reminders (EventKit writes happen on-device only).
             // Chat sees today's calendar too (computed on-device per message, only when Calendar is on).
-            chat.deviceContext = { [store, calendar, model, admin] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin) }
+            chat.deviceContext = { [store, calendar, model, admin, areaLock] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()
                 if !actions.isEmpty { await Self.remindersChanged(store, reminderSync) }
@@ -218,10 +218,10 @@ extension LifeTabs {
     }
 
     /// Calendar summary for the assistant, only when Calendar is on (events otherwise stay on the device).
-    var deviceContext: String? { Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin) }
+    var deviceContext: String? { Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
 
     @MainActor
-    static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel, admin: AdminStore? = nil) -> String? {
+    static func deviceContext(store: LifeStore, calendar: CalendarService, model: AppModel, admin: AdminStore? = nil, areaLock: AreaLock? = nil) -> String? {
         var parts: [String] = []
         if store.isEnabled(.calendar) && calendar.authorized {
             parts.append(Timeline.context(events: calendar.today))
@@ -233,6 +233,8 @@ extension LifeTabs {
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")
         }
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
+        // Lawn Bros jobs and leads (signed in only; left out while the Lawn Bros area is Face ID-locked).
+        if let lb = LawnBrosContext.line(areas: store.areas, isOpen: { areaLock?.isOpen($0) ?? !AreaLock.isLocked($0) }) { parts.append(lb) }
         if let r = ReminderContext.line(store.reminders) { parts.append(r) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
