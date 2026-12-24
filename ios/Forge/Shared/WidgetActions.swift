@@ -151,6 +151,39 @@ extension WidgetAction {
     }
 }
 
+// Tolerant decoding: a queue written by another build (older without `attempts`, or newer with a kind
+// this build doesn't know) must not fail as a whole. A failed decode reads as an empty queue, and the next
+// save would then wipe the pending taps and the sent-ids ledger that stops double-applies.
+extension WidgetAction {
+    private enum Keys: String, CodingKey { case id, kind, target, amount, until, category, note, createdAt, attempts }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), kind: try c.decode(Kind.self, forKey: .kind),
+                  target: try c.decodeIfPresent(String.self, forKey: .target),
+                  amount: try c.decodeIfPresent(Double.self, forKey: .amount),
+                  until: try c.decodeIfPresent(Date.self, forKey: .until),
+                  category: try c.decodeIfPresent(String.self, forKey: .category),
+                  note: try c.decodeIfPresent(String.self, forKey: .note),
+                  createdAt: try c.decode(Date.self, forKey: .createdAt),
+                  attempts: (try? c.decodeIfPresent(Int.self, forKey: .attempts)) ?? 0)
+    }
+}
+
+extension PendingActionList {
+    private enum Keys: String, CodingKey { case pending, applied }
+    /// One queued action, or nil if it can't be read by this build (dropped, the rest are kept).
+    private struct LossyAction: Decodable {
+        let action: WidgetAction?
+        init(from decoder: Decoder) throws { action = try? WidgetAction(from: decoder) }
+    }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let pending = (try? c.decodeIfPresent([LossyAction].self, forKey: .pending))?.compactMap(\.action) ?? []
+        let applied = (try? c.decodeIfPresent([String: Date].self, forKey: .applied)) ?? [:]
+        self.init(pending: pending, applied: applied)
+    }
+}
+
 /// Where the queue is kept: `widget-actions.json` in the App Group, else one shared keychain item.
 enum PendingActions {
     private static var url: URL? { AppGroup.container?.appendingPathComponent("widget-actions.json") }
