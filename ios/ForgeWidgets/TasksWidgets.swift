@@ -54,8 +54,8 @@ struct TasksWidgetView: View {
     private var left: Int {
         switch filter {
         case .all: return snapshot.dueToday + snapshot.overdue + snapshot.remindersDue
-        case .tasks: return snapshot.dueToday + snapshot.overdue
-        case .reminders: return snapshot.remindersDue
+        case .tasks: return snapshot.todosLeft
+        case .reminders: return snapshot.remindersLeft
         }
     }
 
@@ -64,8 +64,8 @@ struct TasksWidgetView: View {
     var body: some View {
         if snapshot.isBlank3 {
             BlankState(title: "Tasks", snapshot: snapshot)
-        } else if snapshot.isStale(at: now) {
-            // A day-old list isn't today's: don't show its counts or rows as current.
+        } else if snapshot.isDayStale(at: now) {
+            // Yesterday's list isn't today's (after midnight its "due today" rows are overdue): don't show it as current.
             VStack(alignment: .leading, spacing: 4) {
                 Text(filter == .reminders ? "Reminders" : "Today").font(.caption).foregroundStyle(.secondary)
                 Spacer(minLength: 0)

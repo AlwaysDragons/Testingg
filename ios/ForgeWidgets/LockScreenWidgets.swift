@@ -24,7 +24,7 @@ struct TasksLeftView: View {
 
     /// Nil when there's nothing current to show (blank, or a day old).
     private var left: Int? {
-        snapshot.isBlank3 || snapshot.isStale(at: now) ? nil : snapshot.dueToday + snapshot.overdue + snapshot.remindersDue
+        snapshot.isBlank3 || snapshot.isDayStale(at: now) ? nil : snapshot.dueToday + snapshot.overdue + snapshot.remindersDue
     }
 
     var body: some View {

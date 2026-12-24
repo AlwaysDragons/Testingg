@@ -81,7 +81,7 @@ struct TodayWidgetView: View {
     var now = Date()
 
     /// A day-old snapshot's counts and briefing aren't today's: say so instead of showing them as current.
-    private var stale: Bool { !snapshot.isBlank && snapshot.isStale(at: now) }
+    private var stale: Bool { !snapshot.isBlank && snapshot.isDayStale(at: now) }
 
     var body: some View {
         switch family {
@@ -257,7 +257,7 @@ struct OverdueView: View {
     let now: Date
 
     /// No number when there's nothing real to show (signed out, or a day old).
-    private var count: Int? { snapshot.isBlank || snapshot.isStale(at: now) ? nil : snapshot.overdue }
+    private var count: Int? { snapshot.isBlank || snapshot.isDayStale(at: now) ? nil : snapshot.overdue }
 
     var body: some View {
         switch family {

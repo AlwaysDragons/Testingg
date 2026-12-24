@@ -145,7 +145,13 @@ extension WidgetAction {
         guard let target, let i = s.tasks?.firstIndex(where: { $0.id.lowercased() == target.lowercased() }),
               let t = s.tasks?.remove(at: i) else { return }
         switch t.kind {
-        case .reminder: s.remindersDue = max(0, s.remindersDue - 1)
+        case .reminder:
+            if t.isOverdue {
+                s.overdue = max(0, s.overdue - 1)
+                s.remindersOverdue = s.remindersOverdue.map { max(0, $0 - 1) }
+            } else {
+                s.remindersDue = max(0, s.remindersDue - 1)
+            }
         case .item: if t.isOverdue { s.overdue = max(0, s.overdue - 1) } else { s.dueToday = max(0, s.dueToday - 1) }
         }
     }

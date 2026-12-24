@@ -248,6 +248,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     var lawnBros: LawnBrosGlance? = nil
     /// YMCA shifts in progress or starting in the next day (from the YMCA pay settings + Calendar).
     var shifts: [ShiftWindow]? = nil
+    /// Overdue reminders (already counted in `overdue`), so a reminders-only or to-dos-only count can be
+    /// split out. Nil from older builds.
+    var remindersOverdue: Int? = nil
 
     /// Older than a day: widgets mark it instead of showing it as current.
     func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }
