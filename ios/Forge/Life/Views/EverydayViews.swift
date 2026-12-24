@@ -1,44 +1,68 @@
 import SwiftUI
 
-/// Morning / evening check-in: mood, energy, one line. Three taps.
+/// Morning / evening check-in: mood, energy, one line. Every field is optional; any one saves.
 struct CheckinSheet: View {
     @Environment(EverydayStore.self) private var everyday
+    /// Optional: when present, the morning check-in offers today's overdue and due items as the top priority.
+    @Environment(LifeStore.self) private var store: LifeStore?
     @Environment(\.dismiss) private var dismiss
-    @State private var type = EverydayStore.currentType()
+    @State private var type: String
     @State private var mood: Int?
     @State private var energy: Int?
     @State private var line = ""
     @State private var saving = false
 
+    init(type: String? = nil) {
+        _type = State(initialValue: type ?? EverydayStore.currentType())
+    }
+
+    private static let moodWords = ["Very low", "Low", "Okay", "Good", "Great"]
+    private static let energyWords = ["Drained", "Tired", "Steady", "Good", "Energized"]
+
     var body: some View {
         NavigationStack {
-            VStack(alignment: .leading, spacing: DS.Space.l) {
-                scale("Mood", value: $mood, symbols: ["cloud.rain", "cloud", "cloud.sun", "sun.min", "sun.max"])
-                scale("Energy", value: $energy, symbols: ["battery.0percent", "battery.25percent", "battery.50percent", "battery.75percent", "battery.100percent"])
-                TextField(type == "morning" ? "Top priority today" : "Wins today", text: $line, axis: .vertical)
-                    .lineLimit(1...3)
-                    .padding(DS.Space.m)
-                    .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-                if let e = everyday.lastError {
-                    Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
-                }
-                Spacer()
-                Button("Save") {
-                    guard !saving else { return }
-                    saving = true
-                    Task {
-                        // Stays open with the error if saving fails, so nothing typed is lost.
-                        if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: trimmedLine, notes: nil) {
-                            DS.Haptics.success()
-                            dismiss()
-                        }
-                        saving = false
+            ScrollView {
+                VStack(alignment: .leading, spacing: DS.Space.l) {
+                    scale("Mood", value: $mood, symbols: ["cloud.rain", "cloud", "cloud.sun", "sun.min", "sun.max"], words: Self.moodWords)
+                    scale("Energy", value: $energy, symbols: ["battery.0percent", "battery.25percent", "battery.50percent", "battery.75percent", "battery.100percent"],
+                          words: Self.energyWords)
+                    VStack(alignment: .leading, spacing: DS.Space.s) {
+                        Text(type == "morning" ? "Top priority" : "Wins").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        TextField(type == "morning" ? "What matters most today" : "What went well today", text: $line, axis: .vertical)
+                            .lineLimit(1...3)
+                            .padding(DS.Space.m)
+                            .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                        if type == "morning", !priorityChoices.isEmpty { priorityPicker }
+                    }
+                    if let e = everyday.lastError {
+                        Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
                     }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled((mood == nil && energy == nil && trimmedLine.isEmpty) || saving)
+                .padding(DS.Space.m)
             }
-            .padding(DS.Space.m)
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: DS.Space.xs) {
+                    Button(saving ? "Saving…" : "Save") {
+                        guard !saving else { return }
+                        saving = true
+                        Task {
+                            // Stays open with the error if saving fails, so nothing typed is lost.
+                            if await everyday.submitCheckin(type: type, mood: mood, energy: energy, wins: trimmedLine, notes: nil) {
+                                DS.Haptics.success()
+                                dismiss()
+                            }
+                            saving = false
+                        }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(isEmpty || saving)
+                    Text(isEmpty ? "All optional. Pick any one to save." : " ")
+                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        .accessibilityHidden(!isEmpty)
+                }
+                .padding(DS.Space.m)
+                .background(DS.Palette.background)
+            }
             .dsScreen()
             .navigationTitle(type == "morning" ? "Morning check-in" : "Evening check-in")
             .navigationBarTitleDisplayMode(.inline)
@@ -58,6 +82,42 @@ struct CheckinSheet: View {
     }
 
     private var trimmedLine: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }
+    private var isEmpty: Bool { mood == nil && energy == nil && trimmedLine.isEmpty }
+
+    /// Overdue first, then due today: reminders and to-dos, at most six.
+    private var priorityChoices: [String] {
+        guard let store else { return [] }
+        let now = Date()
+        let reminders = ReminderDates.overdue(store.reminders, now: now) +
+            store.reminders.filter { ReminderDates.isDueLaterToday($0, now: now) }.sorted { ReminderDates.sortKey($0) < ReminderDates.sortKey($1) }
+        let items = store.items.filter { !$0.isDone && !$0.isHabit }
+            .filter { i in Summaries.isOverdue(i, now: now, calendar: .current) || (i.dueDate.map { Calendar.current.isDate($0, inSameDayAs: now) } ?? false) }
+        var seen = Set<String>()
+        return (reminders.map(\.title) + items.map(\.title)).filter { seen.insert($0).inserted }.prefix(6).map { $0 }
+    }
+
+    private var priorityPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DS.Space.s) {
+                ForEach(priorityChoices, id: \.self) { title in
+                    let on = trimmedLine == title
+                    Button {
+                        DS.Haptics.tap()
+                        line = on ? "" : title
+                    } label: {
+                        Text(title).font(DS.Typo.caption).lineLimit(1)
+                            .padding(.horizontal, DS.Space.m)
+                            .frame(minHeight: 44)
+                            .foregroundStyle(on ? DS.Palette.primary : DS.Palette.secondary)
+                            .background(on ? DS.Palette.raised : DS.Palette.surface, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Top priority: \(title)")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+        }
+    }
 
     private func load() {
         let c = everyday.checkin(type: type)
@@ -66,26 +126,38 @@ struct CheckinSheet: View {
         line = c?.wins ?? ""
     }
 
-    private func scale(_ title: String, value: Binding<Int?>, symbols: [String]) -> some View {
+    /// Five steps labeled at both ends; the chosen one is filled. Tap it again to clear.
+    private func scale(_ title: String, value: Binding<Int?>, symbols: [String], words: [String]) -> some View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            Text(title).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            HStack {
+                Text(title).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+                if let v = value.wrappedValue { Text(words[v - 1]).font(DS.Typo.caption).foregroundStyle(DS.Palette.primary) }
+            }
             HStack {
                 ForEach(1...5, id: \.self) { n in
+                    let selected = value.wrappedValue == n
                     Button {
                         DS.Haptics.tap()
-                        value.wrappedValue = n
+                        value.wrappedValue = selected ? nil : n
                     } label: {
                         Image(systemName: symbols[n - 1])
                             .font(.title2.weight(DS.symbolWeight))
                             .frame(maxWidth: .infinity, minHeight: 48)
-                            .foregroundStyle(value.wrappedValue == n ? DS.Palette.primary : DS.Palette.secondary)
-                            .background(value.wrappedValue == n ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                            .foregroundStyle(selected ? DS.Palette.accent : DS.Palette.secondary)
+                            .background(selected ? DS.Palette.raised : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(title) \(n) of 5")
-                    .accessibilityAddTraits(value.wrappedValue == n ? .isSelected : [])
+                    .accessibilityLabel("\(title) \(n) of 5, \(words[n - 1])")
+                    .accessibilityAddTraits(selected ? .isSelected : [])
                 }
             }
+            HStack {
+                Text(words[0]).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+                Text(words[4]).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            .accessibilityHidden(true)
         }
     }
 }
