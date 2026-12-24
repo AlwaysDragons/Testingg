@@ -91,6 +91,7 @@ struct TodayWidgetView: View {
             if let r = snapshot.readiness, !stale {
                 Gauge(value: Double(r), in: 0...100) { Image(systemName: "heart") } currentValueLabel: { Text("\(r)") }
                     .gaugeStyle(.accessoryCircular)
+                    .privacySensitive()   // readiness is a health number: hidden while locked
             } else {
                 VStack(spacing: 0) {
                     Text(snapshot.isBlank || stale ? "–" : "\(snapshot.dueToday + snapshot.overdue)").font(.title3.weight(.semibold))
