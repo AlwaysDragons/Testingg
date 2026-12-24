@@ -38,21 +38,21 @@ struct LogEntrySheet: View {
         NavigationStack {
             Form {
                 Section("Note") {
-                    TextField("What happened?", text: $note, axis: .vertical)
+                    TextField("What happened?", text: $note, prompt: Text.dsPrompt("What happened?"), axis: .vertical)
                         .lineLimit(1...6)
                 }
                 .listRowBackground(DS.Palette.surface)
                 if editing == nil {
                     Section {
                         HStack {
-                            TextField("Number", text: $number).keyboardType(.decimalPad)
-                            TextField("Unit", text: $unit)
+                            TextField("Number", text: $number, prompt: Text.dsPrompt("Number")).keyboardType(.decimalPad)
+                            TextField("Unit", text: $unit, prompt: Text.dsPrompt("Unit"))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .multilineTextAlignment(.trailing)
                         }
                         if !number.isEmpty {
-                            TextField("Chart name, e.g. Sleep quality", text: $metricName)
+                            TextField("Chart name, e.g. Sleep quality", text: $metricName, prompt: Text.dsPrompt("Chart name, e.g. Sleep quality"))
                             if !knownMetrics.isEmpty {
                                 ScrollView(.horizontal, showsIndicators: false) {
                                     HStack(spacing: DS.Space.s) {
