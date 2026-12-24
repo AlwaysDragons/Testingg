@@ -369,3 +369,21 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
 - Widgets in `ForgeWidgets/` (TasksWidgets, AreaWidgets, LockScreenWidgets, Phase3LiveActivities, Phase3Controls, Phase3Shared), added to the bundle with one line. Controls are iOS 18 only (`#available`).
 - Deep links: `.widgetDeepLinks()` (one line in LifeRootView). Job timer: `LBJobTimerButton` (one line in LBJobSheet).
 - Manual: none beyond what SIDELOADING.md already lists. Live Activities need Settings → Forge → Live Activities on.
+
+## Assistant edits Hevy and Calendar (Dec 24, agent branch `ai-edits-hevy-calendar`)
+- ai-agent: 7 device-only tools (`hevy_update_workout`, `hevy_create_workout`, `hevy_create_routine`, `hevy_update_routine`,
+  `calendar_create_event`, `calendar_update_event`, `calendar_delete_event`). They validate with zod and return a device action
+  (`hevy.workout.update`, `hevy.workout.create`, `hevy.routine.upsert`, `calendar.event.upsert`, `calendar.event.delete`) with
+  `id`, `needs_confirmation: true`, `summary`, `payload`; no database call. The tool result tells the model nothing is applied yet;
+  the system prompt says "Tap Confirm to apply." and never to claim it's done. Left out of task modes and the MCP connector
+  (`DEVICE_ONLY_TOOLS`). Tests: `ai-agent/device_tools_test.ts`.
+- Migration `20261027000035_query_area_hevy_id.sql`: query_area's workouts include `hevy_id` (needed to target a workout other
+  than "last"). Manual: apply the migration, then redeploy ai-agent and forge-mcp (forge-mcp imports tools.ts).
+- App (`Forge/Life/Actions/`): `ProposedAction` (decoding, snake_case payload, card detail line), `HevyWriter` (Hevy v1
+  writes, full-replace PUT built from Hevy's own copy), `CalendarService+Proposals` (EventKit create/update/delete + undo),
+  `ProposalRunner` (runs after Confirm, then `model.refreshAll()`). Cards: `Life/Views/ProposalCard.swift` under the reply.
+  `CalendarService.eventStore` is now internal (was private). `Timeline.context(ids:)` tags events `[ev-xxxxxx]`
+  (`CalendarShortId`, FNV-1a of `CalEvent.id`); `Timeline.upcomingLine` adds the next 7 days, appended last to the device context.
+- Known limits: Hevy's API can't delete workouts, so logging one has no Undo. Hevy's read API may not return `is_private`;
+  an edited workout is then sent as not private. Repeating events: only that occurrence changes, and there is no Undo.
+  Proposals live in the open chat only (not saved); after an app restart, ask again.

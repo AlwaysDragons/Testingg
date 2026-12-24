@@ -93,7 +93,16 @@ struct ChatSheet: View {
                                        onEdit: { chat.edit(m); focused = true },
                                        onMore: { DS.Haptics.tap(); chat.submit("More") },
                                        undoing: chat.undoingId == m.id,
-                                       onUndo: { DS.Haptics.tap(); undoError = nil; undoTarget = m })
+                                       onUndo: { DS.Haptics.tap(); undoError = nil; undoTarget = m },
+                                       onConfirm: { pid in
+                                           DS.Haptics.tap()
+                                           Task { if await chat.confirm(m.id, pid) { DS.Haptics.success() } else { DS.Haptics.warning() } }
+                                       },
+                                       onCancel: { pid in DS.Haptics.selection(); chat.cancel(m.id, pid) },
+                                       onUndoProposal: { pid in
+                                           DS.Haptics.tap()
+                                           Task { if await chat.undoProposal(m.id, pid) { DS.Haptics.success() } }
+                                       })
                                 .id(m.id)
                         }
                         if chat.isSending {
@@ -400,6 +409,9 @@ private struct MessageRow: View {
     var onMore: () -> Void = {}
     var undoing = false
     var onUndo: () -> Void = {}
+    var onConfirm: (String) -> Void = { _ in }
+    var onCancel: (String) -> Void = { _ in }
+    var onUndoProposal: (String) -> Void = { _ in }
 
     var body: some View {
         let isUser = message.role == "user"
@@ -426,6 +438,11 @@ private struct MessageRow: View {
                 }
             if !isUser && !message.changes.isEmpty {
                 ResultCards(message: message, undoing: undoing, onUndo: onUndo)
+            }
+            if !isUser {
+                ForEach(message.proposals) { p in
+                    ProposalCard(proposal: p, onConfirm: { onConfirm(p.id) }, onCancel: { onCancel(p.id) }, onUndo: { onUndoProposal(p.id) })
+                }
             }
             if !message.actions.isEmpty {
                 Text(message.actions.joined(separator: " · "))

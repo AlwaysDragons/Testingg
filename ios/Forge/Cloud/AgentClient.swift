@@ -33,8 +33,13 @@ struct AgentClient {
 
     /// Something the app must do locally, e.g. mirror a reminder into Apple Reminders.
     struct DeviceAction: Decodable {
-        let type: String            // "reminder.upsert" | "reminder.delete"
+        let type: String            // "reminder.upsert" | "reminder.delete" | hevy.* | calendar.* (see ProposedAction)
         let reminder: Reminder?
+        /// Hevy and Calendar proposals (nil for reminder actions and from an older server): run only after Confirm.
+        var id: String? = nil
+        var needsConfirmation: Bool? = nil
+        var summary: String? = nil
+        var payload: JSONValue? = nil
     }
 
     /// A `reminders` row as returned by the agent. Timestamps stay strings until Phase 5.5 parses them.
