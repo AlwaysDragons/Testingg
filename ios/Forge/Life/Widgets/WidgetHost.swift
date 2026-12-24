@@ -408,6 +408,8 @@ struct WidgetHost: View {
     }
 
     private func checkOff(_ id: String) {
+        // A second tap on a row already checked off does nothing (a repeating reminder would skip a date).
+        guard !doneTasks.contains(id) else { return }
         let (item, reminder) = task(id)
         guard item != nil || reminder != nil else { return }
         DS.Haptics.success()
@@ -532,11 +534,12 @@ struct WidgetHost: View {
     private func addWater(ml: Double) {
         guard let area = nutritionArea else { handle(.setup(.createNutrition)); return }
         let added = Captured<UUID>()
-        Task {
+        let save = Task {
             await store.perform { repo in added.value = try await repo.addMetric(areaId: area.id, name: "water_ml", value: ml, unit: "ml").id }
             await store.reload(["metrics"])
         }
         undo?.show("Added " + WaterAmount.text(ml: ml, imperial: model.useLbs) + " water") {
+            await save.value   // an Undo tapped while the save is still running waits for its id
             guard let id = added.value else { return }
             await store.perform { try await $0.delete("metrics", id: id) }
             await store.reload(["metrics"])
@@ -549,7 +552,7 @@ struct WidgetHost: View {
         let metricIds = Captured<[UUID]>()
         let logId = Captured<UUID>()
         DS.Haptics.success()
-        Task {
+        let save = Task {
             await store.perform { repo in
                 var ids: [UUID] = []
                 for e in plan.metrics { ids.append(try await repo.addMetric(areaId: area.id, name: e.name, value: e.value, unit: e.unit).id) }
@@ -559,6 +562,7 @@ struct WidgetHost: View {
             await store.reload(["metrics", "logs"])
         }
         undo?.show("Logged " + meal.note) {
+            await save.value
             await store.perform { repo in
                 for m in metricIds.value ?? [] { try await repo.delete("metrics", id: m) }
                 if let l = logId.value { try await repo.deleteLog(l) }
@@ -570,14 +574,16 @@ struct WidgetHost: View {
     // Habits
 
     private func completeHabit(_ id: UUID) {
-        guard let item = store.items.first(where: { $0.id == id }) else { return }
+        guard !doneHabits.contains(id), let item = store.items.first(where: { $0.id == id }) else { return }
         DS.Haptics.success()
         withAnimation(DS.Motion.quick) { _ = doneHabits.insert(id) }
+        // Logs that were already there stay when this tap is undone.
+        let before = Set(store.logs.filter { $0.itemId == id }.map(\.id))
         Task { await habits.log(item, store: store) }
         undo?.show("\(item.title) done") {
             doneHabits.remove(id)
-            // Remove today's completion log, then refresh the streaks.
-            let today = store.logs.filter { $0.itemId == id && Calendar.current.isDateInToday($0.loggedAt) }
+            // Remove the completion log this tap added today, then refresh the streaks.
+            let today = store.logs.filter { $0.itemId == id && !before.contains($0.id) && Calendar.current.isDateInToday($0.loggedAt) }
             await store.perform { repo in for l in today { try await repo.deleteLog(l.id) } }
             await store.reload(["logs"])
             await habits.reload()
