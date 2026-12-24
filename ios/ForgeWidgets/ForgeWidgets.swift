@@ -44,6 +44,8 @@ struct SnapshotProvider: TimelineProvider {
         // The day after payday the paycheck shown is out of date: redraw so it says so.
         if let p = snapshot.paycheck, let after = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: p.date)) {
             dates.insert(after)
+            // Earned pay moves when a shift ends.
+            for shift in p.shiftList ?? [] { dates.insert(shift.end) }
         }
         let horizon = now.addingTimeInterval(48 * 60 * 60)
         let entries = dates.filter { $0 >= now && $0 <= horizon }.sorted().map { SnapshotEntry(date: $0, snapshot: snapshot) }
@@ -363,15 +365,21 @@ struct NextPaycheckView: View {
         return "\(r.formatted(.number.precision(.fractionLength(0...2)))) \(r == 1 ? "hr" : "hrs")"
     }
     private func line(_ p: WidgetSnapshot.Paycheck) -> String {
-        "\(p.shifts) \(p.shifts == 1 ? "shift" : "shifts") · \(hours(p.hours))"
+        // Shifts still ahead: say what's earned so far, so the total reads as a projection.
+        if let earned = p.earned(at: now), let left = p.remaining(at: now), left > 0 {
+            return "\(money(earned)) earned · \(left) to go"
+        }
+        return "\(p.shifts) \(p.shifts == 1 ? "shift" : "shifts") · \(hours(p.hours))"
     }
+    /// True while some shift in the period hasn't ended (the total is a projection).
+    private func isProjected(_ p: WidgetSnapshot.Paycheck) -> Bool { (p.remaining(at: now) ?? 0) > 0 }
 
     var body: some View {
         let s = state
         switch family {
         case .accessoryInline:
             if let p = s.paycheck {
-                Text("\(money(p.gross)) on \(day(p.date))")
+                Text("\(money(p.gross))\(isProjected(p) ? " projected" : "") on \(day(p.date))")
             } else {
                 Text(s.status)
             }
@@ -394,8 +402,8 @@ struct NextPaycheckView: View {
                     Text(money(p.gross))
                         .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
                         .lineLimit(1).minimumScaleFactor(0.6)
-                    Text("on \(day(p.date))").font(.subheadline).lineLimit(1)
-                    Text(p.earlyDate.map { "May come \($0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))" } ?? line(p))
+                    Text("\(isProjected(p) ? "projected " : "")on \(day(p.date))").font(.subheadline).lineLimit(1)
+                    Text(isProjected(p) ? line(p) : p.earlyDate.map { "May come \($0.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))" } ?? line(p))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 } else {
                     Text(s.status).font(.caption).foregroundStyle(.secondary).lineLimit(3)

@@ -359,8 +359,11 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
         case .paycheck:
             guard let p = i.paycheck else { return HomeCards.Card(hero: Hero(value: "–", label: "next paycheck", secondary: "Allow Calendar to estimate")) }
             let day = p.payday.formatted(.dateTime.month(.abbreviated).day())
-            return HomeCards.Card(hero: Hero(value: PaycheckLogic.money(p.gross), label: "on " + day,
-                                             secondary: p.shifts.isEmpty ? "No shifts found yet" : PaycheckLogic.summary(shifts: p.shifts.count, hours: p.hours)))
+            // Only ended shifts are earned; with shifts still ahead the total is labeled a projection.
+            let split = PaycheckLogic.split(p, at: i.now)
+            return HomeCards.Card(hero: Hero(value: PaycheckLogic.money(p.gross), label: (split.isFinal ? "on " : "projected for ") + day,
+                                             secondary: p.shifts.isEmpty ? "No shifts found yet"
+                                                : PaycheckLogic.earnedVsProjected(split) ?? PaycheckLogic.summary(shifts: p.shifts.count, hours: p.hours)))
         }
     }
 

@@ -84,7 +84,8 @@ enum WidgetBridge {
     private static func paycheck(_ e: PaycheckEstimate?, weekendEarly: Bool) -> WidgetSnapshot.Paycheck? {
         guard let e else { return nil }
         return WidgetSnapshot.Paycheck(date: e.payday, gross: e.gross, hours: e.hours, shifts: e.shifts.count, takeHome: e.takeHome,
-                                       earlyDate: weekendEarly ? PaycheckLogic.earlyFriday(for: e.payday) : nil)
+                                       earlyDate: weekendEarly ? PaycheckLogic.earlyFriday(for: e.payday) : nil,
+                                       shiftList: e.shifts.map { .init(start: $0.start, end: $0.end, pay: $0.pay) })
     }
 
     /// Patches only the paycheck into the saved snapshot (after the YMCA pay settings or shifts change).
