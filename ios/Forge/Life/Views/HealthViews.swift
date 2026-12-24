@@ -206,7 +206,7 @@ struct NutritionLogSheet: View {
                     HStack {
                         ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
                             Button(q.label) { log("water_ml", q.ml, "ml") }
-                                .buttonStyle(.bordered)
+                                .buttonStyle(.dsSecondary(size: .small))
                                 .frame(maxWidth: .infinity)
                         }
                     }
