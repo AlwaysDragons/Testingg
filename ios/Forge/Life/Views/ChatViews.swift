@@ -57,7 +57,8 @@ struct ChatSheet: View {
 
     private var suggestions: [String] {
         let now = Date()
-        let overdue = store.reminders.filter { !$0.isDone && $0.syncStatus != "pending_delete" && ($0.remindAt ?? .distantFuture) < now }.count
+        // The shared overdue rule (a date-only reminder isn't late until its day ends), same number as Home.
+        let overdue = store.today.allOverdue
         return Self.suggestedStarters(overdue: overdue, hasGym: store.areas.contains { $0.kind == "gym" },
                              hour: Calendar.current.component(.hour, from: now))
     }
