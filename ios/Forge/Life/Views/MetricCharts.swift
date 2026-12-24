@@ -174,6 +174,15 @@ struct WeeklyVolumeChart: View {
         return weeks.min { abs($0.weekStart.addingTimeInterval(3.5 * 86_400).timeIntervalSince(selected)) < abs($1.weekStart.addingTimeInterval(3.5 * 86_400).timeIntervalSince(selected)) }
     }
 
+    /// Reference line: the average of weeks you trained, leaving out the current (unfinished) week.
+    /// There is no stored volume goal, so the line is your own typical week, never an invented target.
+    /// Nil with fewer than 2 such weeks.
+    nonisolated static func typicalVolumeKg(_ weeks: [WeekPoint], now: Date = Date(), calendar: Calendar = .current) -> Double? {
+        let done = weeks.filter { $0.sessions > 0 && !calendar.isDate($0.weekStart, equalTo: now, toGranularity: .weekOfYear) }
+        guard done.count >= 2 else { return nil }
+        return done.map(\.tonnageKg).reduce(0, +) / Double(done.count)
+    }
+
     private func line(_ w: WeekPoint) -> String {
         let label = Calendar.current.isDate(w.weekStart, equalTo: Date(), toGranularity: .weekOfYear) ? "This week" : "Week of " + w.weekStart.formatted(.dateTime.month(.abbreviated).day())
         guard w.sessions > 0 else { return label + ": no training" }
@@ -182,19 +191,27 @@ struct WeeklyVolumeChart: View {
 
     var body: some View {
         let sel = selectedWeek
+        let typical = Self.typicalVolumeKg(weeks).map { Fmt.weightValue($0, lbs: model.useLbs) }
         VStack(alignment: .leading, spacing: DS.Space.s) {
             if let w = sel ?? weeks.last {
                 Text(line(w)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit()
             }
-            Chart(weeks) { w in
-                if w.sessions == 0 {
-                    PointMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", 0.0))
-                        .foregroundStyle(DS.Palette.secondary.opacity(0.5))
-                        .symbolSize(20)
-                } else {
-                    BarMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", volume(w)))
-                        .foregroundStyle(accent.opacity(sel == nil || sel == w ? 1 : 0.4))
-                        .cornerRadius(4)
+            Chart {
+                ForEach(weeks) { w in
+                    if w.sessions == 0 {
+                        PointMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", 0.0))
+                            .foregroundStyle(DS.Palette.secondary.opacity(0.5))
+                            .symbolSize(20)
+                    } else {
+                        BarMark(x: .value("Week", w.weekStart, unit: .weekOfYear), y: .value("Volume", volume(w)))
+                            .foregroundStyle(accent.opacity(sel == nil || sel == w ? 1 : 0.4))
+                            .cornerRadius(4)
+                    }
+                }
+                if let typical {
+                    RuleMark(y: .value("Typical week", typical))
+                        .foregroundStyle(DS.Palette.secondary.opacity(0.6))
+                        .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 3]))
                 }
             }
             .chartXSelection(value: $selected)
@@ -202,6 +219,10 @@ struct WeeklyVolumeChart: View {
             .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
             .frame(height: 140)
             .accessibilityLabel("Weekly volume in \(unit)")
+            if let typical {
+                Text("Dashed line: your typical training week, \(Int(typical.rounded()).formatted()) \(unit). Dots are weeks with no training.")
+                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
         }
         .padding(.vertical, DS.Space.s)
     }

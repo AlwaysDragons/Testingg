@@ -12,4 +12,17 @@ final class PolishTests: XCTestCase {
         XCTAssertEqual(SkipOrPush.verdict(85)?.label, "Go hard today")
         XCTAssertNil(SkipOrPush.verdict(nil))
     }
+
+    // Item 54: the weekly volume reference line is the average of finished weeks with training.
+    func testTypicalWeekIgnoresEmptyAndCurrentWeek() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 12))!
+        func week(_ ago: Int, _ kg: Double, _ sessions: Int) -> WeekPoint {
+            WeekPoint(weekStart: cal.date(byAdding: .day, value: -7 * ago, to: now)!, tonnageKg: kg, sets: sessions * 10, sessions: sessions)
+        }
+        let weeks = [week(3, 1000, 2), week(2, 0, 0), week(1, 3000, 3), week(0, 500, 1)]
+        XCTAssertEqual(WeeklyVolumeChart.typicalVolumeKg(weeks, now: now, calendar: cal), 2000)
+        XCTAssertNil(WeeklyVolumeChart.typicalVolumeKg([week(1, 3000, 3), week(0, 500, 1)], now: now, calendar: cal))
+    }
 }
