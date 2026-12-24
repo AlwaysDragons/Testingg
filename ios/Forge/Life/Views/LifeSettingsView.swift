@@ -79,6 +79,9 @@ struct LifeSettingsView: View {
                         }
                         .buttonStyle(.plain)
                     }
+                    NavigationLink { JunkReviewView() } label: {
+                        row("Review junk", "trash", detail: "Stray test to-dos and test leads, deleted only after you pick them")
+                    }
                     Toggle(isOn: Binding(get: { AppLock.shared.enabled }, set: { on in
                         Task { lockError = await AppLock.shared.setEnabled(on) ? nil : "Face ID or your passcode is needed to change this." }
                     })) {
