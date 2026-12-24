@@ -96,3 +96,4 @@
 - Chat: the send button can no longer be pushed out of the bar by a long message, and one-tap starters (What should I do now?, Plan my day, ...) show while the field is empty.
 - Chat replies are easier to read: paragraphs get spacing, bullets get a hanging indent with bold labels, numbered steps line up, and **bold** shows as bold instead of asterisks.
 - The assistant gets your weight unit (lb or kg) and answers in it only; longer answers are a short lead line, a few one-line bullets and one next step (server change: redeploy ai-agent).
+- Gym is part of the app now: the gym area links to native Lifts (search, 1RM chart with tap-to-inspect, top set per session), History (by month, workout detail with every set), Muscle balance (sets per muscle vs a 10-set line, gaps), Recovery plan and Ask the coach, all in the dashboard's design. The original training app is still there under "Classic training view".

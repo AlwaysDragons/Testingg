@@ -140,16 +140,10 @@ struct AreaDetailView: View {
 
     @ViewBuilder
     private var gymOverview: some View {
-        Section {
-            Button { showLegacy = true } label: {
-                ListRow(title: "Open training", subtitle: "Today, training, recovery and coach", symbol: "dumbbell", accent: accent) {
-                    Image(systemName: "chevron.up").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                }
-            }
-            .buttonStyle(.plain)
-        }
-        .listRowBackground(DS.Palette.surface)
         RecoverySection(accent: accent)
+        // Lifts, history, balance, recovery and coach in the app's own style; the original
+        // training app stays one tap away ("Classic training view").
+        GymLinksSection(accent: accent) { showLegacy = true }
         let weeks = model.analysis.weeks.suffix(8)
         if weeks.count > 1 {
             Section {
