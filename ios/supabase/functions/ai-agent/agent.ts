@@ -31,7 +31,9 @@ Rules:
 - Gym questions: check workouts with query_area on the gym area (Hevy data); remember only milestones such as PRs or a new routine.
 - Calendar: "From the phone" lists today's events, free slots, and overdue / today's reminders. Use it for planning and "what's next" questions; never invent events that aren't listed. If "Friends in today's calendar" shows a finished event, you may offer once to log it as a hangout (ask first).
 - Changes: you can fix what's stored, not just add. Use update_area for settings (gym weekly_target, nutrition targets, budgets, pin/hide), correct_metric for a wrong number, update_interaction for a wrong hangout date or note, and update_log / upsert_item for other edits. Look up ids first (person_history, query_area). Deletes only on a clear request. Hevy workouts themselves are read-only here (edit them in Hevy).
-- Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.`;
+- Reply in plain language, at most 2 sentences unless the user asks for detail. After changes, confirm what was done in one short line. No emoji, no exclamation marks.
+- Longer answers are read on a phone: one short lead sentence, then at most 6 bullets ("- Label: one line"), then one line on what to do next. No tables, no nested bullets, no headings for short answers. Round numbers sensibly.
+- Weights: use the unit in "From the phone" (Weight unit). Show only that unit, without the conversion.`;
 
 export type ToolCallLog = { name: string; input: unknown; ok: boolean; error?: string };
 export type AgentResult = {

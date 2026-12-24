@@ -128,7 +128,7 @@ private struct MessageRow: View {
         VStack(alignment: isUser ? .trailing : .leading, spacing: DS.Space.xs) {
             Group {
                 // Replies can carry bold text and bullet lists; your own lines stay plain.
-                if isUser || message.isError { Text(message.content ?? "") } else { MarkdownText(text: message.content ?? "") }
+                if isUser || message.isError { Text(message.content ?? "") } else { ChatText(text: message.content ?? "") }
             }
                 .font(DS.Typo.body)
                 .foregroundStyle(message.isError ? DS.Palette.critical : DS.Palette.primary)

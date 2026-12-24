@@ -94,3 +94,5 @@
 - Today strip counts roll smoothly when they change.
 - Chat: the message field is a floating glass bar, sending taps a haptic, and replies show bold text and bullet lists properly.
 - Chat: the send button can no longer be pushed out of the bar by a long message, and one-tap starters (What should I do now?, Plan my day, ...) show while the field is empty.
+- Chat replies are easier to read: paragraphs get spacing, bullets get a hanging indent with bold labels, numbered steps line up, and **bold** shows as bold instead of asterisks.
+- The assistant gets your weight unit (lb or kg) and answers in it only; longer answers are a short lead line, a few one-line bullets and one next step (server change: redeploy ai-agent).

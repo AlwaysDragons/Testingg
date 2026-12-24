@@ -222,6 +222,7 @@ extension LifeTabs {
             if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
         }
         if let gym = model.overviewGym { parts.append(Overview.gymContext(gym)) }
+        parts.append(model.useLbs ? "Weight unit: lb (Hevy stores kg; show lb)" : "Weight unit: kg")
         if let r = ReminderContext.line(store.reminders) { parts.append(r) }
         return parts.isEmpty ? nil : parts.joined(separator: ". ")
     }
