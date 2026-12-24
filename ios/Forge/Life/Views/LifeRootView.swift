@@ -50,6 +50,7 @@ struct LifeRootView: View {
             }
             .cloudSync()
             .appLock()
+            .dsAppearance()   // Settings → Appearance → Mode: Automatic / Light / Dark
     }
 }
 
@@ -87,7 +88,7 @@ private struct LifeTabs: View {
         }
         .environment(\.selectTab) { t in withAnimation(DS.Motion.quick) { tab = t } }
         .dsMinimizingTabBar()
-        .tint(DS.Palette.accent)   // buttons and links read as tappable, not as plain text
+        .dsAccentTint()   // buttons and links read as tappable, in the accent from Settings → Appearance
         .lawnBrosRefresh()   // Lawn Bros data + lead alerts (only when signed in)
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {

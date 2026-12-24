@@ -22,7 +22,7 @@ struct HabitsSection: View {
                         Task { await habits.log(item, store: store); logging.remove(item.id) }
                     } label: {
                         ListRow(title: item.title, symbol: done ? "checkmark.circle.fill" : "circle",
-                                accent: done ? DS.Palette.area(hex: area.color, kind: area.kind) : DS.Palette.secondary) {
+                                accent: done ? DS.Palette.area(for: area) : DS.Palette.secondary) {
                             if let s = habits.streaks[item.id], s.current > 0 {
                                 RowValue(text: "\(s.current) \(s.unit ?? "day")\(s.current == 1 ? "" : "s")")
                             }

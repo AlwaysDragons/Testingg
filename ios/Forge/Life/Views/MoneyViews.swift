@@ -11,7 +11,7 @@ struct MoneySection: View {
     @State private var addingTo: Item?
 
     private var currency: String { money.status?.currency ?? area.config["currency"]?.string ?? "USD" }
-    private var accent: Color { DS.Palette.area(hex: area.color, kind: area.kind) }
+    private var accent: Color { DS.Palette.area(for: area) }
 
     var body: some View {
         monthSection

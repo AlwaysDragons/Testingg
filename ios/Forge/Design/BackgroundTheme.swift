@@ -3,7 +3,9 @@ import Combine
 
 // Screen background styles (Settings → Appearance → Background / Accent).
 // Every screen gets the chosen style through `dsScreen()`. Cards (`dsCard`, `DSCard`, list rows on
-// `DS.Palette.surface`) are slightly translucent, so the background shows through them a little.
+// `DS.Palette.surface`) are nearly opaque, so body text always sits on a calm surface; the style shows
+// only around and faintly through them. The accent also tints controls (`dsAccentTint()`), so it
+// does something on every style, Plain included. Light, dark and Automatic: `DSAppearance`.
 //
 // Contrast: tint strengths are capped so `DS.Palette.secondary` stays at or above 4.5:1 on the
 // brightest (dark mode) or darkest (light mode) point of every style, on cards and on the bare background.
@@ -77,6 +79,8 @@ enum DSBackgroundAccent: String, CaseIterable, Identifiable {
 enum DSThemeKeys {
     static let style = "appearance.background"
     static let accent = "appearance.accent"
+    /// Automatic / Light / Dark (`DSAppearance`).
+    static let appearance = "appearance.colorScheme"
 }
 
 /// The background for the current settings. Used by `dsScreen()`.
@@ -93,7 +97,7 @@ struct DSScreenBackground: View {
     private var areaColor: Color? {
         guard style == .areaTint, let store else { return nil }
         let top = store.areas.filter { $0.pinned && !$0.hidden }.min { $0.sortOrder < $1.sortOrder }
-        return top.flatMap { RGB(hex: $0.accentHex) }.map { Color(rgb: $0) }
+        return top.map { DS.Palette.area(for: $0) }   // signature color, so Lawn Bros / Health aren't gray
     }
 }
 
@@ -196,6 +200,7 @@ struct DSBackgroundStylePicker: View {
                                         // A mini card, so you see how cards sit on it.
                                         RoundedRectangle(cornerRadius: 6, style: .continuous)
                                             .fill(DS.Palette.surface)
+                                            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(DS.Palette.hairline, lineWidth: 1))
                                             .frame(height: 18)
                                             .padding(6)
                                     }
@@ -259,10 +264,10 @@ struct DSBackgroundAccentPicker: View {
 
     private var caption: String {
         switch style {
-        case .plain: return "Plain has no color; pick another background to see it"
-        case .dusk: return "Dusk keeps its own navy; the accent shows in Aurora and Glow"
-        case .areaTint: return "Used when no area is pinned"
-        default: return "Colors the background"
+        case .plain: return "Colors buttons, links and highlights; the background stays solid"
+        case .dusk: return "Colors buttons and highlights; Dusk keeps its own navy"
+        case .areaTint: return "Colors buttons and highlights, and the background when no area is pinned"
+        default: return "Colors the background, buttons and highlights"
         }
     }
 }

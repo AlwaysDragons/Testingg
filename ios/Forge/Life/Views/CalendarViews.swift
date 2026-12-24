@@ -19,7 +19,7 @@ struct TimelineRow: View {
                 ListRow(title: e.title, subtitle: duration(e) ?? e.calendarTitle, symbol: LawnBrosLogic.jobId(fromEventId: e.id) == nil ? "calendar" : "leaf")
             case .item(let i):
                 let area = store.area(i.areaId)
-                ListRow(title: i.title, subtitle: area?.name, symbol: "circle", accent: DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom"))
+                ListRow(title: i.title, subtitle: area?.name, symbol: "circle", accent: DS.Palette.area(for: area))
             case .reminder(let r):
                 ListRow(title: r.title, subtitle: store.area(r.areaId)?.name, symbol: "bell")
             }

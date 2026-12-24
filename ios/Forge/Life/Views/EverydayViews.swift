@@ -331,7 +331,7 @@ private struct ReviewSections: View {
 
     private func accent(_ name: String) -> Color {
         let a = store.area(named: name)
-        return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
+        return DS.Palette.area(for: a)
     }
 
     var body: some View {

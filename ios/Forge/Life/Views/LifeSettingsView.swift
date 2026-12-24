@@ -62,6 +62,7 @@ struct LifeSettingsView: View {
                 .listRowBackground(DS.Palette.surface)
 
                 Section {
+                    DSAppearancePicker()
                     DSBackgroundStylePicker()
                     DSBackgroundAccentPicker()
                     Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
@@ -156,7 +157,7 @@ struct AreasSettingsView: View {
                 ForEach(store.areas) { area in
                     HStack(spacing: DS.Space.m) {
                         Image(systemName: area.symbol)
-                            .foregroundStyle(DS.Palette.area(hex: area.color, kind: area.kind))
+                            .foregroundStyle(DS.Palette.area(for: area))
                             .frame(width: 24)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(area.name).font(DS.Typo.body).foregroundStyle(area.hidden ? DS.Palette.secondary : DS.Palette.primary)

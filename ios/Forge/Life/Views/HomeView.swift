@@ -97,7 +97,7 @@ struct HomeView: View {
                 .padding(.bottom, DS.Space.m)
             }
             .dsScreen()
-            .safeAreaInset(edge: .bottom) { if cloud.isSignedIn { ChatBar() } }
+            .dsBottomDock(isPresented: cloud.isSignedIn) { ChatBar() }   // ask bar + tab bar as one solid bottom area
             .refreshable {
                 await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
                 await store.reloadAll()

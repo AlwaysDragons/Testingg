@@ -52,7 +52,7 @@ struct AreaDetailView: View {
     @AppStorage("life.chartRange") private var chartRange: ChartRange = .month
 
     private var current: Area { store.area(area.id) ?? area }
-    private var accent: Color { DS.Palette.area(hex: current.color, kind: current.kind) }
+    private var accent: Color { DS.Palette.area(for: current) }
 
     var body: some View {
         if areaLock.isOpen(current) {
