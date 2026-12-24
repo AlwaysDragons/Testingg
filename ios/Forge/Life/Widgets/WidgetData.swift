@@ -571,7 +571,7 @@ enum SmartOrder {
 
 /// The single most relevant thing right now, for the card at the top of Home.
 struct RightNowPick: Equatable, Sendable {
-    enum Target: Equatable, Sendable { case event(String), shift, task(WidgetTask), gym, none }
+    enum Target: Equatable, Sendable { case event(String), shift, task(WidgetTask), gym, nothing }
 
     var symbol: String
     var title: String
@@ -619,6 +619,6 @@ struct RightNowPick: Equatable, Sendable {
             return RightNowPick(symbol: "dumbbell", title: "\(g.focus.display) day", detail: g.reason, target: .gym, covered: ["gym"])
         }
         return RightNowPick(symbol: "sun.max", title: events == nil ? "Nothing urgent" : "Free the rest of today",
-                            detail: nil, target: .none)
+                            detail: nil, target: .nothing)
     }
 }
