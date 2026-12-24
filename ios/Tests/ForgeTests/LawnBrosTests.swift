@@ -152,4 +152,148 @@ final class LawnBrosTests: XCTestCase {
         let hits = LawnBrosLogic.search("chelsea", jobs: jobs, customers: customers, leads: leads, quotes: [])
         XCTAssertEqual(Set(hits.map(\.kind)), ["job", "customer", "lead"])
     }
+
+    // MARK: Today timeline
+
+    func testTimedJobsBecomeLawnBrosEvents() {
+        var timed = job("t1", "Smith", date: "2026-12-24", status: "scheduled", duration: 90)
+        timed.time = "14:30"
+        var untimed = job("t2", "Jones", date: "2026-12-24", status: "scheduled")
+        untimed.time = ""
+        var cancelled = job("t3", "Gone", date: "2026-12-24", status: "cancelled")
+        cancelled.time = "10:00"
+        var tomorrow = job("t4", "Later", date: "2026-12-25", status: "scheduled")
+        tomorrow.time = "09:00"
+        let events = LawnBrosLogic.calEvents([timed, untimed, cancelled, tomorrow], day: "2026-12-24", colorHex: "#34C3A0")
+        XCTAssertEqual(events.map(\.id), ["lawnbros:t1"], "only today's timed, active jobs")
+        let e = events[0]
+        XCTAssertEqual(e.title, "Smith")
+        XCTAssertTrue(e.calendarTitle.hasPrefix("Lawn Bros"))
+        XCTAssertEqual(e.end.timeIntervalSince(e.start), 90 * 60)
+        XCTAssertFalse(e.isAllDay)
+        XCTAssertEqual(LawnBrosLogic.jobId(fromEventId: e.id), "t1")
+        XCTAssertNil(LawnBrosLogic.jobId(fromEventId: "ABC-123"), "ordinary calendar events aren't jobs")
+        // In the timeline it sorts by time like any event.
+        let entries = Timeline.build(events: events, items: [], reminders: [], day: e.start)
+        XCTAssertEqual(entries.first?.id, "e:lawnbros:t1")
+    }
+
+    // MARK: Day strip
+
+    func testDayStripCountsActiveJobsForFourteenDays() {
+        let jobs = [job("1", "A", date: "2026-12-24", status: "scheduled"), job("2", "B", date: "2026-12-24", status: "cancelled"),
+                    job("3", "C", date: "2027-01-06", status: "scheduled"), job("4", "D", date: "2027-01-07", status: "scheduled")]
+        let strip = LawnBrosLogic.dayStrip(jobs, today: "2026-12-24")
+        XCTAssertEqual(strip.count, 14)
+        XCTAssertEqual(strip.first?.day, "2026-12-24")
+        XCTAssertEqual(strip.first?.jobs, 1, "cancelled jobs don't count")
+        XCTAssertEqual(strip.last?.day, "2027-01-06")
+        XCTAssertEqual(strip.last?.jobs, 1)
+        XCTAssertEqual(LawnBrosLogic.allJobs(on: "2026-12-24", jobs).count, 2, "the day view lists cancelled jobs too")
+    }
+
+    // MARK: Money goal
+
+    func testGoalProgress() {
+        XCTAssertNil(LawnBrosLogic.goalProgress(earned: 500, booked: 100, goal: 0), "no goal is never invented")
+        let p = LawnBrosLogic.goalProgress(earned: 2500, booked: 1000, goal: 10000)
+        XCTAssertEqual(p?.earned, 0.25)
+        XCTAssertEqual(p?.booked, 0.1)
+        XCTAssertEqual(p?.percent, 35)
+        let over = LawnBrosLogic.goalProgress(earned: 9000, booked: 3000, goal: 10000)
+        XCTAssertEqual(over?.earned, 0.9)
+        XCTAssertEqual(over!.booked, 0.1, accuracy: 1e-9, "the bar never passes full")
+        XCTAssertEqual(over?.percent, 120)
+    }
+
+    // MARK: Reviews
+
+    func testReviewSaveMergesAndKeepsUnknownFields() throws {
+        let stored: [JSONValue] = [.object(["id": .string("rev_1"), "name": .string("Ann"), "text": .string("Great"), "rating": .int(4), "photo": .string("x.jpg")])]
+        var edit = LBReview(raw: ["id": .string("rev_1"), "name": .string("Ann B"), "text": .string("Great work")])
+        edit.rating = 5
+        let saved = LBOp.applyReviews(.saveReview(edit), to: stored)
+        XCTAssertEqual(saved.count, 1)
+        XCTAssertEqual(saved[0]["name"], .string("Ann B"))
+        XCTAssertEqual(saved[0]["rating"], .int(5))
+        XCTAssertEqual(saved[0]["photo"], .string("x.jpg"), "fields this app doesn't show stay")
+        let added = LBOp.applyReviews(.saveReview(LBReview.new(stamp: 7)), to: saved)
+        XCTAssertEqual(added.count, 2)
+        XCTAssertEqual(added[1]["id"], .string("rev_7"))
+        XCTAssertEqual(LBOp.applyReviews(.deleteReview("rev_1"), to: added).count, 1)
+
+        var data = LBAdminData(raw: ["jobs": .array([]), "reviews": .array(stored), "importedEvents": .array([.string("keep")])])
+        data = LBOp.applyState(.deleteReview("rev_1"), to: data)
+        XCTAssertTrue(data.reviews.isEmpty)
+        XCTAssertEqual(data.raw["importedEvents"], .array([.string("keep")]))
+
+        let op = LBOp.saveReview(edit)
+        XCTAssertEqual(try JSONDecoder().decode(LBOp.self, from: try JSONEncoder().encode(op)), op)
+    }
+
+    func testReviewRatingAndAverage() {
+        XCTAssertEqual(LBReview(raw: ["rating": .string("4")]).rating, 4)
+        XCTAssertEqual(LBReview(raw: [:]).rating, 5, "missing reads as 5, like the web admin")
+        XCTAssertNil(LawnBrosLogic.reviewAverage([]))
+        XCTAssertEqual(LawnBrosLogic.reviewAverage([LBReview(raw: ["rating": .int(5)]), LBReview(raw: ["rating": .int(4)])]), 4.5)
+    }
+
+    func testReviewAskListNeedsPhoneAndFinishedJob() {
+        let jobs = [job("1", "Has Phone", phone: "2055550101", date: "2026-11-01"),
+                    job("2", "No Phone", date: "2026-12-01"),
+                    job("3", "Booked Only", phone: "2055550102", date: "2027-01-05", status: "scheduled"),
+                    job("4", "Recent", phone: "2055550103", date: "2026-12-20")]
+        let list = LawnBrosLogic.reviewAskList(LawnBrosLogic.customers(jobs, today: "2026-12-24")).map(\.name)
+        XCTAssertEqual(list, ["Recent", "Has Phone"])
+    }
+
+    // MARK: Availability
+
+    func testAvailabilityCyclesAndKeepsOthers() {
+        XCTAssertEqual(LBAvail.next(after: ""), "available")
+        XCTAssertEqual(LBAvail.next(after: "available"), "maybe")
+        XCTAssertEqual(LBAvail.next(after: "busy"), "off")
+        XCTAssertEqual(LBAvail.next(after: "off"), "", "off clears it")
+
+        var data = LBAdminData(raw: ["availability": .object(["2026-12-26": .object(["braden": .string("busy")])])])
+        data = LBOp.applyState(.setAvailability(date: "2026-12-26", member: "raoul", value: "available"), to: data)
+        XCTAssertEqual(data.availability(on: "2026-12-26", member: "raoul"), "available")
+        XCTAssertEqual(data.availability(on: "2026-12-26", member: "braden"), "busy", "other crew stay")
+        data = LBOp.applyState(.setAvailability(date: "2026-12-26", member: "raoul", value: ""), to: data)
+        XCTAssertEqual(data.availability(on: "2026-12-26", member: "raoul"), "")
+        data = LBOp.applyState(.setAvailability(date: "2026-12-26", member: "braden", value: ""), to: data)
+        XCTAssertNil(data.raw["availability"]?["2026-12-26"], "an empty day is removed")
+        XCTAssertFalse(LBOp.setAvailability(date: "d", member: "m", value: "busy").isJobChange)
+        XCTAssertTrue(LBOp.setAvailability(date: "d", member: "m", value: "busy").isStateChange)
+    }
+
+    // MARK: Offline lead queue
+
+    func testLeadOpsRemapToTheServerId() throws {
+        let ops: [LBOp] = [.addQuote(localId: "local_1", fields: ["name": .string("Kim")]),
+                           .quoteUpdate(id: "local_1", fields: ["status": .string("quoted")]),
+                           .deleteQuote("local_1"), .deleteQuote("q_other"), .deleteNextdoor(postId: "77")]
+        XCTAssertEqual(try JSONDecoder().decode([LBOp].self, from: try JSONEncoder().encode(ops)), ops)
+        XCTAssertTrue(ops.allSatisfy { !$0.isStateChange }, "lead changes never touch the admin state")
+        let remapped = ops.map { $0.remappingQuote(from: "local_1", to: "q_9") }
+        XCTAssertEqual(remapped[1], .quoteUpdate(id: "q_9", fields: ["status": .string("quoted")]))
+        XCTAssertEqual(remapped[2], .deleteQuote("q_9"))
+        XCTAssertEqual(remapped[3], .deleteQuote("q_other"))
+        XCTAssertEqual(ops.map(\.quoteId), ["local_1", "local_1", "local_1", "q_other", nil])
+
+        let shown = LawnBrosStore.localQuote("local_1", ["name": .string("Kim"), "services": .string("Mowing")])
+        XCTAssertEqual(shown.id, "local_1")
+        XCTAssertEqual(shown.status, "new")
+        XCTAssertEqual(shown.name, "Kim")
+        XCTAssertNotNil(LawnBrosLogic.parseTime(shown.timestamp))
+    }
+
+    // MARK: Notifications
+
+    func testNotificationTargets() {
+        XCTAssertEqual(LawnBrosLogic.notificationTarget("lawnbros.nudge.12345", singleNewLead: nil), .lead("12345"))
+        XCTAssertEqual(LawnBrosLogic.notificationTarget("lawnbros.new", singleNewLead: "abc"), .lead("abc"))
+        XCTAssertEqual(LawnBrosLogic.notificationTarget("lawnbros.new", singleNewLead: nil), .leads)
+        XCTAssertNil(LawnBrosLogic.notificationTarget("checkin.morning", singleNewLead: "abc"))
+    }
 }
