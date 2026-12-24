@@ -116,8 +116,8 @@ struct LBTodaySections: View {
             .listRowBackground(DS.Palette.surface)
         }
 
-        let web = Array(lb.newQuotes.prefix(3))
-        let nd = Array(lb.openLeads.prefix(max(0, 3 - min(3, web.count))))
+        let web = Array(lb.prioritizedNewQuotes.prefix(3))
+        let nd = Array(lb.prioritizedOpenLeads.prefix(max(0, 3 - min(3, web.count))))
         if !web.isEmpty || !nd.isEmpty {
             Section {
                 ForEach(web) { q in Button { open(.quote(q.id)) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain) }
@@ -145,12 +145,16 @@ struct LBTodaySections: View {
 
 struct LBWebLeadRow: View {
     let quote: LBQuote
+    @MainActor private var flags: LBLocalLeads { LBLocalLeads.shared }
     var body: some View {
-        ListRow(title: quote.name.nilIfEmpty ?? "(no name)",
-                subtitle: [quote.services.nilIfEmpty ?? "No service listed", LawnBrosLogic.shortAddress(quote.address), LawnBrosLogic.ago(quote.timestamp)]
-                    .filter { !$0.isEmpty }.joined(separator: " · "),
-                symbol: "globe") {
-            RowValue(text: LBConst.label(LBConst.leadStatuses, quote.status), color: quote.status == "new" ? DS.Palette.critical : DS.Palette.secondary)
+        let test = flags.isTest(quote)
+        let stage = LBLeadLogic.stage(quote)
+        // Name and address wrap to two lines instead of cutting off.
+        LBWrapRow(title: quote.name.nilIfEmpty ?? "(no name)",
+                  subtitle: [quote.services.nilIfEmpty ?? "No service listed", LawnBrosLogic.shortAddress(quote.address), LawnBrosLogic.ago(quote.timestamp)]
+                      .filter { !$0.isEmpty }.joined(separator: " · "),
+                  symbol: "globe", dimmed: test) {
+            LBBadge(text: test ? "Test" : stage.label, color: test ? DS.Palette.secondary : stage.color)
         }
     }
 }
@@ -159,12 +163,14 @@ struct LBNextdoorRow: View {
     let lead: LBNextdoorLead
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
     var body: some View {
-        let tag = LawnBrosLogic.leadTag(lead, localDone: lb.localDone)
-        let waiting = tag.hasPrefix("Waiting")
-        ListRow(title: lead.author.nilIfEmpty ?? "Neighbor",
-                subtitle: [String((lead.services.nilIfEmpty ?? lead.intent).prefix(60)), lead.location].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
-                symbol: "house") {
-            RowValue(text: tag, color: waiting ? DS.Palette.warning : (tag == "New" ? DS.Palette.critical : DS.Palette.secondary))
+        let test = LBLocalLeads.shared.isTest(lead)
+        let stage = lb.stage(lead)
+        // Open leads show how long they've waited; the rest show their stage.
+        let tag = stage == .new ? LawnBrosLogic.leadTag(lead, localDone: lb.localDone) : stage.label
+        LBWrapRow(title: lead.author.nilIfEmpty ?? "Neighbor",
+                  subtitle: [String((lead.services.nilIfEmpty ?? lead.intent).prefix(60)), lead.location].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
+                  symbol: "house", dimmed: test) {
+            LBBadge(text: test ? "Test" : tag, color: test ? DS.Palette.secondary : stage.color)
         }
     }
 }
@@ -193,11 +199,29 @@ struct LBLeadsSections: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.xs, bottom: 0, trailing: DS.Space.xs))
         }
+        LBTestSuggestionSection()
         if seg == "web" { website } else { nextdoor }
     }
 
+    /// A lead row: tap opens it; call and text sit on the row (they open Phone / Messages, you press send);
+    /// swipe to mark or unmark it as a test.
+    @MainActor private func leadRow<Row: View>(id: String, phone: String, text: String, open: @escaping () -> Void, @ViewBuilder row: () -> Row) -> some View {
+        let test = LBLocalLeads.shared.testIds.contains(id)
+        let label = row()
+        return HStack(spacing: DS.Space.s) {
+            Button(action: open) { label }.buttonStyle(.plain)
+            LBCallTextButtons(phone: phone, text: text)
+        }
+        .swipeActions(edge: .trailing) {
+            Button(test ? "Not a test" : "Test", systemImage: "testtube.2") {
+                withAnimation(DS.Motion.quick) { LBLocalLeads.shared.setTest(id, !test) }
+            }
+            .tint(DS.Palette.secondary)
+        }
+    }
+
     @ViewBuilder private var website: some View {
-        let list = lb.quotes.filter { q in
+        let list = LBLeadLogic.sorted(lb.quotes, testIds: LBLocalLeads.shared.testIds).filter { q in
             let s = q.status
             if filter == "open" && !["new", "contacted", "quoted"].contains(s) { return false }
             if filter != "open" && filter != "all" && s != filter { return false }
@@ -211,15 +235,20 @@ struct LBLeadsSections: View {
             }
             .pickerStyle(.menu)
             if list.isEmpty { EmptyState(symbol: "tray", title: "No leads here", message: "Website quote requests land here.") }
-            ForEach(list) { q in Button { open(.quote(q.id)) } label: { LBWebLeadRow(quote: q) }.buttonStyle(.plain) }
-        } header: { SectionHeader(title: "\(list.count) lead\(list.count == 1 ? "" : "s")") }
+            ForEach(list) { q in
+                leadRow(id: LBLeadLogic.id(quote: q), phone: q.phone, text: LBLeadLogic.leadText(q), open: { open(.quote(q.id)) }) { LBWebLeadRow(quote: q) }
+            }
+        } header: { SectionHeader(title: "\(list.count) lead\(list.count == 1 ? "" : "s") · by priority") }
         .listRowBackground(DS.Palette.surface)
     }
 
     @ViewBuilder private var nextdoor: some View {
-        let all = lb.leads.filter { matches([$0.author, $0.location, $0.services, $0.content]) }
-        let open = all.filter { !LawnBrosLogic.isHandled($0, localDone: lb.localDone) }
-        let done = all.filter { LawnBrosLogic.isHandled($0, localDone: lb.localDone) }
+        let flags = LBLocalLeads.shared
+        let all = LBLeadLogic.sorted(lb.leads, localDone: lb.localDone, quoted: flags.quoted, testIds: flags.testIds)
+            .filter { matches([$0.author, $0.location, $0.services, $0.content]) }
+        let open = all.filter { !LawnBrosLogic.isHandled($0, localDone: lb.localDone) && !flags.isTest($0) }
+        let done = all.filter { LawnBrosLogic.isHandled($0, localDone: lb.localDone) && !flags.isTest($0) }
+        let tests = all.filter { flags.isTest($0) }
         let h = LawnBrosLogic.scraperHealth(lb.runs)
         Section {
             ListRow(title: "Nextdoor scraper: " + h.title,
@@ -230,18 +259,28 @@ struct LBLeadsSections: View {
         .listRowBackground(DS.Palette.surface)
         Section {
             if open.isEmpty { EmptyState(symbol: "house", title: "No open Nextdoor leads", message: "New posts from the scraper show up here.") }
-            ForEach(open) { l in Button { self.open(.nextdoor(l.key)) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain) }
-        } header: { SectionHeader(title: "Open") }
+            ForEach(open) { l in ndRow(l) }
+        } header: { SectionHeader(title: open.isEmpty ? "Open" : "Open · by priority") }
         .listRowBackground(DS.Palette.surface)
         if !done.isEmpty {
             Section {
                 DisclosureGroup("Handled (\(done.count))", isExpanded: $showHandled) {
-                    ForEach(done) { l in Button { self.open(.nextdoor(l.key)) } label: { LBNextdoorRow(lead: l) }.buttonStyle(.plain) }
+                    ForEach(done) { l in ndRow(l) }
                 }
                 .font(DS.Typo.body)
             }
             .listRowBackground(DS.Palette.surface)
         }
+        if !tests.isEmpty {
+            Section {
+                ForEach(tests) { l in ndRow(l) }
+            } header: { SectionHeader(title: "Test leads (\(tests.count))") } footer: { Text("Not counted anywhere. Swipe a lead to change it.") }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    @MainActor private func ndRow(_ l: LBNextdoorLead) -> some View {
+        leadRow(id: LBLeadLogic.id(lead: l), phone: l.phone, text: LBLeadLogic.leadText(l), open: { self.open(.nextdoor(l.key)) }) { LBNextdoorRow(lead: l) }
     }
 }
 
@@ -358,17 +397,21 @@ struct LBCustomersSections: View {
             Section {
                 if rebook.isEmpty { EmptyState(symbol: "arrow.triangle.2.circlepath", title: "Nobody to rebook", message: "Repeat customers show up here after their first finished job.") }
                 ForEach(rebook) { c in
-                    Button { open(.customer(c.key)) } label: {
-                        ListRow(title: c.name.nilIfEmpty ?? LawnBrosLogic.formatPhone(c.phone),
-                                subtitle: "Last " + LawnBrosLogic.dayLabel(c.last) + " · \(c.visits) visit\(c.visits == 1 ? "" : "s")" + (c.next.isEmpty ? "" : " · next " + LawnBrosLogic.dayLabel(c.next)),
-                                symbol: "arrow.triangle.2.circlepath", accent: c.due ? DS.Palette.warning : DS.Palette.secondary) {
-                            if c.due { RowValue(text: "Due", color: DS.Palette.warning) }
+                    HStack(spacing: DS.Space.s) {
+                        Button { open(.customer(c.key)) } label: {
+                            LBWrapRow(title: c.name.nilIfEmpty ?? LawnBrosLogic.formatPhone(c.phone),
+                                      subtitle: "Last " + LawnBrosLogic.dayLabel(c.last) + " · \(c.visits) visit\(c.visits == 1 ? "" : "s")" + (c.next.isEmpty ? "" : " · next " + LawnBrosLogic.dayLabel(c.next)),
+                                      symbol: "arrow.triangle.2.circlepath", accent: c.due ? DS.Palette.warning : DS.Palette.secondary) {
+                                if c.due { LBBadge(text: "Due", color: DS.Palette.warning) }
+                            }
                         }
+                        .buttonStyle(.plain)
+                        // "Book again" text, filled in for this customer; you press send in Messages.
+                        LBCallTextButtons(phone: c.phone, text: LBLeadLogic.rebookText(c), showCall: false)
                     }
-                    .buttonStyle(.plain)
                 }
             } header: { SectionHeader(title: "Rebook") } footer: {
-                Text("Repeat customers, not marked one-time. Due means nothing booked and the last visit was 30+ days ago.")
+                Text("Repeat customers, not marked one-time. Due means nothing booked and the last visit was 30+ days ago. The text button opens Messages with a rebook note filled in.")
             }
             .listRowBackground(DS.Palette.surface)
         } else {
@@ -452,6 +495,9 @@ struct LBMoneySections: View {
                 .chartYAxis { AxisMarks(position: .trailing, values: .automatic(desiredCount: 3)) { _ in AxisGridLine().foregroundStyle(DS.Palette.secondary.opacity(0.15)); AxisValueLabel() } }
                 .frame(height: 160)
                 .accessibilityLabel("Earned by month in \(year)")
+            }
+            ForEach(bars.filter { $0.earned > 0 }) { b in
+                ListRow(title: b.month, subtitle: "\(b.jobs) job\(b.jobs == 1 ? "" : "s")") { RowValue(text: LawnBrosLogic.money(b.earned)) }
             }
         } header: { SectionHeader(title: "Earned by month") }
         .listRowBackground(DS.Palette.surface)
