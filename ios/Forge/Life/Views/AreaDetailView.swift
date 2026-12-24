@@ -103,6 +103,7 @@ struct AreaDetailView: View {
 
     @ViewBuilder
     private var overview: some View {
+        if Summaries.isHealthArea(current) { HealthOverviewSections(area: current, accent: accent) }
         HabitsSection(area: current)
         if current.config["targets"] != nil { NutritionSection(area: current) }
         if current.kind == "finance" { MoneySection(area: current) }

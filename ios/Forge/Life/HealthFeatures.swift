@@ -185,3 +185,52 @@ final class MeasurementStore {
         #endif
     }
 }
+
+/// Latest reading per Apple Health signal, and whether it's recent enough to show as current.
+/// Combines the on-device snapshot (last 60 days) with what's stored in the Health area, so an
+/// old last reading still shows its date after it falls out of the HealthKit query window.
+enum HealthStatus {
+    struct Signal: Identifiable, Hashable {
+        var id: String { metric }
+        let metric: String        // stored metric name, e.g. "hrv"
+        let name: String          // display name, e.g. "HRV"
+        let latestDate: Date?
+        let latestValue: Double?  // in the stored unit (kg for bodyweight)
+        let isFresh: Bool
+    }
+
+    /// (metric name, key path into the HealthKit snapshot, days a reading stays current).
+    static let tracked: [(String, KeyPath<HealthData, [DailyMetric]>, Int)] = [
+        ("sleep_hours", \.sleepHours, 2), ("steps", \.steps, 2), ("active_energy", \.activeEnergy, 2),
+        ("resting_hr", \.restingHr, 2), ("hrv", \.hrv, 2), ("bodyweight", \.bodyMassKg, 7),
+    ]
+
+    static func signals(health: HealthData, stored: [Metric], now: Date = Date(), calendar: Calendar = .current) -> [Signal] {
+        tracked.map { metric, path, days in
+            var date: Date? = nil
+            var value: Double? = nil
+            if let l = health[keyPath: path].latest { date = l.date; value = l.value }
+            if let m = stored.filter({ $0.name == metric }).max(by: { $0.recordedAt < $1.recordedAt }), m.recordedAt > (date ?? .distantPast) {
+                date = m.recordedAt; value = m.value
+            }
+            return Signal(metric: metric, name: MetricNames.name(metric), latestDate: date, latestValue: value,
+                          isFresh: isFresh(date, days: days, now: now, calendar: calendar))
+        }
+    }
+
+    /// A reading from today or the last `days` calendar days.
+    static func isFresh(_ date: Date?, days: Int, now: Date, calendar: Calendar) -> Bool {
+        guard let date else { return false }
+        let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now)) ?? now
+        return date >= cutoff
+    }
+
+    /// "Apple Health has no HRV, resting heart rate or active energy since Oct 29." for stale signals that once had data.
+    static func staleLine(_ signals: [Signal]) -> String? {
+        let stale = signals.filter { !$0.isFresh && $0.latestDate != nil && $0.metric != "bodyweight" }
+        guard let newest = stale.compactMap(\.latestDate).max() else { return nil }
+        let words = stale.map { $0.name == $0.name.uppercased() ? $0.name : $0.name.lowercased() }
+        let names = words.count > 1 ? words.dropLast().joined(separator: ", ") + " or " + words[words.count - 1] : words[0]
+        return "Apple Health has no \(names) since \(newest.formatted(.dateTime.month(.abbreviated).day()))."
+    }
+}
