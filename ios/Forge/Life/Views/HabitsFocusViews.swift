@@ -23,13 +23,17 @@ struct HabitsSection: View {
                     } label: {
                         ListRow(title: item.title, symbol: done ? "checkmark.circle.fill" : "circle",
                                 accent: done ? DS.Palette.area(for: area) : DS.Palette.secondary) {
+                            // One chip: the streak, in the area color (a streak is good news, never red).
                             if let s = habits.streaks[item.id], s.current > 0 {
-                                RowValue(text: "\(s.current) \(s.unit ?? "day")\(s.current == 1 ? "" : "s")")
+                                DSChip("\(s.current) \(s.unit ?? "day")\(s.current == 1 ? "" : "s")", symbol: DSArea.habits.symbol,
+                                       color: DS.Palette.area(for: area))
                             }
                         }
+                        .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
-                    .accessibilityHint(done ? "Done today" : "Mark done today")
+                    .accessibilityValue(done ? "Done today" : "Not done")
+                    .accessibilityHint(done ? "" : "Mark done today")
                 }
             } header: { SectionHeader(title: "Habits today") }
             .listRowBackground(DS.Palette.surface)
@@ -54,17 +58,23 @@ struct FocusSheet: View {
             VStack(spacing: DS.Space.l) {
                 if let s = focus.active {
                     Spacer()
-                    Text(s.areaName).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                    Text(timerInterval: Date()...max(Date(), s.endsAt), countsDown: true)
-                        .font(DS.Typo.hero)
-                        .multilineTextAlignment(.center)
+                    let area = store.area(named: s.areaName)
+                    VStack(spacing: DS.Space.sm) {
+                        DSIconBadge(symbol: area?.symbol ?? "timer", color: DS.Palette.area(for: area), size: .large)
+                        Text(s.areaName).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                        Text(timerInterval: Date()...max(Date(), s.endsAt), countsDown: true)
+                            .font(DS.Typo.hero)
+                            .multilineTextAlignment(.center)
+                            .accessibilityLabel("Time left")
+                    }
                     Spacer()
                     Button("End session") {
                         guard !ending else { return }   // one tap, one end
                         ending = true
                         Task { await focus.end(store: store); DS.Haptics.success(); ending = false }
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(.dsPrimary)
+                    .dsLoading(ending)
                     .disabled(ending)
                 } else {
                     Picker("Area", selection: $areaId) {
@@ -79,15 +89,22 @@ struct FocusSheet: View {
                         VStack(alignment: .leading, spacing: DS.Space.s) {
                             Text("Last 7 days").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                             ForEach(focus.totals, id: \.self) { t in
-                                HStack { Text(t.area); Spacer(); Text(hours(t.minutes)).foregroundStyle(DS.Palette.secondary).monospacedDigit() }
-                                    .font(DS.Typo.body)
+                                let area = store.area(named: t.area)
+                                HStack(spacing: DS.Space.sm) {
+                                    DSIconBadge(symbol: area?.symbol ?? "timer", color: DS.Palette.area(for: area), size: .small)
+                                    Text(t.area).dsLineLimit(2)
+                                    Spacer(minLength: DS.Space.s)
+                                    Text(hours(t.minutes)).foregroundStyle(DS.Palette.secondary).monospacedDigit()
+                                }
+                                .font(DS.Typo.body)
+                                .accessibilityElement(children: .combine)
                             }
                         }
                         .dsCard()
                     }
                     Spacer()
                     if startFailed, let e = store.lastError {
-                        Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical)
+                        DSErrorState(title: "Couldn't start", message: e, compact: true)
                     }
                     Button("Start") {
                         guard let area = store.area(areaId) else { return }
@@ -98,7 +115,8 @@ struct FocusSheet: View {
                             starting = false
                         }
                     }
-                    .buttonStyle(PrimaryButtonStyle())
+                    .buttonStyle(.dsPrimary(DS.Palette.area(for: store.area(areaId))))
+                    .dsLoading(starting)
                     .disabled(store.area(areaId) == nil || starting)
                 }
             }
@@ -132,25 +150,41 @@ struct NextActionSheet: View {
                 if let r = result {
                     Section {
                         VStack(alignment: .leading, spacing: DS.Space.s) {
+                            if let area = r.action.area.flatMap(store.area(named:)) {
+                                HStack(spacing: DS.Space.s) {
+                                    DSIconBadge(symbol: area.symbol, color: DS.Palette.area(for: area), size: .small)
+                                    Text(area.name).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                                }
+                            }
                             Text(r.action.title).font(DS.Typo.title)
                             Text(r.why).font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
                         }
                         .padding(.vertical, DS.Space.s)
+                        .accessibilityElement(children: .combine)
                         actions(for: r.action)
                     }
                     .listRowBackground(DS.Palette.surface)
                     if !r.alternates.isEmpty {
                         Section {
                             ForEach(r.alternates, id: \.self) { o in
-                                ListRow(title: o.title, subtitle: [o.area, o.minutes.map { "\($0) min" }].compactMap { $0 }.joined(separator: " · ").nilIfEmpty)
+                                let area = o.area.flatMap(store.area(named:))
+                                HStack(spacing: DS.Space.sm) {
+                                    DSIconBadge(symbol: area?.symbol ?? "arrow.right", color: DS.Palette.area(for: area))
+                                    ListRow(title: o.title, subtitle: o.area) {
+                                        if let m = o.minutes { DSChip("\(m) min") }
+                                    }
+                                }
                             }
                         } header: { SectionHeader(title: "Or") }
                         .listRowBackground(DS.Palette.surface)
                     }
                 } else if let error {
-                    Section { Text(error).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                    Section {
+                        DSErrorState(title: "Couldn't suggest a next step", message: error) { self.error = nil; await load() }
+                    }
+                    .listRowBackground(DS.Palette.surface)
                 } else {
-                    Section { ProgressView("Thinking").frame(maxWidth: .infinity) }.listRowBackground(DS.Palette.surface)
+                    Section { DSSkeleton(lines: 3, showsHero: true).padding(.vertical, DS.Space.s) }.listRowBackground(DS.Palette.surface)
                 }
             }
             .scrollContentBackground(.hidden)
@@ -166,19 +200,21 @@ struct NextActionSheet: View {
     @ViewBuilder
     private func actions(for o: NextAction.Option) -> some View {
         if let minutes = o.minutes, let area = o.area.flatMap(store.area(named:)) ?? o.itemId.flatMap({ id in store.items.first { $0.id == id } }).flatMap({ store.area($0.areaId) }) {
-            Button("Start \(minutes) min focus") {
+            Button("Start \(minutes) min focus", systemImage: "timer") {
                 guard !acting else { return }
                 acting = true
                 Task { await focus.start(area: area, minutes: minutes, store: store); dismiss() }
             }
+            .buttonStyle(.dsPrimary(DS.Palette.area(for: area)))
             .disabled(acting)
         }
         if let id = o.itemId, let item = store.items.first(where: { $0.id == id }) {
-            Button("Mark done") {
+            Button("Mark done", systemImage: "checkmark") {
                 guard !acting else { return }
                 acting = true
                 Task { await store.setDone(item, true); DS.Haptics.success(); dismiss() }
             }
+            .buttonStyle(.dsSecondary(DS.Palette.positive))
             .disabled(acting)
         }
     }
