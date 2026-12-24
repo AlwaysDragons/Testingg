@@ -9,6 +9,10 @@
 - Lawn Bros: the Lawn Bros area now opens a native admin (Today, Leads, Jobs, Customers with Rebook, Money by season, Send a quote) on the same backend as lawnbros.org/admin, with PIN sign-in, offline cache and queued saves.
 - Lawn Bros: Nextdoor leads show the draft reply; "Copy and open post" copies it, opens the post and marks it Replied. Nothing is sent automatically.
 - Lawn Bros: today's jobs and due season-plan tasks show on Today, Search finds Lawn Bros jobs, customers and leads, and new or 20-hour-unreplied Nextdoor leads raise local alerts.
+- Lawn Bros: timed jobs now sit inside the Today timeline (marked "Lawn Bros", tap to open the job) and Plan my day plans around them; the Lawn Bros section on Today keeps only untimed jobs and season tasks.
+- Lawn Bros: tapping a lead alert opens that lead (or the list of waiting leads when several came in), and Search no longer says "No matches" above Lawn Bros results.
+- Lawn Bros: Reviews (add, edit, delete, ask a customer by text), crew Availability (14 days, tap to cycle) and Clean up leads (select and delete) in the ⋯ menu; a season goal on Money; a 14-day strip on Jobs to see one day.
+- Lawn Bros: adding, deleting and changing leads (and the lead a sent quote creates) now works offline and syncs later, like job saves.
 - Measurements: blank types and zero, negative, NaN or infinite values are rejected instead of skewing the charts (migration 33).
 - Journal: an auto-journal with no date is saved under today in your timezone (was the UTC date, often a day off), and blank content is rejected (migration 32).
 - Weekly review: a start date that is not a Monday now snaps to that week's Monday instead of reviewing a Wednesday-to-Tuesday span (migration 31).

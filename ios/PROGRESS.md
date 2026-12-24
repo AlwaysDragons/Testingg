@@ -332,3 +332,11 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
   lead alerts (new Nextdoor leads, unreplied 20 h) as local notifications, grouped, rate-limited, quiet hours,
   only when signed in, the global notifications toggle is on, and "Lead alerts" is on (⋯ menu).
 - Manual: sign in once with your PIN on the phone; allow notifications when asked.
+- Follow-up (same day): timed jobs go into the Today timeline as events marked "Lawn Bros" (`LawnBrosToday.events`,
+  ids `lawnbros:<jobId>`) and into Plan my day's context; untimed jobs stay in the Lawn Bros section. Lead alerts open
+  the lead via `NotificationScheduler.tapHandlers["lawnbros."]` (`lawnbros.new` opens the single new lead, else the
+  waiting list). Search's "No matches" counts Lawn Bros hits. Ported from app.js: Reviews (`reviews` key), Availability
+  (`availability` key, one day read-modify-written plus `_availabilityDeletes` for a clear, as the backend merges),
+  Clean up leads (bulk `quote_delete`), season goal (this phone only, like `lb2_goal_<year>`), 14-day Jobs strip.
+  Queue: lead add (`quote`, local id remapped to the server id), lead delete (`quote_delete`, `leads_delete`) and
+  review/availability saves are queued offline like jobs. Tests in `Tests/ForgeTests/LawnBrosTests.swift`.
