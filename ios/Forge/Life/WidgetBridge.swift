@@ -99,7 +99,10 @@ enum WidgetBridge {
         let p = paycheck(e, weekendEarly: weekendEarly)
         guard snap.paycheck != p else { return }
         snap.paycheck = p
-        if snap.save() { WidgetCenter.shared.reloadTimelines(ofKind: "ForgeNextPaycheck") }
+        if snap.save() {
+            WidgetCenter.shared.reloadTimelines(ofKind: "ForgeNextPaycheck")
+            WidgetCenter.shared.reloadTimelines(ofKind: "ForgeYMCAPay")   // its medium size shows the paycheck too
+        }
     }
 
     /// Signed out: widgets stop showing the previous account's habits and numbers.

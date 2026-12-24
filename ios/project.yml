@@ -79,6 +79,9 @@ targets:
       path: ForgeWidgets/Info.plist
       properties:
         CFBundleDisplayName: Forge
+        # Must match the app's, or Xcode warns and some installers refuse the embedded extension.
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
