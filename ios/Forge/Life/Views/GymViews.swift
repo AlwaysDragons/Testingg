@@ -13,6 +13,22 @@ struct GymLinksSection: View {
 
     var body: some View {
         let a = model.analysis
+        let today = model.plan.first { Calendar.current.isDateInToday($0.date) }
+        let last = model.workouts.max { $0.startTime < $1.startTime }
+        if today != nil || last != nil {
+            Section {
+                if let today {
+                    ListRow(title: today.isTraining ? "Today: \(today.focus?.display ?? "Training") day" : "Today: rest day",
+                            subtitle: today.completedTitle != nil ? today.headline : today.notes.first, symbol: "calendar", accent: accent)
+                }
+                if let last {
+                    NavigationLink { GymWorkoutDetailView(workout: last) } label: {
+                        ListRow(title: "Last: \(last.title)", subtitle: lastLine(last), symbol: "dumbbell", accent: accent)
+                    }
+                }
+            } header: { SectionHeader(title: "Today") }
+            .listRowBackground(DS.Palette.surface)
+        }
         Section {
             NavigationLink { LiftsView(accent: accent) } label: {
                 ListRow(title: "Lifts", subtitle: a.stalled.isEmpty ? "\(a.lifts.count) exercises" : "\(a.stalled.count) stalled", symbol: "chart.line.uptrend.xyaxis", accent: accent)
@@ -45,6 +61,14 @@ struct GymLinksSection: View {
             } header: { SectionHeader(title: "Gaps") }
             .listRowBackground(DS.Palette.surface)
         }
+    }
+
+    /// "Dec 17 · 18 sets · 52 min · 9,400 lb"
+    private func lastLine(_ w: HevyWorkout) -> String {
+        let vol = model.useLbs ? w.tonnageKg * 2.20462 : w.tonnageKg
+        let unit = model.useLbs ? "lb" : "kg"
+        return [w.startTime.formatted(.dateTime.month(.abbreviated).day()), "\(w.workingSetCount) sets",
+                "\(Int(w.durationMinutes.rounded())) min", "\(Int(vol.rounded()).formatted()) \(unit)"].joined(separator: " · ")
     }
 
     private var historySubtitle: String {
