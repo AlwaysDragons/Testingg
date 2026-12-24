@@ -49,6 +49,7 @@ struct LifeRootView: View {
                 if new == .active, model.hasHevy { Task { await model.refreshAll() } }
             }
             .cloudSync()
+            .appLock()
     }
 }
 
