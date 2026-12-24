@@ -33,7 +33,7 @@ struct APIKeysSettingsView: View {
     private func keySection(_ title: String, id: String, saved: String, draft: Binding<String>, footer: String, save: @escaping (String) -> Void) -> some View {
         Section {
             if saved.isEmpty {
-                SecureField(title, text: draft)
+                SecureField(title, text: draft, prompt: Text.dsPrompt(title))
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                     .onSubmit { commit(draft, save) }
