@@ -77,15 +77,16 @@ struct Measurement: Codable, Identifiable, Hashable, Sendable {
     var photoPath: String?
 }
 
-/// Body measurements + progress photos. Photos go to the private "photos" bucket (signed URLs only),
-/// or stay on this device if you choose.
+/// Body measurements + progress photos. Photos stay on this device unless you turn on cloud backup
+/// (then they go to the private "photos" bucket, shown through signed URLs only).
 @Observable
 @MainActor
 final class MeasurementStore {
     private(set) var measurements: [Measurement] = []
     private var client: SupabaseClient?
     private var signed: [String: (URL, Date)] = [:]
-    var photosOnDevice: Bool = UserDefaults.standard.bool(forKey: "measurements.photosOnDevice") {
+    /// On-device by default; cloud backup is opt-in. An explicit earlier choice is kept.
+    var photosOnDevice: Bool = UserDefaults.standard.object(forKey: "measurements.photosOnDevice") as? Bool ?? true {
         didSet { UserDefaults.standard.set(photosOnDevice, forKey: "measurements.photosOnDevice") }
     }
     private var localPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "measurements.localPhotos") as? [String: String] ?? [:]
@@ -105,7 +106,7 @@ final class MeasurementStore {
     var types: [String] { Array(Set(measurements.map(\.type))).sorted() }
 
     @discardableResult
-    func add(type: String, value: Double, unit: String, photo: Data?) async -> Bool {
+    func add(type: String, value: Double, unit: String, photo: Data?, at date: Date? = nil) async -> Bool {
         guard let client else { return false }
         var path: String?
         var localName: String?
@@ -125,7 +126,7 @@ final class MeasurementStore {
         var ok = false
         do {
             let r: Recorded = try await LifeRepository(client: client).rpc("ai_log_measurement", [
-                "p_type": .string(type), "p_value": .number(value), "p_unit": .string(unit), "p_photo_path": .of(path),
+                "p_type": .string(type), "p_value": .number(value), "p_unit": .string(unit), "p_recorded_at": .of(date), "p_photo_path": .of(path),
             ])
             if let localName {
                 localPhotos[r.measurement.id.uuidString] = localName
@@ -183,5 +184,78 @@ final class MeasurementStore {
         #else
         return (try? data.write(to: localURL(name), options: [.atomic])) != nil
         #endif
+    }
+}
+
+/// Latest reading per Apple Health signal, and whether it's recent enough to show as current.
+/// Combines the on-device snapshot (last 60 days) with what's stored in the Health area, so an
+/// old last reading still shows its date after it falls out of the HealthKit query window.
+enum HealthStatus {
+    struct Signal: Identifiable, Hashable {
+        var id: String { metric }
+        let metric: String        // stored metric name, e.g. "hrv"
+        let name: String          // display name, e.g. "HRV"
+        let latestDate: Date?
+        let latestValue: Double?  // in the stored unit (kg for bodyweight)
+        let isFresh: Bool
+    }
+
+    /// (metric name, key path into the HealthKit snapshot, days a reading stays current).
+    static let tracked: [(String, KeyPath<HealthData, [DailyMetric]>, Int)] = [
+        ("sleep_hours", \.sleepHours, 2), ("steps", \.steps, 2), ("active_energy", \.activeEnergy, 2),
+        ("resting_hr", \.restingHr, 2), ("hrv", \.hrv, 2), ("bodyweight", \.bodyMassKg, 7),
+    ]
+
+    static func signals(health: HealthData, stored: [Metric], now: Date = Date(), calendar: Calendar = .current) -> [Signal] {
+        tracked.map { metric, path, days in
+            var date: Date? = nil
+            var value: Double? = nil
+            if let l = health[keyPath: path].latest { date = l.date; value = l.value }
+            if let m = stored.filter({ $0.name == metric }).max(by: { $0.recordedAt < $1.recordedAt }), m.recordedAt > (date ?? .distantPast) {
+                date = m.recordedAt; value = m.value
+            }
+            return Signal(metric: metric, name: MetricNames.name(metric), latestDate: date, latestValue: value,
+                          isFresh: isFresh(date, days: days, now: now, calendar: calendar))
+        }
+    }
+
+    /// A reading from today or the last `days` calendar days.
+    static func isFresh(_ date: Date?, days: Int, now: Date, calendar: Calendar) -> Bool {
+        guard let date else { return false }
+        let cutoff = calendar.date(byAdding: .day, value: -days, to: calendar.startOfDay(for: now)) ?? now
+        return date >= cutoff
+    }
+
+    /// "Apple Health has no HRV, resting heart rate or active energy since Oct 29." for stale signals that once had data.
+    static func staleLine(_ signals: [Signal]) -> String? {
+        let stale = signals.filter { !$0.isFresh && $0.latestDate != nil && $0.metric != "bodyweight" }
+        guard let newest = stale.compactMap(\.latestDate).max() else { return nil }
+        let words = stale.map { $0.name == $0.name.uppercased() ? $0.name : $0.name.lowercased() }
+        let names = words.count > 1 ? words.dropLast().joined(separator: ", ") + " or " + words[words.count - 1] : words[0]
+        return "Apple Health has no \(names) since \(newest.formatted(.dateTime.month(.abbreviated).day()))."
+    }
+}
+
+/// Length and weight conversions for measurements (so "change since last time" works across cm and in).
+enum MeasurementUnits {
+    static func convert(_ v: Double, from: String, to: String) -> Double? {
+        let f = from.lowercased(), t = to.lowercased()
+        if f == t { return v }
+        switch (f, t) {
+        case ("cm", "in"): return v / 2.54
+        case ("in", "cm"): return v * 2.54
+        case ("kg", "lb"): return v * Fmt.kgToLb
+        case ("lb", "kg"): return v / Fmt.kgToLb
+        default: return nil
+        }
+    }
+
+    /// Default unit for a measurement type in the user's units.
+    static func defaultUnit(_ type: String, lbs: Bool) -> String {
+        switch type {
+        case "body_fat": return "%"
+        case "weight": return lbs ? "lb" : "kg"
+        default: return lbs ? "in" : "cm"
+        }
     }
 }

@@ -298,11 +298,11 @@ struct MeasurementsView: View {
                 let series = measurements.measurements.filter { $0.type == type }
                 Section {
                     if let last = series.first {
-                        StatView(value: Summaries.number(last.value) + " " + last.unit, label: type.capitalizedFirst,
+                        StatView(value: Summaries.number(last.value) + " " + last.unit, label: Summaries.label(forMetric: type),
                                  secondary: series.count > 1 ? change(series) : last.recordedAt.formatted(date: .abbreviated, time: .omitted))
                     }
                     if series.count > 1 { TrendLine(values: series.reversed().map(\.value)) }
-                } header: { SectionHeader(title: type.capitalizedFirst) }
+                } header: { SectionHeader(title: Summaries.label(forMetric: type)) }
                 .listRowBackground(DS.Palette.surface)
             }
             let withPhotos = measurements.measurements.filter { $0.photoPath != nil || hasLocal($0) }
@@ -315,9 +315,9 @@ struct MeasurementsView: View {
                 .listRowBackground(DS.Palette.surface)
             }
             Section {
-                Toggle("Keep photos on this device only", isOn: $measurements.photosOnDevice)
+                Toggle("Back up photos to your private cloud", isOn: Binding(get: { !measurements.photosOnDevice }, set: { measurements.photosOnDevice = !$0 }))
             } footer: {
-                Text("Otherwise photos go to your private Supabase bucket and are only shown through short-lived signed links.")
+                Text(measurements.photosOnDevice ? "Photos stay on this device." : "Photos are saved to your private cloud. Only you can see them.")
             }
             .listRowBackground(DS.Palette.surface)
         }
@@ -329,10 +329,15 @@ struct MeasurementsView: View {
         .refreshable { await measurements.reload() }
     }
 
+    /// Change since the previous measurement, in the latest one's unit.
     private func change(_ series: [Measurement]) -> String {
-        guard let last = series.first, let first = series.last else { return "" }
-        let d = last.value - first.value
-        return (d >= 0 ? "+" : "") + Summaries.number(d) + " " + last.unit + " since " + first.recordedAt.formatted(date: .abbreviated, time: .omitted)
+        guard series.count > 1 else { return "" }
+        let last = series[0], prev = series[1]
+        guard let p = MeasurementUnits.convert(prev.value, from: prev.unit, to: last.unit) else {
+            return last.recordedAt.formatted(date: .abbreviated, time: .omitted)
+        }
+        let d = last.value - p
+        return (d >= 0 ? "+" : "−") + Summaries.number(abs(d)) + " " + last.unit + " since " + prev.recordedAt.formatted(date: .abbreviated, time: .omitted)
     }
 
     private func hasLocal(_ m: Measurement) -> Bool {
@@ -363,44 +368,77 @@ private struct PhotoThumb: View {
 
 private struct AddMeasurementSheet: View {
     @Environment(MeasurementStore.self) private var measurements
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    @State private var type = "waist"
-    @State private var value = ""
-    @State private var unit = "cm"
+
+    /// One measurement in the entry; several can be saved together.
+    struct Entry: Identifiable {
+        var id = UUID()
+        var type: String
+        var value: String
+        var unit: String
+    }
+
+    @State private var rows: [Entry] = []
+    @State private var date = Date()
     @State private var item: PhotosPickerItem?
     @State private var photo: Data?
     @State private var saving = false
+    @State private var savedIds: Set<UUID> = []
     private let types: [String] = ["waist", "chest", "arm", "thigh", "hips", "neck", "body_fat", "weight"]
-    private let units: [String] = ["cm", "in", "%", "kg", "lb"]
+    private let units: [String] = ["in", "cm", "%", "lb", "kg"]
 
-    private var parsed: Double? { value.positiveNumber }
+    private func parsed(_ r: Entry) -> Double? { r.value.positiveNumber }
+    /// Empty rows are skipped; anything typed must be a valid number.
+    private var canSave: Bool {
+        let filled = rows.filter { !$0.value.trimmingCharacters(in: .whitespaces).isEmpty }
+        return !saving && !filled.isEmpty && filled.allSatisfy { parsed($0) != nil }
+    }
 
     var body: some View {
         NavigationStack {
             form
                 .navigationTitle("New measurement")
-                .onAppear { measurements.lastError = nil }
+                .onAppear {
+                    measurements.lastError = nil
+                    if rows.isEmpty { rows = [makeRow("waist")] }
+                }
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar { toolbar }
-                .onChange(of: type) { _, t in unit = Self.defaultUnit(t) }
                 .onChange(of: item) { _, new in Task { await loadPhoto(new) } }
         }
     }
 
     private var form: some View {
         Form {
-            Section {
-                Picker("Type", selection: $type) {
-                    ForEach(types, id: \.self) { t in Text(Summaries.label(forMetric: t).capitalizedFirst).tag(t) }
-                }
-                HStack {
-                    TextField("Value", text: $value).keyboardType(.decimalPad)
-                    Picker("Unit", selection: $unit) {
-                        ForEach(units, id: \.self) { u in Text(u).tag(u) }
+            ForEach($rows) { $row in
+                Section {
+                    Picker("Type", selection: Binding(get: { row.type }, set: { t in row = makeRow(t, id: row.id) })) {
+                        ForEach(types, id: \.self) { t in Text(Summaries.label(forMetric: t)).tag(t) }
                     }
-                    .labelsHidden()
+                    HStack {
+                        TextField("Value", text: $row.value).keyboardType(.decimalPad)
+                        Picker("Unit", selection: $row.unit) {
+                            ForEach(units, id: \.self) { u in Text(u).tag(u) }
+                        }
+                        .labelsHidden()
+                    }
+                } footer: {
+                    if let last = lastMeasurement(row.type) {
+                        Text("Last time: \(Summaries.number(last.value)) \(last.unit) on \(last.recordedAt.formatted(date: .abbreviated, time: .omitted))")
+                    }
                 }
+                .listRowBackground(DS.Palette.surface)
+            }
+            Section {
+                Button("Add another measurement", systemImage: "plus") {
+                    let next = types.first { t in !rows.contains { $0.type == t } } ?? "waist"
+                    rows.append(makeRow(next))
+                }
+                DatePicker("Date", selection: $date, in: ...Date(), displayedComponents: .date)
                 PhotosPicker(selection: $item, matching: .images) { photoLabel }
+            } footer: {
+                Text(measurements.photosOnDevice ? "Photos stay on this device." : "Photos are saved to your private cloud.")
             }
             .listRowBackground(DS.Palette.surface)
             if let e = measurements.lastError {
@@ -409,6 +447,20 @@ private struct AddMeasurementSheet: View {
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
+    }
+
+    private func lastMeasurement(_ type: String) -> Measurement? {
+        measurements.measurements.filter { $0.type == type }.max { $0.recordedAt < $1.recordedAt }
+    }
+
+    /// A row in the user's units, prefilled with the last value of that type (converted when the unit differs).
+    private func makeRow(_ type: String, id: UUID? = nil) -> Entry {
+        let unit = MeasurementUnits.defaultUnit(type, lbs: model.useLbs)
+        var value = ""
+        if let last = lastMeasurement(type), let v = MeasurementUnits.convert(last.value, from: last.unit, to: unit) {
+            value = Summaries.number(v)
+        }
+        return Entry(id: id ?? UUID(), type: type, value: value, unit: unit)
     }
 
     private var photoLabel: some View {
@@ -420,30 +472,32 @@ private struct AddMeasurementSheet: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
         ToolbarItem(placement: .confirmationAction) {
-            Button("Save") { save() }.disabled(parsed == nil || saving)
+            Button("Save") { save() }.disabled(!canSave)
         }
     }
 
+    /// Saves each row in turn; saved rows are remembered, so a retry after an error never saves one twice.
     private func save() {
-        guard let v = parsed else { return }
-        let t = type, u = unit, p = photo
-        saving = true   // one tap, one measurement
+        guard canSave else { return }
+        saving = true
+        let at = Calendar.current.isDateInToday(date) ? Date() : date
         Task {
-            if await measurements.add(type: t, value: v, unit: u, photo: p) { dismiss() }
+            var p = photo
+            for r in rows where !savedIds.contains(r.id) {
+                guard let v = parsed(r) else { continue }   // left empty
+                guard await measurements.add(type: r.type, value: v, unit: r.unit, photo: p, at: at) else { saving = false; return }
+                p = nil   // the photo goes with the first measurement only
+                photo = nil
+                savedIds.insert(r.id)
+            }
             saving = false
+            DS.Haptics.success()
+            dismiss()
         }
     }
 
     private func loadPhoto(_ new: PhotosPickerItem?) async {
         guard let data = try? await new?.loadTransferable(type: Data.self), let img = UIImage(data: data) else { return }
         photo = img.jpegData(compressionQuality: 0.7)
-    }
-
-    static func defaultUnit(_ t: String) -> String {
-        switch t {
-        case "body_fat": return "%"
-        case "weight": return "kg"
-        default: return "cm"
-        }
     }
 }
