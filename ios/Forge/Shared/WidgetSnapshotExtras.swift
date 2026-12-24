@@ -125,3 +125,31 @@ enum ShiftEarnings {
         return out.sorted()
     }
 }
+
+// Older snapshots may lack the defaulted fields; synthesized Decodable would throw, so default them here.
+extension WidgetSnapshot.TodoItem {
+    private enum Keys: String, CodingKey { case id, kind, title, due, isOverdue, areaName, accentHex, repeats }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(id: try c.decode(String.self, forKey: .id), kind: try c.decode(Kind.self, forKey: .kind),
+                  title: try c.decode(String.self, forKey: .title), due: try c.decodeIfPresent(Date.self, forKey: .due),
+                  isOverdue: try c.decodeIfPresent(Bool.self, forKey: .isOverdue) ?? false,
+                  areaName: try c.decodeIfPresent(String.self, forKey: .areaName),
+                  accentHex: try c.decodeIfPresent(String.self, forKey: .accentHex),
+                  repeats: try c.decodeIfPresent(Bool.self, forKey: .repeats) ?? false)
+    }
+}
+
+extension WidgetSnapshot.NutritionToday {
+    private enum Keys: String, CodingKey { case day, waterMl, waterGoalMl, proteinG, proteinGoalG, calories, caloriesGoal, imperial }
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        self.init(day: try c.decode(Date.self, forKey: .day), waterMl: try c.decode(Double.self, forKey: .waterMl),
+                  waterGoalMl: try c.decodeIfPresent(Double.self, forKey: .waterGoalMl),
+                  proteinG: try c.decodeIfPresent(Double.self, forKey: .proteinG),
+                  proteinGoalG: try c.decodeIfPresent(Double.self, forKey: .proteinGoalG),
+                  calories: try c.decodeIfPresent(Double.self, forKey: .calories),
+                  caloriesGoal: try c.decodeIfPresent(Double.self, forKey: .caloriesGoal),
+                  imperial: try c.decodeIfPresent(Bool.self, forKey: .imperial) ?? false)
+    }
+}
