@@ -77,15 +77,16 @@ struct Measurement: Codable, Identifiable, Hashable, Sendable {
     var photoPath: String?
 }
 
-/// Body measurements + progress photos. Photos go to the private "photos" bucket (signed URLs only),
-/// or stay on this device if you choose.
+/// Body measurements + progress photos. Photos stay on this device unless you turn on cloud backup
+/// (then they go to the private "photos" bucket, shown through signed URLs only).
 @Observable
 @MainActor
 final class MeasurementStore {
     private(set) var measurements: [Measurement] = []
     private var client: SupabaseClient?
     private var signed: [String: (URL, Date)] = [:]
-    var photosOnDevice: Bool = UserDefaults.standard.bool(forKey: "measurements.photosOnDevice") {
+    /// On-device by default; cloud backup is opt-in. An explicit earlier choice is kept.
+    var photosOnDevice: Bool = UserDefaults.standard.object(forKey: "measurements.photosOnDevice") as? Bool ?? true {
         didSet { UserDefaults.standard.set(photosOnDevice, forKey: "measurements.photosOnDevice") }
     }
     private var localPhotos: [String: String] = UserDefaults.standard.dictionary(forKey: "measurements.localPhotos") as? [String: String] ?? [:]
@@ -105,7 +106,7 @@ final class MeasurementStore {
     var types: [String] { Array(Set(measurements.map(\.type))).sorted() }
 
     @discardableResult
-    func add(type: String, value: Double, unit: String, photo: Data?) async -> Bool {
+    func add(type: String, value: Double, unit: String, photo: Data?, at date: Date? = nil) async -> Bool {
         guard let client else { return false }
         var path: String?
         var localName: String?
@@ -125,7 +126,7 @@ final class MeasurementStore {
         var ok = false
         do {
             let r: Recorded = try await LifeRepository(client: client).rpc("ai_log_measurement", [
-                "p_type": .string(type), "p_value": .number(value), "p_unit": .string(unit), "p_photo_path": .of(path),
+                "p_type": .string(type), "p_value": .number(value), "p_unit": .string(unit), "p_recorded_at": .of(date), "p_photo_path": .of(path),
             ])
             if let localName {
                 localPhotos[r.measurement.id.uuidString] = localName
@@ -232,5 +233,29 @@ enum HealthStatus {
         let words = stale.map { $0.name == $0.name.uppercased() ? $0.name : $0.name.lowercased() }
         let names = words.count > 1 ? words.dropLast().joined(separator: ", ") + " or " + words[words.count - 1] : words[0]
         return "Apple Health has no \(names) since \(newest.formatted(.dateTime.month(.abbreviated).day()))."
+    }
+}
+
+/// Length and weight conversions for measurements (so "change since last time" works across cm and in).
+enum MeasurementUnits {
+    static func convert(_ v: Double, from: String, to: String) -> Double? {
+        let f = from.lowercased(), t = to.lowercased()
+        if f == t { return v }
+        switch (f, t) {
+        case ("cm", "in"): return v / 2.54
+        case ("in", "cm"): return v * 2.54
+        case ("kg", "lb"): return v * Fmt.kgToLb
+        case ("lb", "kg"): return v / Fmt.kgToLb
+        default: return nil
+        }
+    }
+
+    /// Default unit for a measurement type in the user's units.
+    static func defaultUnit(_ type: String, lbs: Bool) -> String {
+        switch type {
+        case "body_fat": return "%"
+        case "weight": return lbs ? "lb" : "kg"
+        default: return lbs ? "in" : "cm"
+        }
     }
 }
