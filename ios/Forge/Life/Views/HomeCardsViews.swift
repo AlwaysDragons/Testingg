@@ -103,7 +103,7 @@ struct AreaCardOptions: View {
     private func form(_ area: Area) -> some View {
         let choice = HomeCards.choice(area.config)
         let metrics = HomeCards.metricNames(store.metrics(in: area))
-        let accent = DS.Palette.area(hex: area.color, kind: area.kind)
+        let accent = DS.Palette.area(for: area)
         return List {
             Section {
                 let card = HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock)

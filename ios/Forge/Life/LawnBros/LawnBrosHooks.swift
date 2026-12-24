@@ -11,7 +11,7 @@ enum LawnBrosToday {
 
     static func accent(_ areas: [Area]) -> Color {
         let a = area(areas)
-        return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
+        return (a.map { DS.Palette.area(for: $0) } ?? DS.Palette.area(.lawnBros))
     }
 
     /// Empty unless signed in, or while the Lawn Bros area is Face ID-locked (`hidden` area ids).
@@ -33,7 +33,7 @@ struct LawnBrosTodaySection: View {
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     private var area: Area? { store.areas.first(where: LawnBrosView.handles) }
-    private var accent: Color { DS.Palette.area(hex: area?.color, kind: area?.kind ?? "custom") }
+    private var accent: Color { (area.map { DS.Palette.area(for: $0) } ?? DS.Palette.area(.lawnBros)) }
 
     var body: some View {
         if lb.isSignedIn {
@@ -88,7 +88,7 @@ struct LawnBrosSearchSection: View {
 
     private var accent: Color {
         let a = store.areas.first(where: LawnBrosView.handles)
-        return DS.Palette.area(hex: a?.color, kind: a?.kind ?? "custom")
+        return (a.map { DS.Palette.area(for: $0) } ?? DS.Palette.area(.lawnBros))
     }
 
     /// Lawn Bros matches for the query (none unless signed in and 2+ letters).

@@ -206,3 +206,5 @@
 - Home: an interrupted refresh no longer shows a "cancelled" sync error. Settings shows the build number (now 2).
 - Health: leads with steps today and a 7-day trend; the "No data since…" rows are one "Fix Apple Health" card. Gym shows readiness as one line that opens Health.
 - Nutrition: one page with water, protein and calories against editable goals, quick water, recent meals with one-tap Repeat; water in fl oz when imperial is on.
+- New look: three surface levels with hairline edges, opaque readable cards, area signature colours (Lawn Bros green, Health pink, Gym coral...), red only for problems, new buttons/chips/rings/bars and loading/empty/stale/error states. Appearance: Automatic / Light / Dark; accent works on every background.
+- Layout: the ask bar and tab bar form one solid bottom area; the tab bar no longer collapses over rows; the top toolbar gets a solid background when scrolling.

@@ -303,7 +303,7 @@ struct HomeView: View {
         if let area = tile.area {
             NavigationLink(value: area.id) {
                 if tile.wide {
-                    HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(hex: area.color, kind: area.kind), card: tile.card, wide: true)
+                    HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(for: area), card: tile.card, wide: true)
                 } else {
                     AreaCard(area: area, hero: tile.card.hero)
                 }
@@ -446,7 +446,7 @@ struct AreaCard: View {
     let hero: Summaries.Hero
 
     var body: some View {
-        let accent = DS.Palette.area(hex: area.color, kind: area.kind)
+        let accent = DS.Palette.area(for: area)
         VStack(alignment: .leading, spacing: DS.Space.s) {
             HStack {
                 Image(systemName: area.symbol).font(.body.weight(DS.symbolWeight)).foregroundStyle(accent)

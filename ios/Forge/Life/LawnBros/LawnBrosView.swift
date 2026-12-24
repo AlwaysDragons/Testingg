@@ -13,7 +13,7 @@ struct LawnBrosView: View {
     @State private var showJunk = false
 
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
-    private var accent: Color { DS.Palette.area(hex: area.color, kind: area.kind) }
+    private var accent: Color { DS.Palette.area(for: area) }
 
     /// "Lawn Bros" (any case) gets this screen instead of the generic area detail.
     static func handles(_ area: Area) -> Bool {
