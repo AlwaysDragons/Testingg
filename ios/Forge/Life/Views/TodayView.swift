@@ -201,12 +201,12 @@ struct TodayView: View {
         guard !changes.isEmpty else { return }
         bulkBusy = true
         Task {
-            _ = await store.perform { repo in
+            let ok = await store.perform { repo in
                 for c in changes { try await repo.updateItem(c.id, ["due_date": .of(c.due)]) }
             }
-            await store.reload(["items"])
+            await store.reload(["items"])   // shows what moved, even if a later one failed
             bulkBusy = false
-            DS.Haptics.success()
+            if ok { DS.Haptics.success() } else { DS.Haptics.warning() }
         }
     }
 
