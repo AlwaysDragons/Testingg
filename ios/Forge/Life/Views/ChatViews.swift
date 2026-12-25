@@ -1,31 +1,77 @@
 import PhotosUI
+import SafariServices
 import SwiftUI
 import UIKit
+
+// The assistant chat: the compact bar on Home, the full sheet (transcript + composer), saved chats,
+// the cards under a reply and its web sources. Pure rules (timestamps, chips, starters, reveal) live in
+// `ChatTimeline`.
 
 /// Compact chat bar floating above the tab bar on Home. Tap to open the full chat.
 struct ChatBar: View {
     @Environment(ChatStore.self) private var chat
 
     var body: some View {
-        Button { chat.open() } label: {
-            HStack(spacing: DS.Space.s) {
-                Image(systemName: "sparkle").fontWeight(DS.symbolWeight)
-                Text(chat.draft.isEmpty ? "Ask or tell me anything" : chat.draft)
+        Button { DS.Haptics.tap(); chat.open() } label: {
+            HStack(spacing: DS.Space.sm) {
+                Image(systemName: "sparkle")
+                    .fontWeight(DS.symbolWeight)
+                    .foregroundStyle(DS.Palette.accent)
+                    .accessibilityHidden(true)
+                Text(chat.isSending ? "Replying" : (chat.draft.isEmpty ? "Ask or tell me anything" : chat.draft))
                     .lineLimit(1)
-                Spacer()
-                if chat.isSending { ProgressView().controlSize(.small) }
+                    .foregroundStyle(chat.draft.isEmpty || chat.isSending ? DS.Palette.secondary : DS.Palette.primary)
+                Spacer(minLength: DS.Space.s)
+                if chat.isSending {
+                    ProgressView().controlSize(.small)
+                } else {
+                    Image(systemName: "arrow.up.circle.fill")
+                        .font(.title3)
+                        .symbolRenderingMode(.hierarchical)
+                        .foregroundStyle(DS.Palette.secondary)
+                        .accessibilityHidden(true)
+                }
             }
             .font(DS.Typo.body)
-            .foregroundStyle(DS.Palette.secondary)
             .padding(.horizontal, DS.Space.m)
-            .padding(.vertical, DS.Space.m - 2)
+            .frame(minHeight: DS.Layout.minTouch + DS.Space.xs)
             .contentShape(Capsule())
             .dsGlass(in: Capsule(), interactive: true)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(PressableCardStyle())
         .padding(.horizontal, DS.Space.m)
         .padding(.bottom, DS.Space.s)
-        .accessibilityLabel("Open assistant")
+        .accessibilityLabel(chat.isSending ? "Assistant is replying. Open assistant" : "Open assistant")
+        .accessibilityValue(chat.draft)
+    }
+}
+
+/// Screen state of the open chat that the store doesn't need: which reply is being revealed, the Undo
+/// waiting for confirmation, failed Undos, focus requests and whether you've scrolled up.
+@Observable
+@MainActor
+final class ChatScreenModel {
+    /// The reply that just arrived and is being revealed.
+    var revealId: UUID?
+    /// The reply whose Undo is waiting for your confirmation.
+    var undoTarget: ChatMessage?
+    /// Replies whose Undo couldn't remove everything (an inline "Try again" shows under them).
+    var undoFailed: Set<UUID> = []
+    /// Bumped to put the cursor in the field (Edit on one of your messages).
+    var focusRequest = 0
+    /// The last message is on screen (auto-scroll follows new messages; otherwise "Jump to latest").
+    var nearBottom = true
+
+    func runUndo(_ chat: ChatStore, _ id: UUID) {
+        undoFailed.remove(id)
+        Task {
+            if await chat.undo(id) {
+                DS.Haptics.success()
+            } else {
+                DS.Haptics.warning()
+                undoFailed.insert(id)
+            }
+        }
     }
 }
 
@@ -49,147 +95,44 @@ struct ChatSheet: View {
     @Environment(ChatStore.self) private var chat
     @Environment(LifeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
-    @FocusState private var focused: Bool
-    @State private var dictation = Dictation()
+    @State private var screen = ChatScreenModel()
     @State private var showHistory = false
-    /// The reply whose Undo is waiting for your confirmation.
-    @State private var undoTarget: ChatMessage?
-    @State private var undoError: String?
-    @State private var photoItem: PhotosPickerItem?
 
+    private var hour: Int { Calendar.current.component(.hour, from: Date()) }
+    private var hasGym: Bool { store.areas.contains { $0.kind == "gym" } }
+
+    /// Chips after a reply (the same source as before).
     private var suggestions: [String] {
-        let now = Date()
         // The shared overdue rule (a date-only reminder isn't late until its day ends), same number as Home.
-        let overdue = store.today.allOverdue
-        return Self.suggestedStarters(overdue: overdue, hasGym: store.areas.contains { $0.kind == "gym" },
-                             hour: Calendar.current.component(.hour, from: now))
+        Self.suggestedStarters(overdue: store.today.allOverdue, hasGym: hasGym, hour: hour)
     }
 
-    /// "Continue last chat", after opening with context (Search, an area) set the old chat aside.
-    private var resumeAction: (() -> Void)? {
-        guard chat.resumable != nil else { return nil }
-        let c = chat
-        return { _ = Task { await c.resume() } }
+    /// Starter prompts for an empty chat, from the areas you have.
+    private var starterPrompts: [String] {
+        let hasLawnBros = store.areas.contains { DSArea.match(name: $0.name, kind: $0.kind) == .lawnBros }
+        let hasPay = store.areas.contains { $0.name.lowercased().contains("ymca") || $0.name.lowercased().contains("pay") }
+            || !(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "").isEmpty
+        return ChatTimeline.starterPrompts(hasGym: hasGym, hasLawnBros: hasLawnBros, hasPay: hasPay,
+                                           overdue: store.today.allOverdue, hour: hour)
     }
 
     var body: some View {
-        @Bindable var chat = chat
         NavigationStack {
-            ScrollViewReader { proxy in
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: DS.Space.m) {
-                        if chat.messages.isEmpty {
-                            DSEmptyState(symbol: "sparkle", title: "Your assistant",
-                                         message: "Try \"remind me to call mom tomorrow at 6\" or \"how did I sleep this week?\"",
-                                         actionTitle: chat.resumable != nil ? "Continue last chat" : nil,
-                                         action: resumeAction)
-                                .padding(.top, DS.Space.xl)
-                        }
-                        ForEach(chat.messages) { m in
-                            MessageRow(message: m,
-                                       showMore: m.id == chat.messages.last?.id && !chat.isSending,
-                                       canRetry: !chat.isSending && chat.canRetry(m),
-                                       onRetry: { DS.Haptics.tap(); chat.retry(m) },
-                                       onEdit: { chat.edit(m); focused = true },
-                                       onMore: { DS.Haptics.tap(); chat.submit("More") },
-                                       undoing: chat.undoingId == m.id,
-                                       onUndo: { DS.Haptics.tap(); undoError = nil; undoTarget = m },
-                                       onConfirm: { pid in
-                                           guard chat.canConfirm(m.id, pid) else { return }   // double tap: one run, one haptic
-                                           DS.Haptics.tap()
-                                           Task { if await chat.confirm(m.id, pid) { DS.Haptics.success() } else { DS.Haptics.warning() } }
-                                       },
-                                       onCancel: { pid in DS.Haptics.selection(); chat.cancel(m.id, pid) },
-                                       onUndoProposal: { pid in
-                                           DS.Haptics.tap()
-                                           Task { if await chat.undoProposal(m.id, pid) { DS.Haptics.success() } }
-                                       })
-                                .id(m.id)
-                        }
-                        if chat.isSending {
-                            // A short skeleton reply while the assistant answers.
-                            DSSkeleton(lines: 2, showsBadge: false)
-                                .frame(maxWidth: 240, alignment: .leading)
-                                .accessibilityLabel("Assistant is replying")
-                                .id("pending")
-                        }
+            Group {
+                if chat.messages.isEmpty && !chat.isSending {
+                    ScrollView {
+                        ChatEmptyState(greeting: ChatTimeline.greeting(hour: hour), starters: starterPrompts,
+                                       canResume: chat.resumable != nil)
                     }
-                    .padding(DS.Space.m)
-                }
-                .scrollDismissesKeyboard(.interactively)
-                .onChange(of: chat.messages.count) { _, _ in
-                    withAnimation(DS.Motion.quick) {
-                        if chat.isSending { proxy.scrollTo("pending", anchor: .bottom) }
-                        else if let last = chat.messages.last?.id { proxy.scrollTo(last, anchor: .bottom) }
-                    }
-                }
-                .onAppear { if let last = chat.messages.last?.id { proxy.scrollTo(last, anchor: .bottom) } }
-            }
-            // One solid bottom dock: starters, attachment and the input bar. Messages never show through it.
-            .dsBottomDock {
-              VStack(spacing: DS.Space.s) {
-                // One-tap starters while the field is empty (scroll sideways; hidden while typing).
-                if chat.draft.isEmpty && !chat.isSending && !dictation.isRecording {
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: DS.Space.s) {
-                            ForEach(suggestions, id: \.self) { s in
-                                Button(s) { DS.Haptics.tap(); chat.submit(s) }
-                                    .buttonStyle(.dsSecondary(size: .small))
-                            }
-                        }
-                        .padding(.horizontal, DS.Space.m)
-                    }
+                    .scrollDismissesKeyboard(.interactively)
                     .transition(.opacity)
+                } else {
+                    ChatTranscript(messages: chat.messages, isSending: chat.isSending)
                 }
-                if let error = dictation.error {
-                    Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        .padding(.horizontal, DS.Space.m)
-                }
-                if let data = chat.attachment, let img = UIImage(data: data) {
-                    HStack(spacing: DS.Space.s) {
-                        Image(uiImage: img).resizable().scaledToFill()
-                            .frame(width: 44, height: 44)
-                            .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-                            .accessibilityLabel("Attached photo")
-                        Text("Photo attached").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        Spacer()
-                        Button { chat.attachment = nil; photoItem = nil } label: {
-                            Image(systemName: "xmark.circle.fill").font(.title3)
-                                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
-                                .contentShape(Rectangle())
-                        }
-                            .foregroundStyle(DS.Palette.secondary)
-                            .accessibilityLabel("Remove photo")
-                    }
-                    .padding(.horizontal, DS.Space.m)
-                }
-                HStack(alignment: .bottom, spacing: DS.Space.s) {
-                    PhotosPicker(selection: $photoItem, matching: .images) {
-                        Image(systemName: "photo").font(.title3.weight(DS.symbolWeight))
-                            .frame(width: 34, height: 34)
-                            .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
-                            .contentShape(Rectangle())
-                    }
-                    .foregroundStyle(DS.Palette.secondary)
-                    .disabled(chat.isSending)
-                    .padding(.leading, DS.Space.xs)
-                    .accessibilityLabel("Add photo")
-                    TextField("Ask or tell me anything", text: $chat.draft, prompt: Text.dsPrompt("Ask or tell me anything"), axis: .vertical)
-                        .lineLimit(1...5)
-                        .focused($focused)
-                        .padding(.leading, DS.Space.xs)
-                        .padding(.vertical, DS.Space.s + 2)
-                    inputButton
-                        .fixedSize()
-                        .layoutPriority(1)   // a long draft can't push the button out of the bar
-                        .padding(.trailing, DS.Space.xs)
-                }
-                .dsGlass(in: RoundedRectangle(cornerRadius: 24, style: .continuous))
-                .padding(.horizontal, DS.Space.m)
-              }
-              .padding(.bottom, DS.Space.s)
-              .animation(DS.Motion.quick, value: chat.draft.isEmpty)
             }
+            // One solid bottom dock: chips, attachment and the input bar. It's a safe-area inset, so the
+            // list ends above it and nothing (cards, Undo) ever sits under the chips or the field.
+            .dsBottomDock { ChatComposer(suggestions: suggestions) }
             .dsScreen()
             .navigationTitle(chat.title)
             .navigationBarTitleDisplayMode(.inline)
@@ -197,42 +140,32 @@ struct ChatSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Close") { dismiss() } }
                 if chat.threadsAvailable {
                     ToolbarItemGroup(placement: .primaryAction) {
-                        Button { showHistory = true } label: { Image(systemName: "clock.arrow.circlepath").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
-                            .accessibilityLabel("Chat history")
-                        Button { DS.Haptics.tap(); chat.newChat(); focused = true } label: { Image(systemName: "square.and.pencil").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
-                            .accessibilityLabel("New chat")
-                            .disabled(chat.isSending || chat.messages.isEmpty)
+                        Button { showHistory = true } label: {
+                            Image(systemName: "clock.arrow.circlepath").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                        }
+                        .accessibilityLabel("Chat history")
+                        Button {
+                            DS.Haptics.tap()
+                            withAnimation(DS.Motion.quick) { chat.newChat() }
+                            screen.focusRequest += 1
+                        } label: {
+                            Image(systemName: "square.and.pencil").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                        }
+                        .accessibilityLabel("New chat")
+                        .disabled(chat.isSending || chat.messages.isEmpty)
                     }
                 }
             }
             .sheet(isPresented: $showHistory) { ChatHistoryView().environment(chat) }
-            .onChange(of: photoItem) { _, item in
-                guard let item else { return }
-                Task {
-                    if let data = try? await item.loadTransferable(type: Data.self), let jpeg = Self.chatJPEG(data) {
-                        chat.attachment = jpeg
-                        DS.Haptics.tap()
-                    }
-                }
-            }
-            .confirmationDialog("Undo this?", isPresented: Binding(get: { undoTarget != nil }, set: { if !$0 { undoTarget = nil } }),
-                                titleVisibility: .visible, presenting: undoTarget) { m in
-                Button("Undo", role: .destructive) {
-                    Task {
-                        if await chat.undo(m.id) { DS.Haptics.success() }
-                        else { undoError = "Couldn't undo everything. Check your connection and try again." }
-                    }
-                }
+            .confirmationDialog("Undo this?", isPresented: Binding(get: { screen.undoTarget != nil }, set: { if !$0 { screen.undoTarget = nil } }),
+                                titleVisibility: .visible, presenting: screen.undoTarget) { m in
+                Button("Undo", role: .destructive) { screen.runUndo(chat, m.id) }
                 Button("Cancel", role: .cancel) {}
             } message: { m in
                 Text(ResultCards.undoMessage(m))
             }
-            .alert("Undo", isPresented: Binding(get: { undoError != nil }, set: { if !$0 { undoError = nil } })) {
-                Button("OK", role: .cancel) {}
-            } message: { Text(undoError ?? "") }
-            .onAppear { focused = chat.messages.isEmpty || !chat.draft.isEmpty }
-            .onDisappear { dictation.stop() }
         }
+        .environment(screen)
         .presentationDragIndicator(.visible)
     }
 
@@ -248,42 +181,705 @@ struct ChatSheet: View {
         let scaled = UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
         return scaled.jpegData(compressionQuality: 0.7)
     }
+}
 
-    /// One control at a time: stop while a reply is pending, stop dictation while listening,
-    /// the mic while the field is empty, send otherwise.
-    @ViewBuilder private var inputButton: some View {
-        if chat.isSending {
-            Button { DS.Haptics.tap(); chat.stop() } label: {
-                Image(systemName: "stop.circle.fill").font(.title).symbolRenderingMode(.hierarchical)
-                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+// MARK: - Empty state
+
+/// A new chat: a greeting, one calm line and three or four starter prompts from your areas.
+private struct ChatEmptyState: View {
+    @Environment(ChatStore.self) private var chat
+    let greeting: String
+    let starters: [String]
+    var canResume = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: DS.Space.l) {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Text(greeting).font(DS.Typo.title)
+                    .accessibilityAddTraits(.isHeader)
+                Text("Ask anything, or tell me what to add, change or plan.")
+                    .font(DS.Typo.body)
+                    .foregroundStyle(DS.Palette.secondary)
             }
-            .accessibilityLabel("Stop")
-        } else if dictation.isRecording || (chat.draft.isEmpty && chat.attachment == nil) {
-            Button {
-                Task { await dictation.toggle { chat.draft = $0 } }
-            } label: {
-                Image(systemName: dictation.isRecording ? "stop.circle" : "mic").font(.title2.weight(DS.symbolWeight))
-                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+            VStack(spacing: DS.Space.s) {
+                ForEach(starters, id: \.self) { s in
+                    Button {
+                        DS.Haptics.tap()
+                        chat.submit(s)
+                    } label: {
+                        Text(s)
+                            .font(DS.Typo.body)
+                            .foregroundStyle(DS.Palette.primary)
+                            .multilineTextAlignment(.leading)
+                            .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch, alignment: .leading)
+                            .padding(.horizontal, DS.Space.m)
+                            .padding(.vertical, DS.Space.xs)
+                            .contentShape(Rectangle())
+                            .dsSurface(.card, radius: DS.Radius.control)
+                    }
+                    .buttonStyle(PressableCardStyle())
+                    .accessibilityHint("Sends this message")
+                }
             }
-            .foregroundStyle(dictation.isRecording ? DS.Palette.accent : DS.Palette.secondary)
-            .accessibilityLabel(dictation.isRecording ? "Stop dictation" : "Dictate")
+            if canResume {
+                Button("Continue last chat", systemImage: "arrow.uturn.backward") {
+                    DS.Haptics.tap()
+                    let c = chat
+                    Task { await c.resume() }
+                }
+                .buttonStyle(.dsQuiet(size: .small))
+            }
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.top, DS.Space.xl)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+// MARK: - Transcript
+
+/// Scroll bookkeeping that must not re-render the list on every scroll frame (a plain class, not observed).
+private final class ChatScrollTracker {
+    /// Top of the bottom sentinel in the scroll view's own space (≤ viewport height when it's on screen).
+    var bottomY: CGFloat = 0
+    var viewport: CGFloat = 0
+    /// Slack before "you scrolled up" counts.
+    static let slack: CGFloat = 120
+    var isNear: Bool { bottomY <= viewport + Self.slack }
+}
+
+/// The message list: lazily built rows with stable ids, day and time headers, a calm typing indicator,
+/// auto-scroll that follows new messages while you're at the bottom, and "Jump to latest" when you aren't.
+/// Takes the messages as input (not the draft), so typing never re-renders it.
+struct ChatTranscript: View {
+    let messages: [ChatMessage]
+    let isSending: Bool
+    @Environment(ChatScreenModel.self) private var screen
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var tracker = ChatScrollTracker()
+
+    private static let bottomId = "chat.bottom"
+    private static let space = NamedCoordinateSpace.named("chat.scroll")
+
+    var body: some View {
+        let markers = ChatTimeline.markers(messages.map { (id: $0.id, date: $0.createdAt) })
+        let lastId = messages.last?.id
+        GeometryReader { outer in
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(spacing: 0) {
+                        LazyVStack(alignment: .leading, spacing: DS.Space.m) {
+                            ForEach(messages) { m in
+                                VStack(spacing: DS.Space.sm) {
+                                    if let marker = markers[m.id] { ChatMarkerView(marker: marker) }
+                                    MessageRow(message: m, isLast: m.id == lastId, isSending: isSending)
+                                }
+                                .id(m.id)
+                                .transition(rowTransition)
+                            }
+                            if isSending {
+                                TypingIndicator()
+                                    .id("typing")
+                                    .transition(.opacity)
+                            }
+                        }
+                        .padding(.horizontal, DS.Space.m)
+                        .padding(.top, DS.Space.m)
+                        // Room under the last card, so it always scrolls fully clear of the dock.
+                        .padding(.bottom, DS.Space.m)
+                        // Bottom sentinel: where it sits against the viewport says whether you're at the bottom.
+                        GeometryReader { g in
+                            let y = g.frame(in: Self.space).minY
+                            Color.clear
+                                .onAppear { track(y) }
+                                .onChange(of: y) { _, value in track(value) }
+                        }
+                        .frame(height: 1)
+                        .id(Self.bottomId)
+                    }
+                    .animation(DS.Motion.quick, value: messages.count)
+                    .animation(DS.Motion.quick, value: isSending)
+                }
+                .coordinateSpace(Self.space)
+                .defaultScrollAnchor(.bottom)
+                .scrollDismissesKeyboard(.interactively)
+                .overlay(alignment: .bottomTrailing) {
+                    if !screen.nearBottom && !messages.isEmpty {
+                        Button {
+                            DS.Haptics.selection()
+                            withAnimation(DS.Motion.spring) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                        } label: {
+                            Image(systemName: "arrow.down")
+                                .font(.body.weight(.semibold))
+                                .foregroundStyle(DS.Palette.primary)
+                                .frame(width: 40, height: 40)
+                                .dsGlass(in: Circle(), interactive: true)
+                                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                                .contentShape(Circle())
+                        }
+                        .buttonStyle(.plain)
+                        .padding(DS.Space.m)
+                        .transition(.opacity)
+                        .accessibilityLabel("Jump to latest")
+                    }
+                }
+                .animation(DS.Motion.quick, value: screen.nearBottom)
+                .onAppear { tracker.viewport = outer.size.height }
+                // The dock grew (chips appeared, a photo was attached) or the keyboard came up: if you were at
+                // the bottom, stay there, so the last card never ends up hidden behind the chips or the field.
+                .onChange(of: outer.size.height) { old, new in
+                    let wasNear = tracker.bottomY <= old + ChatScrollTracker.slack
+                    tracker.viewport = new
+                    if wasNear && new < old {
+                        withAnimation(DS.Motion.quick) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                    }
+                    setNear(tracker.isNear || wasNear)
+                }
+                .onChange(of: lastId) { old, _ in
+                    guard let last = messages.last else { return }
+                    // A reply that just arrived while you watched is revealed quickly (tap to skip).
+                    if isSending && last.role == "assistant" && !last.isError && !reduceMotion {
+                        screen.revealId = last.id
+                    }
+                    // Follow new messages while you're at the bottom, and always after you send.
+                    if old == nil {
+                        proxy.scrollTo(Self.bottomId, anchor: .bottom)
+                    } else if screen.nearBottom || last.role == "user" {
+                        withAnimation(DS.Motion.spring) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                    }
+                }
+                .onChange(of: isSending) { _, sending in
+                    // You sent: show your line and the typing dots. The reply landed: keep its cards in view.
+                    if sending || screen.nearBottom {
+                        withAnimation(DS.Motion.spring) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
+                    }
+                }
+            }
+        }
+    }
+
+    private var rowTransition: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(insertion: .opacity.combined(with: .offset(y: DS.Space.s)), removal: .opacity)
+    }
+
+    private func track(_ y: CGFloat) {
+        tracker.bottomY = y
+        setNear(tracker.isNear)
+    }
+
+    private func setNear(_ near: Bool) {
+        if screen.nearBottom != near { screen.nearBottom = near }
+    }
+}
+
+/// "Today 9:41 AM" where a new day starts, "10:05 AM" after a pause.
+private struct ChatMarkerView: View {
+    let marker: ChatTimeline.Marker
+
+    var body: some View {
+        Text(marker.text)
+            .font(DS.Typo.caption)
+            .foregroundStyle(DS.Palette.secondary)
+            .frame(maxWidth: .infinity)
+            .padding(.top, DS.Space.xs)
+            .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// Three dots fading in turn while the assistant answers (opacity only; still with Reduce Motion).
+/// After a few seconds a calm line says it's still working.
+struct TypingIndicator: View {
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var start = Date()
+
+    var body: some View {
+        TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 20, paused: false)) { context in
+            let t = context.date.timeIntervalSince(start)
+            HStack(spacing: DS.Space.sm) {
+                HStack(spacing: DS.Space.xs + 1) {
+                    ForEach(0..<3, id: \.self) { i in
+                        Circle()
+                            .fill(DS.Palette.secondary)
+                            .frame(width: 7, height: 7)
+                            .opacity(reduceMotion ? 0.6 : ChatTimeline.typingDotOpacity(time: t, index: i))
+                    }
+                }
+                .padding(DS.Space.sm)
+                .background(DS.Palette.raised, in: Capsule())
+                if t > 6 {
+                    Text("Still working on it")
+                        .font(DS.Typo.caption)
+                        .foregroundStyle(DS.Palette.secondary)
+                        .transition(.opacity)
+                }
+            }
+            .animation(DS.Motion.quick, value: t > 6)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Assistant is replying")
+    }
+}
+
+// MARK: - Rows
+
+/// One message: your lines as compact tinted bubbles on the right, replies as full-width text with
+/// their sources and cards, notes and errors as an inline row with Retry. Long-press for the time,
+/// Copy, Share, Ask again, Edit.
+private struct MessageRow: View {
+    let message: ChatMessage
+    var isLast = false
+    var isSending = false
+    @Environment(ChatStore.self) private var chat
+    @Environment(ChatScreenModel.self) private var screen
+
+    private var isUser: Bool { message.role == "user" }
+    private var text: String { message.content ?? "" }
+    private var canRetry: Bool { !isSending && chat.canRetry(message) }
+
+    var body: some View {
+        if isUser {
+            userBubble
+        } else if message.isError {
+            ChatNoteRow(message: message, canRetry: canRetry) { DS.Haptics.tap(); chat.retry(message) }
         } else {
-            Button {
-                dictation.stop()
-                let text = chat.draft
-                chat.draft = ""
-                DS.Haptics.tap()
-                chat.submit(text)
-            } label: {
-                Image(systemName: "arrow.up.circle.fill").font(.title)
-                    .symbolRenderingMode(.hierarchical)
-                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+            reply
+        }
+    }
+
+    // Your message.
+    private var userBubble: some View {
+        let hasPhoto = text.hasPrefix("[Photo] ")
+        let shown = ChatStore.withoutPhotoMarker(text)
+        let shape = RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous)
+        return HStack {
+            Spacer(minLength: DS.Space.xxl)
+            VStack(alignment: .trailing, spacing: DS.Space.xs) {
+                if hasPhoto {
+                    Label("Photo", systemImage: "photo")
+                        .font(DS.Typo.caption)
+                        .foregroundStyle(DS.Palette.secondary)
+                }
+                Text(shown)
+                    .font(DS.Typo.body)
+                    .foregroundStyle(DS.Palette.primary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            .disabled(chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && chat.attachment == nil)
-            .accessibilityLabel("Send")
+            .padding(.horizontal, DS.Space.m - 2)
+            .padding(.vertical, DS.Space.s + 2)
+            .background(DS.Palette.accent.opacity(0.16), in: shape)
+            .contentShape(.contextMenuPreview, shape)
+            .contextMenu { menu(copy: shown) }
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel("You said" + (hasPhoto ? ", with a photo" : "") + ": " + shown)
+        .accessibilityAction(named: "Edit") { edit() }
+    }
+
+    // The assistant's reply with its sources and cards.
+    private var reply: some View {
+        let shown = ChatText.splitMore(text).body
+        return VStack(alignment: .leading, spacing: DS.Space.sm) {
+            RevealingReply(text: shown, animate: screen.revealId == message.id) {
+                if screen.revealId == message.id { screen.revealId = nil }
+            }
+            .contentShape(.contextMenuPreview, Rectangle())
+            .contextMenu { menu(copy: shown) }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Assistant said: " + ChatText.plain(shown))
+            if !message.sources.isEmpty {
+                ChatSourcesRow(sources: message.sources)
+            }
+            if !message.changes.isEmpty {
+                ResultCards(message: message, undoing: chat.undoingId == message.id,
+                            undoFailed: screen.undoFailed.contains(message.id),
+                            onUndo: { DS.Haptics.tap(); screen.undoTarget = message },
+                            onRetryUndo: { DS.Haptics.tap(); screen.runUndo(chat, message.id) })
+            }
+            ForEach(message.proposals) { p in
+                ProposalCard(proposal: p,
+                             onConfirm: {
+                                 guard chat.canConfirm(message.id, p.id) else { return }   // double tap: one run, one haptic
+                                 DS.Haptics.tap()
+                                 Task { if await chat.confirm(message.id, p.id) { DS.Haptics.success() } else { DS.Haptics.warning() } }
+                             },
+                             onCancel: { DS.Haptics.selection(); chat.cancel(message.id, p.id) },
+                             onUndo: {
+                                 DS.Haptics.tap()
+                                 Task { if await chat.undoProposal(message.id, p.id) { DS.Haptics.success() } }
+                             })
+            }
+            if !message.actions.isEmpty {
+                Label(message.actions.joined(separator: " · "), systemImage: "checkmark")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .accessibilityLabel("Done: " + message.actions.joined(separator: ", "))
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder private func menu(copy: String) -> some View {
+        Text(message.createdAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day().hour().minute()))
+        Button("Copy", systemImage: "doc.on.doc") {
+            UIPasteboard.general.string = copy
+            DS.Haptics.selection()
+        }
+        ShareLink(item: copy) { Label("Share", systemImage: "square.and.arrow.up") }
+        if isUser { Button("Edit", systemImage: "pencil") { edit() } }
+        if !isUser && canRetry { Button("Ask again", systemImage: "arrow.clockwise") { DS.Haptics.tap(); chat.retry(message) } }
+    }
+
+    private func edit() {
+        chat.edit(message)
+        screen.focusRequest += 1
+    }
+}
+
+/// An error or a note ("Stopped", "Still working") inline in the conversation, with Retry where it helps.
+/// Never an alert; what you typed is already back in the field when the send failed.
+private struct ChatNoteRow: View {
+    let message: ChatMessage
+    var canRetry = false
+    var onRetry: () -> Void = {}
+
+    /// "Stopped" and "Still working" are notes, not failures.
+    private var isNote: Bool { message.content == ChatStore.stopped || message.content == ChatStore.stillWorking }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
+            Image(systemName: isNote ? "clock" : "exclamationmark.circle.fill")
+                .font(DS.Typo.caption.weight(.semibold))
+                .foregroundStyle(isNote ? DS.Palette.secondary : DS.Palette.critical)
+                .accessibilityHidden(true)
+            Text(message.content ?? "")
+                .font(DS.Typo.caption)
+                .foregroundStyle(DS.Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: DS.Space.s)
+            if canRetry && !isNote {
+                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
+                    .buttonStyle(.dsSecondary(size: .small))
+                    .accessibilityHint("Sends your message again")
+            }
+        }
+        .padding(.horizontal, DS.Space.sm)
+        .padding(.vertical, DS.Space.xs)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel((isNote ? "Note: " : "Error: ") + (message.content ?? ""))
+    }
+}
+
+/// A reply, revealed progressively when it just arrived (fast, tap to skip). The full text is laid out
+/// underneath (hidden), so the row has its final height from the start and nothing below jumps.
+private struct RevealingReply: View {
+    let text: String
+    var animate = false
+    var onFinish: () -> Void = {}
+    @State private var fraction: Double = 0
+    @State private var finished = false
+
+    var body: some View {
+        if animate && !finished {
+            ChatText(text: text)
+                .hidden()
+                .accessibilityHidden(true)
+                .overlay(alignment: .topLeading) {
+                    ChatText(text: ChatTimeline.revealPrefix(text, fraction: fraction))
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { finish() }
+                .task {
+                    let duration = ChatTimeline.revealDuration(for: text)
+                    guard duration > 0 else { finish(); return }
+                    let steps = 14
+                    for i in 1...steps {
+                        try? await Task.sleep(for: .seconds(duration / Double(steps)))
+                        if Task.isCancelled || finished { return }
+                        fraction = Double(i) / Double(steps)
+                    }
+                    finish()
+                }
+        } else {
+            ChatText(text: text)
+                .textSelection(.enabled)
+        }
+    }
+
+    private func finish() {
+        guard !finished else { return }
+        fraction = 1
+        finished = true
+        onFinish()
+    }
+}
+
+// MARK: - Sources
+
+/// Web pages a reply used, as numbered chips (domain over title) in one sideways row. A tap opens the
+/// page in an in-app Safari sheet; long-press to copy the link or open it in Safari.
+struct ChatSourcesRow: View {
+    let sources: [ChatSource]
+    @State private var open: SafariLink?
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DS.Space.s) {
+                ForEach(Array(sources.enumerated()), id: \.offset) { i, s in
+                    Button {
+                        DS.Haptics.selection()
+                        if let url = s.link { open = SafariLink(url: url) }
+                    } label: {
+                        VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                            HStack(spacing: DS.Space.xs) {
+                                Text("\(i + 1)")
+                                    .font(DS.Typo.micro)
+                                    .monospacedDigit()
+                                    .foregroundStyle(DS.Palette.secondary)
+                                    .frame(minWidth: 16, minHeight: 16)
+                                    .background(DS.Palette.raised, in: Circle())
+                                Text(s.domain)
+                                    .font(DS.Typo.micro)
+                                    .foregroundStyle(DS.Palette.secondary)
+                                    .lineLimit(1)
+                            }
+                            Text(s.title)
+                                .font(DS.Typo.caption)
+                                .foregroundStyle(DS.Palette.primary)
+                                .lineLimit(1)
+                        }
+                        .frame(maxWidth: 200, minHeight: DS.Layout.minTouch, alignment: .leading)
+                        .padding(.horizontal, DS.Space.sm)
+                        .padding(.vertical, DS.Space.xs)
+                        .contentShape(Rectangle())
+                        .dsSurface(.card, radius: DS.Radius.control)
+                    }
+                    .buttonStyle(PressableCardStyle())
+                    .contextMenu {
+                        Button("Copy link", systemImage: "link") { UIPasteboard.general.string = s.url }
+                        if let url = s.link {
+                            Button("Open in Safari", systemImage: "safari") { openURL(url) }
+                        }
+                    }
+                    .accessibilityLabel("Source \(i + 1): \(s.title), \(s.domain)")
+                    .accessibilityHint("Opens the page")
+                }
+            }
+        }
+        .scrollClipDisabled()
+        .sheet(item: $open) { link in
+            SafariView(url: link.url).ignoresSafeArea()
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Sources")
+    }
+}
+
+/// A page to show in the Safari sheet.
+struct SafariLink: Identifiable, Hashable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// `SFSafariViewController` for SwiftUI: reader-friendly, with the app's accent.
+struct SafariView: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> SFSafariViewController {
+        let vc = SFSafariViewController(url: url)
+        vc.preferredControlTintColor = UIColor(DS.Palette.accent)
+        vc.dismissButtonStyle = .close
+        return vc
+    }
+
+    func updateUIViewController(_ vc: SFSafariViewController, context: Context) {}
+}
+
+// MARK: - Composer
+
+/// The bottom dock: suggestion chips after a reply, the attached photo, and the input bar with a field
+/// that grows to six lines and one button that is the mic, Send (once there's text) or Stop.
+/// Owns the draft's rendering, so typing re-renders only this view.
+private struct ChatComposer: View {
+    let suggestions: [String]
+    @Environment(ChatStore.self) private var chat
+    @Environment(ChatScreenModel.self) private var screen
+    @FocusState private var focused: Bool
+    @State private var dictation = Dictation()
+    @State private var photoItem: PhotosPickerItem?
+
+    private enum Mode: Equatable { case stop, dictating, mic, send }
+
+    private var canSend: Bool {
+        !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.attachment != nil
+    }
+
+    private var mode: Mode {
+        if chat.isSending { return .stop }
+        if dictation.isRecording { return .dictating }
+        return canSend ? .send : .mic
+    }
+
+    private var chips: [String] {
+        let last = chat.messages.last
+        let show = ChatTimeline.showsSuggestions(
+            hasMessages: !chat.messages.isEmpty,
+            lastIsReply: last?.role == "assistant",
+            lastIsError: last?.isError ?? false,
+            hasPendingProposal: last?.proposals.contains { $0.state == .pending } ?? false,
+            isSending: chat.isSending, draftIsEmpty: chat.draft.isEmpty, isRecording: dictation.isRecording)
+        guard show, let last else { return [] }
+        let lastAsked = chat.messages.last(where: { $0.role == "user" })?.content.map(ChatStore.withoutPhotoMarker)
+        return ChatTimeline.followUps(base: suggestions, replyHasMore: ChatText.splitMore(last.content ?? "").hasMore, lastAsked: lastAsked)
+    }
+
+    var body: some View {
+        @Bindable var chat = chat
+        let chipList = chips
+        VStack(spacing: DS.Space.s) {
+            if !chipList.isEmpty {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DS.Space.s) {
+                        ForEach(chipList, id: \.self) { s in
+                            Button(s) { DS.Haptics.tap(); chat.submit(s) }
+                                .buttonStyle(.dsSecondary(size: .small))
+                                .accessibilityHint("Sends this message")
+                        }
+                    }
+                    .padding(.horizontal, DS.Space.m)
+                }
+                .transition(.opacity)
+            }
+            if let error = dictation.error {
+                Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Space.l)
+            }
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                if let data = chat.attachment, let img = UIImage(data: data) {
+                    attachmentChip(img)
+                        .transition(.opacity)
+                }
+                HStack(alignment: .bottom, spacing: DS.Space.xxs) {
+                    PhotosPicker(selection: $photoItem, matching: .images) {
+                        Image(systemName: "photo")
+                            .font(.title3.weight(DS.symbolWeight))
+                            .foregroundStyle(DS.Palette.secondary)
+                            .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                            .contentShape(Rectangle())
+                    }
+                    .disabled(chat.isSending)
+                    .accessibilityLabel(chat.attachment == nil ? "Add photo" : "Change photo")
+                    TextField("Ask or tell me anything", text: $chat.draft, prompt: Text.dsPrompt("Ask or tell me anything"), axis: .vertical)
+                        .font(DS.Typo.body)
+                        .lineLimit(1...6)
+                        .focused($focused)
+                        .padding(.vertical, DS.Space.sm)
+                        .accessibilityLabel("Message")
+                    actionButton
+                        .fixedSize()
+                        .layoutPriority(1)   // a long draft can't push the button out of the bar
+                }
+            }
+            .padding(.horizontal, DS.Space.xs)
+            .dsGlass(in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            .padding(.horizontal, DS.Space.m)
+        }
+        .padding(.bottom, DS.Space.s)
+        .animation(DS.Motion.quick, value: chipList)
+        .animation(DS.Motion.quick, value: chat.attachment != nil)
+        .onChange(of: screen.focusRequest) { _, _ in focused = true }
+        .onChange(of: photoItem) { _, item in
+            guard let item else { return }
+            Task {
+                if let data = try? await item.loadTransferable(type: Data.self), let jpeg = ChatSheet.chatJPEG(data) {
+                    chat.attachment = jpeg
+                    DS.Haptics.tap()
+                }
+            }
+        }
+        // Prefilled ("Ask about this"): the cursor is ready. An empty chat keeps the starters in view.
+        .onAppear { if !chat.draft.isEmpty { focused = true } }
+        .onDisappear { dictation.stop() }
+    }
+
+    private func attachmentChip(_ img: UIImage) -> some View {
+        HStack(spacing: DS.Space.s) {
+            Image(uiImage: img).resizable().scaledToFill()
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: DS.Radius.badge, style: .continuous))
+                .accessibilityHidden(true)
+            Text("Photo attached").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            Spacer(minLength: DS.Space.s)
+            Button {
+                DS.Haptics.selection()
+                chat.attachment = nil
+                photoItem = nil
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title3)
+                    .symbolRenderingMode(.hierarchical)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove photo")
+        }
+        .padding(.leading, DS.Space.s)
+        .padding(.top, DS.Space.xs)
+    }
+
+    /// One control that morphs: Stop while a reply is pending, stop dictation while listening, the mic
+    /// while the field is empty, Send otherwise.
+    private var actionButton: some View {
+        let filled = mode == .send || mode == .stop
+        let symbol: String
+        let label: String
+        switch mode {
+        case .stop: symbol = "stop.fill"; label = "Stop"
+        case .dictating: symbol = "stop.circle"; label = "Stop dictation"
+        case .mic: symbol = "mic"; label = "Dictate"
+        case .send: symbol = "arrow.up"; label = "Send"
+        }
+        return Button { perform() } label: {
+            Image(systemName: symbol)
+                .font(filled ? .body.weight(.semibold) : .title3.weight(DS.symbolWeight))
+                .foregroundStyle(filled ? Color.white : (mode == .dictating ? DS.Palette.accent : DS.Palette.secondary))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 34, height: 34)
+                .background(Circle().fill(filled ? DS.Palette.accent : Color.clear))
+                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .animation(DS.Motion.quick, value: mode)
+        .accessibilityLabel(label)
+    }
+
+    private func perform() {
+        switch mode {
+        case .stop:
+            DS.Haptics.tap()
+            chat.stop()
+        case .dictating, .mic:
+            let c = chat
+            Task { await dictation.toggle { c.draft = $0 } }
+        case .send:
+            dictation.stop()
+            let text = chat.draft
+            chat.draft = ""
+            DS.Haptics.tap()
+            chat.submit(text)
         }
     }
 }
+
+// MARK: - History
 
 /// Saved chats: tap to open, search titles and messages, swipe to rename or delete.
 struct ChatHistoryView: View {
@@ -401,88 +997,45 @@ struct ChatHistoryView: View {
     }
 }
 
-private struct MessageRow: View {
-    let message: ChatMessage
-    var showMore = false
-    var canRetry = false
-    var onRetry: () -> Void = {}
-    var onEdit: () -> Void = {}
-    var onMore: () -> Void = {}
-    var undoing = false
-    var onUndo: () -> Void = {}
-    var onConfirm: (String) -> Void = { _ in }
-    var onCancel: (String) -> Void = { _ in }
-    var onUndoProposal: (String) -> Void = { _ in }
+// MARK: - Result cards
 
-    var body: some View {
-        let isUser = message.role == "user"
-        let hasMore = !isUser && !message.isError && ChatText.splitMore(message.content ?? "").hasMore
-        VStack(alignment: isUser ? .trailing : .leading, spacing: DS.Space.xs) {
-            Group {
-                // Replies can carry bold text, lists and links; your own lines stay plain.
-                if isUser || message.isError { Text(message.content ?? "") } else { ChatText(text: message.content ?? "") }
-            }
-                .font(DS.Typo.body)
-                .foregroundStyle(message.isError ? DS.Palette.critical : DS.Palette.primary)
-                .padding(.horizontal, isUser ? DS.Space.m : 0)
-                .padding(.vertical, isUser ? DS.Space.sm : 0)
-                .background(isUser ? DS.Palette.surface : .clear, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
-                .overlay {
-                    if isUser { RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous).strokeBorder(DS.Palette.hairline, lineWidth: 1) }
-                }
-                .contextMenu {
-                    Button("Copy", systemImage: "doc.on.doc") {
-                        UIPasteboard.general.string = ChatText.splitMore(message.content ?? "").body
-                    }
-                    if isUser { Button("Edit", systemImage: "pencil", action: onEdit) }
-                    if canRetry { Button("Retry", systemImage: "arrow.clockwise", action: onRetry) }
-                }
-            if !isUser && !message.changes.isEmpty {
-                ResultCards(message: message, undoing: undoing, onUndo: onUndo)
-            }
-            if !isUser {
-                ForEach(message.proposals) { p in
-                    ProposalCard(proposal: p, onConfirm: { onConfirm(p.id) }, onCancel: { onCancel(p.id) }, onUndo: { onUndoProposal(p.id) })
-                }
-            }
-            if !message.actions.isEmpty {
-                Text(message.actions.joined(separator: " · "))
-                    .font(DS.Typo.caption)
-                    .foregroundStyle(DS.Palette.secondary)
-            }
-            if message.isError && canRetry {
-                Button("Retry", systemImage: "arrow.clockwise", action: onRetry)
-                    .buttonStyle(.dsSecondary(size: .small))
-            } else if hasMore && showMore {
-                // Inline in the conversation, so a plain secondary button (glass is for floating controls only).
-                Button("More", action: onMore)
-                    .buttonStyle(.dsSecondary(size: .small))
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: isUser ? .trailing : .leading)
-    }
-}
-
-/// Small cards under a reply for what it created or changed: one line each (icon, title, when),
-/// tappable where the app has a screen for it. One Undo for the whole reply, for the rows it created.
-private struct ResultCards: View {
+/// One card under a reply for what it created or changed: a row each (icon, title, when, a checkmark),
+/// tappable where the app has a screen for it, then one status line: Undo, Undoing, Undone, or a failed
+/// Undo with Try again.
+struct ResultCards: View {
     @Environment(LifeStore.self) private var store
     let message: ChatMessage
     var undoing = false
+    var undoFailed = false
     var onUndo: () -> Void = {}
+    var onRetryUndo: () -> Void = {}
 
     var body: some View {
-        DSCard(padding: DS.Space.m) {
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
             ForEach(Array(message.changes.enumerated()), id: \.offset) { _, card in
                 row(card)
             }
-            if !message.created.isEmpty && !message.undone {
-                Button("Undo", systemImage: "arrow.uturn.backward", action: onUndo)
-                    .buttonStyle(.dsQuiet(size: .small))
-                    .dsLoading(undoing)
-                    .disabled(undoing)
-                    .accessibilityHint("Removes what this reply added")
-            }
+            footer
+        }
+        .dsCard(padding: DS.Space.m)
+        .animation(DS.Motion.quick, value: undoing)
+        .animation(DS.Motion.quick, value: message.undone)
+        .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var footer: some View {
+        if undoing {
+            ProposalStatus(kind: .running, text: "Undoing")
+        } else if undoFailed && !message.created.isEmpty {
+            ProposalStatus(kind: .failed, text: "Couldn't undo everything. Check your connection.")
+            Button("Try again", systemImage: "arrow.clockwise", action: onRetryUndo)
+                .buttonStyle(.dsSecondary(size: .small))
+        } else if message.undone {
+            ProposalStatus(kind: .neutral(symbol: "arrow.uturn.backward"), text: "Undone")
+        } else if !message.created.isEmpty {
+            Button("Undo", systemImage: "arrow.uturn.backward", action: onUndo)
+                .buttonStyle(.dsQuiet(size: .small))
+                .accessibilityHint("Removes what this reply added")
         }
     }
 
@@ -495,7 +1048,13 @@ private struct ResultCards: View {
         let gone = card.action == "deleted" || isUndone(card)
         let label = HStack(spacing: DS.Space.sm) {
             DSIconBadge(symbol: Self.symbol(card.kind), color: gone ? DS.Palette.secondary : Self.color(card.kind), size: .small)
-            ListRow(title: card.title, subtitle: Self.subtitle(card, undone: isUndone(card)), isDone: gone)
+            ListRow(title: card.title, subtitle: Self.subtitle(card, undone: isUndone(card)), isDone: gone) {
+                if !gone {
+                    Image(systemName: "checkmark.circle.fill")
+                        .foregroundStyle(DS.Palette.positive)
+                        .accessibilityHidden(true)
+                }
+            }
         }
         if !gone, let target = destination(card) {
             NavigationLink { target } label: { label }
@@ -580,4 +1139,83 @@ private struct ResultCards: View {
         let changedOther = m.changes.contains { c in !(c.id.map { ids.contains($0) } ?? false) && c.action != "deleted" }
         return "Removes \(what)." + (changedOther ? " Changes to things you already had stay." : "")
     }
+}
+
+// MARK: - Previews
+
+extension ChatMessage {
+    /// A short sample conversation for previews: a day header, a reply with markdown and sources, a result
+    /// card, a proposal and an error. Sample text only; no real data.
+    @MainActor static var previewSamples: [ChatMessage] {
+        let now = Date()
+        let rid = UUID().uuidString
+        var reply = ChatMessage(id: UUID(), role: "assistant",
+                                content: "Added it. Here's what's left today:\n- **Mow** the front lawn\n- Ask the YMCA desk about a `shift swap`",
+                                createdAt: now.addingTimeInterval(-3500))
+        reply.changes = [AgentClient.ChangeCard(kind: "reminder", action: "created", id: rid, title: "Call mom", at: nil)]
+        reply.created = [AgentClient.CreatedRow(table: "reminders", id: rid)]
+        var sourced = ChatMessage(id: UUID(), role: "assistant",
+                                  content: "Cut cool-season grass a little higher in summer, and keep the blade sharp.",
+                                  createdAt: now.addingTimeInterval(-200))
+        sourced.sources = [ChatSource(title: "Mowing your lawn", url: "https://www.example.com/mowing"),
+                           ChatSource(title: "Lawn care basics", url: "https://example.org/lawn")]
+        var proposal = ChatMessage(id: UUID(), role: "assistant", content: "I can rename it in Hevy. Confirm below.",
+                                   createdAt: now.addingTimeInterval(-60))
+        proposal.proposals = [ProposalCard.samples[0]]
+        return [
+            ChatMessage(id: UUID(), role: "user", content: "Remind me to call mom tomorrow", createdAt: now.addingTimeInterval(-3600)),
+            reply,
+            ChatMessage(id: UUID(), role: "user", content: "How high should I mow in summer?", createdAt: now.addingTimeInterval(-220)),
+            sourced,
+            ChatMessage(id: UUID(), role: "user", content: "Rename my last workout to Push day", createdAt: now.addingTimeInterval(-90)),
+            proposal,
+            ChatMessage(id: UUID(), role: "assistant", content: "Couldn't reach the assistant. Check your connection and tap Retry.",
+                        createdAt: now, isError: true),
+        ]
+    }
+}
+
+#Preview("Transcript light") {
+    NavigationStack {
+        ChatTranscript(messages: ChatMessage.previewSamples, isSending: true)
+            .dsScreen()
+    }
+    .environment(ChatStore())
+    .environment(LifeStore())
+    .environment(ChatScreenModel())
+    .preferredColorScheme(.light)
+}
+
+#Preview("Transcript dark") {
+    NavigationStack {
+        ChatTranscript(messages: ChatMessage.previewSamples, isSending: false)
+            .dsScreen()
+    }
+    .environment(ChatStore())
+    .environment(LifeStore())
+    .environment(ChatScreenModel())
+    .preferredColorScheme(.dark)
+}
+
+#Preview("Empty chat light") {
+    ChatSheet()
+        .environment(ChatStore())
+        .environment(LifeStore())
+        .preferredColorScheme(.light)
+}
+
+#Preview("Empty chat dark") {
+    ChatSheet()
+        .environment(ChatStore())
+        .environment(LifeStore())
+        .preferredColorScheme(.dark)
+}
+
+#Preview("Chat bar") {
+    VStack {
+        Spacer()
+        ChatBar()
+    }
+    .dsScreen()
+    .environment(ChatStore())
 }
