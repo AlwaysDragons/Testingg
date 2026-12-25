@@ -12,9 +12,11 @@ struct HealthOverviewSections: View {
     @State private var creatingNutrition = false
 
     var body: some View {
-        let signals = HealthStatus.signals(health: model.health, stored: store.metrics(in: area))
+        // Nights with only "in bed" data fill in sleep here (labelled "(time in bed)"), never in readiness.
+        let inBed = SleepInBedStore.shared.nights
+        let signals = HealthStatus.signals(health: SleepInBed.displayHealth(model.health, fallback: inBed), stored: store.metrics(in: area))
         // Lead with what Apple Health has now; everything it stopped sending is one "Fix Apple Health" card.
-        HealthTodaySection(signals: signals, accent: accent)
+        HealthTodaySection(signals: signals, accent: accent, inBedFallback: inBed)
         RestDayReadinessCard(accent: accent)
         RecoverySection(accent: accent)   // the one place readiness is explained in full; elsewhere it's ReadinessLinkRow
         FixAppleHealthSection(missing: HealthPage.missing(signals))

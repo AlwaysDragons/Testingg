@@ -49,6 +49,7 @@ struct LifeRootView: View {
                 if new == .active, model.hasHevy { Task { await model.refreshAll() } }
             }
             .cloudSync()
+            .healthAutoRefresh()   // Apple Health on foreground (15-min throttle) + sleep time-in-bed fallback
             .appLock()
             .dsAppearance()   // Settings → Appearance → Mode: Automatic / Light / Dark
     }

@@ -79,14 +79,14 @@ struct RecoverySection: View {
                     Text("Needs \(ListFormatter.localizedString(byJoining: check.missing)) from the last \(ReadinessGate.freshDays) days. No training advice until then.")
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     ForEach(check.inputs.filter { $0.name != "Training load" }) { i in
-                        Text("\(i.name): " + (i.latest.map { "last reading \($0.formatted(date: .abbreviated, time: .omitted))" } ?? "never"))
+                        Text("\(i.name): " + HealthSignalAdvice.lastReading(i.latest, isFresh: i.isFresh))
                             .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
                 }
                 .padding(.vertical, DS.Space.xs)
                 NavigationLink("Fix Apple Health") { TrainingSettingsView() }
             } header: { SectionHeader(title: "Readiness") } footer: {
-                Text("HRV and resting heart rate come from Apple Watch. Wear it to sleep, and check Health → Sharing → Apps → Forge.")
+                Text(HealthSignalAdvice.watchMessage + " Sleep: " + HealthSignalAdvice.sleepFix)
             }
             .listRowBackground(DS.Palette.surface)
         }
