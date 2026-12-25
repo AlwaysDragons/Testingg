@@ -299,3 +299,21 @@ final class WorkoutSession {
         if let data = try? JSONEncoder().encode(pending) { try? data.write(to: Self.pendingURL, options: .atomic) }
     }
 }
+
+// MARK: - Start from the recommended workout
+// Minimal stub of the shared contract (`func start(from rec: RecommendedWorkout)`), added by the Gym Today
+// work because it wasn't in this branch yet. The live-workout owner's version replaces this one on merge.
+extension WorkoutSession {
+    /// Starts a workout with the recommended exercises, sets, weights and reps filled in (or resumes the running one).
+    func start(from rec: RecommendedWorkout) {
+        guard workout == nil else { isPresented = true; return }
+        let lbs = UserDefaults.standard.object(forKey: "useLbs") as? Bool ?? true
+        let exercises = rec.exercises.map { item -> LoggedExercise in
+            let weight = item.plannedWeightKg.map { WorkoutLogMath.displayText(kg: $0, lbs: lbs) } ?? ""
+            let reps = item.plannedReps.map(String.init) ?? ""
+            let sets = (0..<max(1, item.sets)).map { _ in LoggedSet(weightText: weight, repsText: reps) }
+            return LoggedExercise(templateId: item.templateId, title: item.title, sets: sets)
+        }
+        start(LoggedWorkout(routineTitle: rec.title, startedAt: Date(), lbs: lbs, exercises: exercises))
+    }
+}
