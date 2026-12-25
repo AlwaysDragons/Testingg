@@ -19,7 +19,7 @@ final class BriefingService {
     /// time the shown briefing was written, so old text is never presented as current.
     private(set) var lastFailure: Date?
     /// The load in progress: a manual pull waits for it instead of being dropped.
-    private var inFlight: (token: UUID, task: Task<Void, Never>)?
+    @ObservationIgnored private var inFlight: (token: UUID, task: Task<Void, Never>)?
 
     /// Fetches today's briefing once per day (no-op if already cached). `force` (pull to refresh, a stale
     /// briefing) always fetches: if a load is already running it waits for that one, then runs its own.
