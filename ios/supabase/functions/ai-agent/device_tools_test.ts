@@ -30,7 +30,8 @@ Deno.test("device tools: listed for the assistant, all proposals", () => {
     assert(DEVICE_ONLY_TOOLS.has(n), n);
   }
   // Plus the Lawn Bros proposals (lawnbros_test.ts).
-  assertEquals([...DEVICE_ONLY_TOOLS].filter((n) => !n.startsWith("lawnbros_")).length, names.length);
+  // Plus the Gmail proposals (gmail_test.ts).
+  assertEquals([...DEVICE_ONLY_TOOLS].filter((n) => !n.startsWith("lawnbros_") && !n.startsWith("gmail_")).length, names.length);
   // Reminder tools stay database tools (they apply right away and sync to Apple Reminders).
   for (const n of ["create_reminder", "update_reminder", "complete_reminder", "delete_reminder"]) assert(!DEVICE_ONLY_TOOLS.has(n), n);
 });
