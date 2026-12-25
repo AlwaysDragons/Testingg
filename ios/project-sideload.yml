@@ -60,7 +60,7 @@ targets:
         NSCalendarsFullAccessUsageDescription: Forge shows your events in Today and, only when you approve, adds planned time blocks.
         NSRemindersFullAccessUsageDescription: Forge syncs the Reminders lists you choose with your dashboard, both ways.
         NSLocationWhenInUseUsageDescription: Forge uses your location only while you plan a Lawn Bros route day, to start the route where you are.
-        NSCameraUsageDescription: Forge uses the camera only when you snap a photo of your food to estimate and log a meal.
+        NSCameraUsageDescription: Forge uses the camera only when you take a photo in the app, like before and after photos for a Lawn Bros job or a picture of your food.
     dependencies:
       # Embedded in Forge.app/PlugIns.
       - target: ForgeWidgets

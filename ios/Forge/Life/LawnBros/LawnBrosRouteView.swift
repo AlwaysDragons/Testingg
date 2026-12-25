@@ -65,6 +65,7 @@ struct LBRouteDaySheet: View {
             let list = ordered
             List {
                 summarySection(list)
+                LBWeatherSection(day: dayKey, accent: accent)   // weather check (LawnBrosWeatherViews)
                 startSection
                 stopsSection(list)
             }

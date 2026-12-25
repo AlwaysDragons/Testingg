@@ -89,6 +89,8 @@ struct LBTodaySections: View {
         }
         .listRowBackground(DS.Palette.surface)
 
+        LBWeatherSection(day: t, accent: accent, showUpcoming: true)   // weather check (LawnBrosWeatherViews)
+
         if health.level == "bad" {
             Section {
                 Button { tab = .leads } label: {

@@ -90,6 +90,7 @@ struct LBJobSheet: View {
     let accent: Color
     @State private var editing: LBJob?
     @State private var showRepeat = false
+    @State private var showInvoice = false
     @State private var confirmDelete = false
     @Environment(\.dismiss) private var dismiss
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
@@ -128,6 +129,7 @@ struct LBJobSheet: View {
                     Section {
                         LBJobTimerButton(job: j)   // Lawn job timer + Live Activity (WidgetHub)
                         Button("Edit job") { editing = j }
+                        Button("Photos and invoice") { showInvoice = true }   // LawnBrosInvoiceViews
                         Button("Repeat…") { showRepeat = true }
                         Button("Delete job", role: .destructive) { confirmDelete = true }
                     }
@@ -136,6 +138,7 @@ struct LBJobSheet: View {
                 .lbSheet("Job")
                 .sheet(item: $editing) { LBJobEditor(job: $0, isNew: false).tint(accent) }
                 .sheet(isPresented: $showRepeat) { LBRepeatSheet(job: j).tint(accent) }
+                .sheet(isPresented: $showInvoice) { LBInvoiceSheet(jobId: j.id, accent: accent).tint(accent) }
                 .confirmationDialog("Delete this job for \(j.customer.nilIfEmpty ?? "this customer")? Use Cancelled to keep a record.", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) { Task { await lb.deleteJob(j.id); dismiss() } }
                 }
