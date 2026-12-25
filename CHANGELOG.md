@@ -249,3 +249,5 @@
 - Review pass 2: chat calendar proposals put all-day events on the day written (a UTC midnight landed on the day before in US time zones); Plan my day adds its blocks once even on a double tap; "What now?" hides Start focus while a session runs.
 - Review pass 2: Calendar and Reminders "Connect" buttons open iOS Settings once access was denied (they did nothing); Reminders settings say when iOS has Forge notifications off; Apple Reminders "last synced" is relative; a failed data export says so and each Settings visit exports fresh data.
 - Review pass 2: check-in and journal Save say to sign in when signed out (silently did nothing); Log nutrition water buttons stack at large text sizes; a Lifts search with no hits says so instead of "No lifts yet".
+- Home widgets: five new gallery widgets (Calendar, Leads, Lift progress, Health, Custom), each small, wide or large; not added to Home by default.
+- Chat: redesigned transcript, composer, cards and empty state; calm typing indicator and short reveal; chips never cover the last card; web source chips under replies.
