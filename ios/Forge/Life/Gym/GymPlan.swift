@@ -47,7 +47,7 @@ enum GymPlan {
         focus == .legs ? "leg day" : focus.display.lowercased() + " day"
     }
 
-    nonisolated static func build(workouts: [HevyWorkout], primary: (HevyExercise) -> MuscleGroup, plan: [DayPlan], lbs: Bool,
+    nonisolated static func build(workouts: [HevyWorkout], primary: @escaping (HevyExercise) -> MuscleGroup, plan: [DayPlan], lbs: Bool,
                                   now: Date = Date(), calendar: Calendar = .current) -> RecommendedWorkout? {
         let suggestion = NextWorkout.suggest(workouts: workouts, primary: primary, now: now, calendar: calendar)
         let planned = WorkoutTargets.nextPlannedDay(plan, now: now, calendar: calendar)

@@ -22,7 +22,7 @@ final class UncountedWorkouts {
 
     @ObservationIgnored weak var store: LifeStore?
     /// Called after the set changes (wired to `AppModel.recompute()` so counts update right away).
-    @ObservationIgnored var onChange: (() -> Void)?
+    @ObservationIgnored var onChange: (@MainActor () -> Void)?
     @ObservationIgnored private var pushTask: Task<Void, Never>?
     @ObservationIgnored private var attached = false
     private let defaults: UserDefaults
