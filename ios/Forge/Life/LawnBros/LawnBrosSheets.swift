@@ -104,6 +104,7 @@ struct LBJobSheet: View {
                             Text(j.customer.nilIfEmpty ?? "Job").font(DS.Typo.title)
                             Text([LawnBrosLogic.dayLabel(j.date), LawnBrosLogic.timeLabel(j.time), j.duration > 0 ? "\(j.duration) min" : ""].filter { !$0.isEmpty }.joined(separator: " · "))
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            LBUnpaidBadge(job: j)
                         }
                         Picker("Status", selection: Binding(get: { j.status }, set: { s in Task { await lb.setStatus(j, s) } })) {
                             ForEach(LBConst.jobStatuses) { Text($0.label).tag($0.id) }
@@ -136,6 +137,7 @@ struct LBJobSheet: View {
                     .listRowBackground(DS.Palette.surface)
                 }
                 .lbSheet("Job")
+                .lbPaidPrompt()   // "Paid?" after setting Completed
                 .sheet(item: $editing) { LBJobEditor(job: $0, isNew: false).tint(accent) }
                 .sheet(isPresented: $showRepeat) { LBRepeatSheet(job: j).tint(accent) }
                 .sheet(isPresented: $showInvoice) { LBInvoiceSheet(jobId: j.id, accent: accent).tint(accent) }

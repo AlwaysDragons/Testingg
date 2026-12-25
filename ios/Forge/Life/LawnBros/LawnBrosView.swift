@@ -30,6 +30,7 @@ struct LawnBrosView: View {
         }
         .navigationTitle(area.name)
         .navigationBarTitleDisplayMode(.inline)
+        .lbPaidPrompt()   // "Paid? Cash / Venmo / Not yet" after a job is marked done
         .navigationDestination(isPresented: $showArea) { AreaDetailView(area: area) }
         .navigationDestination(isPresented: $showJunk) { JunkReviewView() }
         .alert("Lawn Bros", isPresented: Binding(get: { lb.notice != nil }, set: { if !$0 { lb.notice = nil } })) {

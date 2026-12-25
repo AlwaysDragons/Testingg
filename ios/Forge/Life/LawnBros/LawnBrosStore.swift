@@ -419,10 +419,12 @@ final class LawnBrosStore {
     func saveJob(_ j: LBJob) async { await enqueue(.upsertJob(j)) }
     func addJobs(_ js: [LBJob]) async { await enqueue(.addJobs(js)) }
     func deleteJob(_ id: String) async { await enqueue(.deleteJob(id)) }
-    func setStatus(_ j: LBJob, _ status: String) async {
+    /// `askPaid`: after completing, ask "Paid?" on the screen showing `.lbPaidPrompt()` (off for chat actions).
+    func setStatus(_ j: LBJob, _ status: String, askPaid: Bool = true) async {
         var n = j
         n.status = status
         if status == "completed" { DS.Haptics.success() }
+        if askPaid && LBPaidLogic.shouldAsk(from: j.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
         await enqueue(.upsertJob(n))
     }
     func markPastDone() async {

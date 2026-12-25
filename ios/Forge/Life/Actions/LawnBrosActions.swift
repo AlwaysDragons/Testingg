@@ -56,7 +56,7 @@ enum LawnBrosActions {
             guard let id = p.string("job_id"), let status = p.string("status"),
                   ["scheduled", "in-progress", "completed", "cancelled"].contains(status) else { throw Failure("That job status isn't one Lawn Bros uses.") }
             let old = try await job(id)
-            await lb.setStatus(old, status)
+            await lb.setStatus(old, status, askPaid: false)
             let word = ["scheduled": "Scheduled again", "in-progress": "Marked in progress", "completed": "Marked completed", "cancelled": "Cancelled"][status] ?? "Updated"
             return .init(message: word + " in Lawn Bros", undo: .lawnBros(.restoreJobs([old])))
 

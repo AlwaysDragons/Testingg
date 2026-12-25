@@ -33,6 +33,9 @@ final class LBInvoiceStore {
         return r
     }
 
+    /// The saved record, without making one.
+    func existingRecord(_ jobId: String) -> LBInvoiceRecord? { records[jobId] }
+
     func save(_ r: LBInvoiceRecord, jobId: String) {
         records[jobId] = r
         persist()
