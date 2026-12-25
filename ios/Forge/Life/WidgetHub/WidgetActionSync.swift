@@ -67,11 +67,13 @@ final class WidgetActionSync {
                 var fields: Row
                 if a.kind == .snoozeReminder {
                     guard let until = a.until else { return .gone }
+                    ReminderRepeat.rememberBeforeSnooze(r)
                     fields = ["remind_at": .of(until), "completed_at": .null]
                 } else if r.isDone {
                     return .done
                 } else if let rule = SimpleRRule(r.repeatRule), let at = r.remindAt {
-                    fields = ["remind_at": .of(rule.next(after: at)), "completed_at": .null]
+                    fields = ["remind_at": .of(ReminderRepeat.nextAfterDone(r, rule: rule, at: at)), "completed_at": .null]
+                    ReminderRepeat.didComplete(r)
                 } else {
                     fields = ["completed_at": .of(a.createdAt)]
                 }

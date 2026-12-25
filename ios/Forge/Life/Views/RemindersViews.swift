@@ -48,7 +48,7 @@ struct RemindersView: View {
                     .accessibilityHint("Turns the alert for new reminders on or off")
                 }
             } footer: {
-                Text("Added for \(ReminderDates.label(ReminderDefaults.nextSlot())). Tap a reminder to change it.")
+                Text("Will remind: \(ReminderDates.label(ReminderDefaults.nextSlot())) if you don't pick a time. Tap a reminder to change it.")
             }
             .listRowBackground(DS.Palette.surface)
 
@@ -379,7 +379,9 @@ struct ReminderRow: View {
 
     /// The area as a label ("Lawn Bros"), plus the repeat rule.
     private func subtitle(_ area: Area?) -> String? {
-        [area?.name, SimpleRRule(reminder.repeatRule)?.label].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
+        // A snoozed repeating reminder says so, with when the series picks up again.
+        if let snoozed = ReminderRepeat.snoozeNote(reminder) { return [area?.name, snoozed].compactMap { $0 }.joined(separator: " · ") }
+        return [area?.name, SimpleRRule(reminder.repeatRule)?.label].compactMap { $0 }.joined(separator: " · ").nilIfEmpty
     }
 
     private func toggle() {
@@ -844,6 +846,8 @@ struct ReminderEditor: View {
         if now.notes != original.notes { fields["notes"] = now.notes.isEmpty ? .null : .string(now.notes) }
         guard !fields.isEmpty else { dismiss(); return }
         if now.mode == "app" { await NotificationScheduler.shared.requestPermission() }
+        // A new time or rule set here is the series' new slot: forget a snooze anchor (an off-pattern day still reads as snoozed).
+        if fields["remind_at"] != nil || fields["repeat_rule"] != nil { ReminderRepeat.setAnchor(nil, for: reminder.id) }
         await store.updateReminder(reminder, fields)
         failed = store.lastError != nil
         if !failed { DS.Haptics.success(); dismiss() }   // stays open with the error, so edits aren't lost
