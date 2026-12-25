@@ -37,6 +37,8 @@ final class WorkoutSession {
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
 
     static let restNotificationId = "forge.workout.rest"
+    /// False inside unit tests (no app bundle): notifications and Live Activities are skipped there.
+    private static let isAppProcess = Bundle.main.bundleURL.pathExtension == "app"
 
     /// `folder` is where current.json and pending.json live (tests pass a temporary one).
     init(folder: URL) {
@@ -59,10 +61,12 @@ final class WorkoutSession {
         guard workout == nil else { isPresented = true; return }
         workout = w
         isPresented = true
-        ForgeLiveActivity.startWorkout(title: WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle), startedAt: w.startedAt)
+        if Self.isAppProcess {
+            ForgeLiveActivity.startWorkout(title: WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle), startedAt: w.startedAt)
+        }
         pushLiveActivity()
         // Rest-timer alerts while the app is in the background; asked here, in context.
-        Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) }
+        if Self.isAppProcess { Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) } }
         DS.Haptics.tap()
     }
 
@@ -81,7 +85,7 @@ final class WorkoutSession {
         skipRest()
         workout = nil
         isPresented = false
-        ForgeLiveActivity.endWorkout()
+        if Self.isAppProcess { ForgeLiveActivity.endWorkout() }
     }
 
     // MARK: Editing
@@ -284,7 +288,7 @@ final class WorkoutSession {
 
     /// Called when the app goes to the background: a local notification when the rest ends.
     func scheduleRestNotification() {
-        guard let end = restEndsAt, end.timeIntervalSinceNow > 1 else { return }
+        guard Self.isAppProcess, let end = restEndsAt, end.timeIntervalSinceNow > 1 else { return }
         let content = UNMutableNotificationContent()
         content.title = "Rest over"
         content.body = restExercise.map { "Next set: \($0)" } ?? "Time for your next set"
@@ -294,6 +298,7 @@ final class WorkoutSession {
     }
 
     func cancelRestNotification() {
+        guard Self.isAppProcess else { return }
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.restNotificationId])
     }
 
@@ -307,7 +312,7 @@ final class WorkoutSession {
     }
 
     private func pushLiveActivity(exercise: String? = nil) {
-        guard let w = workout else { return }
+        guard Self.isAppProcess, let w = workout else { return }
         let current = exercise ?? LiveWorkoutEngine.currentExercise(w)?.title
         ForgeLiveActivity.updateWorkout(exercise: current, setsDone: WorkoutLogMath.doneSets(w),
                                         totalSets: WorkoutLogMath.totalSets(w), restEndsAt: restEndsAt)
@@ -328,7 +333,7 @@ final class WorkoutSession {
         savePending()
         stopRestTimer()
         workout = nil
-        ForgeLiveActivity.endWorkout()
+        if Self.isAppProcess { ForgeLiveActivity.endWorkout() }
         return item
     }
 
