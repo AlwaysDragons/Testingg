@@ -57,6 +57,11 @@ enum RestDayReadiness {
 
         /// The two factors that moved the score most, in the direction of the verdict.
         var topReasons: [Factor] {
+            // Low energy from the morning check-in caps the call, so it's always named first.
+            if verdict != .trainHard, let low = factors.first(where: { $0.name == "Energy" && $0.score <= RestDayReadiness.lowEnergyScore }) {
+                let others = factors.filter { $0.name != "Energy" && $0.pull < 0 }.sorted { $0.pull < $1.pull }
+                return [low] + Array(others.prefix(1))
+            }
             let sorted: [Factor]
             if verdict == .trainHard {
                 sorted = factors.sorted { $0.pull > $1.pull }
@@ -80,6 +85,9 @@ enum RestDayReadiness {
     static let weights: [String: Double] = [
         "HRV": 0.30, "Resting HR": 0.15, "Sleep": 0.25, "Training load": 0.15, "Soreness": 0.075, "Energy": 0.075,
     ]
+
+    /// Energy factor score at or below this (energy 1–2 of 5) counts as low energy.
+    static let lowEnergyScore = 25
 
     static func clamp(_ v: Double) -> Int { Int(max(0, min(100, v)).rounded()) }
 
@@ -114,10 +122,10 @@ enum RestDayReadiness {
             let s = clamp(min(fromSets, fromStreak))
             let reason: String
             if fromStreak < fromSets {
-                reason = "\(i.consecutiveTrainingDays) training days in a row"
+                reason = SiriSpeech.count(i.consecutiveTrainingDays, "training day") + " in a row"
             } else if sets > 0 {
                 let muscles = i.musclesLast48h.prefix(3).map { $0.lowercased() }.joined(separator: ", ")
-                reason = "\(sets) sets in the last 48 h" + (muscles.isEmpty ? "" : " (\(muscles))")
+                reason = SiriSpeech.count(sets, "set") + " in the last 48 h" + (muscles.isEmpty ? "" : " (\(muscles))")
             } else {
                 reason = "No lifting in the last 48 h"
             }
@@ -127,14 +135,19 @@ enum RestDayReadiness {
             add("Soreness", clamp(Double(5 - s) / 4 * 100), "You rated soreness \(s) of 5", s >= 4 ? "sore" : "not sore")
         }
         if let e = i.energy, (1...5).contains(e) {
-            add("Energy", clamp(Double(e - 1) / 4 * 100), "You rated energy \(e) of 5", e <= 2 ? "low energy" : "good energy")
+            add("Energy", clamp(Double(e - 1) / 4 * 100), e <= 2 ? "Low energy this morning (\(e) of 5)" : "You rated energy \(e) of 5",
+                e <= 2 ? "low energy" : "good energy")
         }
         let hasCheckIn = i.soreness != nil || i.energy != nil
         guard hasBody || hasCheckIn else { return nil }
         let total = f.reduce(0.0) { $0 + $1.weight }
         guard total > 0 else { return nil }
         let raw = f.reduce(0.0) { $0 + Double($1.score) * $1.weight } / total
-        let score = Int(raw.rounded())
+        var score = Int(raw.rounded())
+        // Low energy → lighter or rest, whatever the other signals say: 2 of 5 caps at "Train light", 1 at "Rest day".
+        if let e = i.energy, (1...5).contains(e) {
+            if e == 1 { score = min(score, 44) } else if e == 2 { score = min(score, 69) }
+        }
         return Result(score: score, verdict: .from(score: score), factors: f, missing: i.missing)
     }
 
@@ -223,7 +236,23 @@ enum RestDayReadiness {
         return i
     }
 
-    // MARK: Daily check-in (on this device only)
+    // MARK: Daily check-in
+    // Energy comes from the morning check-in (Supabase `checkins`, through `EverydayStore`): one record for
+    // the check-in sheet, the assistant and readiness. Soreness has no column there, so it stays on this phone.
+
+    /// Today's check-in for the score: energy from the morning check-in record when it has one (an older
+    /// phone-only energy otherwise), soreness from this phone. Nil when neither has anything.
+    static func merged(local: CheckIn?, morningEnergy: Int?) -> CheckIn? {
+        let energy = morningEnergy.flatMap { (1...5).contains($0) ? $0 : nil } ?? local?.energy
+        let soreness = local?.soreness
+        guard energy != nil || soreness != nil else { return nil }
+        return CheckIn(soreness: soreness, energy: energy)
+    }
+
+    /// What the card still needs to ask today (only missing fields are asked).
+    static func missingFields(_ c: CheckIn?) -> (soreness: Bool, energy: Bool) {
+        (c?.soreness == nil, c?.energy == nil)
+    }
 
     struct CheckIn: Codable, Equatable {
         var soreness: Int?
@@ -251,8 +280,14 @@ extension AppModel {
     /// Today's rest-day readiness inputs from Apple Health, Hevy and today's check-in.
     var restDayInputs: RestDayReadiness.Inputs {
         let r = resolver
-        return RestDayReadiness.inputs(health: health, workouts: workouts, primary: { r.primary($0) },
-                                       checkIn: RestDayReadiness.loadCheckIn())
+        return RestDayReadiness.inputs(health: health, workouts: countedWorkouts, primary: { r.primary($0) },
+                                       checkIn: todayCheckIn)
+    }
+
+    /// Today's check-in: energy from the morning check-in record, soreness from this phone.
+    var todayCheckIn: RestDayReadiness.CheckIn? {
+        RestDayReadiness.merged(local: RestDayReadiness.loadCheckIn(),
+                                morningEnergy: EverydayStore.active?.checkin(type: "morning")?.energy)
     }
 
     /// nil in demo mode (demo data isn't you) and when there's nothing about your body today.

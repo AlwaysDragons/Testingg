@@ -1,18 +1,21 @@
 import SwiftUI
 
 /// "Train hard / Train light / Rest day" card: score ring, verdict, the two biggest reasons in plain
-/// words, what's missing, and an optional 1–5 soreness / energy check-in saved on this device.
-/// Shown on the gym Today tab and the Health page.
+/// words, what's missing, and a 1–5 check-in that asks only for what today doesn't have yet: energy comes
+/// from (and is saved to) the morning check-in record through `EverydayStore`; soreness stays on this phone.
+/// Shown on the Health page and under Gym → Progress → Readiness.
 struct RestDayReadinessCard: View {
     @Environment(AppModel.self) private var model
+    @Environment(EverydayStore.self) private var everyday
     let accent: Color
-    @State private var checkIn: RestDayReadiness.CheckIn? = RestDayReadiness.loadCheckIn()
     @State private var showCheckIn = false
     /// Bumped after a check-in is saved so the score re-reads it.
     @State private var revision = 0
 
     var body: some View {
         let _ = revision
+        let checkIn = model.todayCheckIn
+        let missing = RestDayReadiness.missingFields(checkIn)
         let result = model.restDayReadiness
         let inputs = model.restDayInputs
         if result != nil || !model.health.isEmpty || model.hasHevy {
@@ -48,25 +51,41 @@ struct RestDayReadinessCard: View {
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                 }
                 Button { showCheckIn = true } label: {
-                    ListRow(title: checkIn == nil ? "How do you feel?" : "Check-in saved",
-                            subtitle: checkInLine, symbol: "slider.horizontal.3", accent: accent)
+                    ListRow(title: missing.soreness || missing.energy ? "How do you feel?" : "Check-in saved",
+                            subtitle: checkInLine(checkIn), symbol: "slider.horizontal.3", accent: accent)
                 }
                 .buttonStyle(.plain)
             } header: { SectionHeader(title: "Train today?") }
             .listRowBackground(DS.Palette.surface)
             .sheet(isPresented: $showCheckIn) {
-                ReadinessCheckInSheet(initial: checkIn) { saved in
-                    RestDayReadiness.saveCheckIn(saved)
-                    checkIn = RestDayReadiness.loadCheckIn()
-                    revision += 1
+                // Only the missing fields are asked; with nothing missing, both can be changed.
+                let askAll = !missing.soreness && !missing.energy
+                ReadinessCheckInSheet(initial: checkIn, askSoreness: askAll || missing.soreness, askEnergy: askAll || missing.energy) { saved in
+                    save(saved, askedEnergy: askAll || missing.energy)
                 }
             }
         }
     }
 
-    private var checkInLine: String {
+    private func checkInLine(_ checkIn: RestDayReadiness.CheckIn?) -> String {
         guard let c = checkIn else { return "Soreness and energy, 1 to 5 (optional)" }
-        return [c.soreness.map { "Soreness \($0)/5" }, c.energy.map { "Energy \($0)/5" }].compactMap { $0 }.joined(separator: " · ")
+        var parts = [c.soreness.map { "Soreness \($0)/5" }, c.energy.map { "Energy \($0)/5" }].compactMap { $0 }
+        if c.soreness == nil { parts.append("add soreness") } else if c.energy == nil { parts.append("add energy") }
+        return parts.joined(separator: " · ")
+    }
+
+    /// Soreness on this phone; energy into this morning's check-in (one record). Signed out, energy stays on the phone.
+    private func save(_ c: RestDayReadiness.CheckIn?, askedEnergy: Bool) {
+        let local = RestDayReadiness.loadCheckIn()
+        let soreness = c?.soreness ?? local?.soreness
+        RestDayReadiness.saveCheckIn(.init(soreness: soreness, energy: local?.energy))
+        revision += 1
+        guard askedEnergy, let energy = c?.energy else { return }
+        Task {
+            let ok = await everyday.submitCheckin(type: "morning", mood: nil, energy: energy, wins: nil, notes: nil)
+            if !ok { RestDayReadiness.saveCheckIn(.init(soreness: soreness, energy: energy)) }
+            revision += 1
+        }
     }
 }
 
@@ -74,6 +93,8 @@ struct RestDayReadinessCard: View {
 struct ReadinessCheckInSheet: View {
     @Environment(\.dismiss) private var dismiss
     let initial: RestDayReadiness.CheckIn?
+    var askSoreness = true
+    var askEnergy = true
     var onSave: (RestDayReadiness.CheckIn?) -> Void
     @State private var soreness: Double = 3
     @State private var energy: Double = 3
@@ -83,6 +104,7 @@ struct ReadinessCheckInSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                if askSoreness {
                 Section {
                     Toggle("Rate soreness", isOn: $rateSoreness)
                     if rateSoreness {
@@ -93,8 +115,10 @@ struct ReadinessCheckInSheet: View {
                             } maximumValueLabel: { Text("Very").font(DS.Typo.caption) }
                         }
                     }
-                } footer: { Text("1 = not sore, 5 = very sore.") }
+                } footer: { Text("1 = not sore, 5 = very sore. Saved on this phone for today.") }
                 .listRowBackground(DS.Palette.surface)
+                }
+                if askEnergy {
                 Section {
                     Toggle("Rate energy", isOn: $rateEnergy)
                     if rateEnergy {
@@ -105,8 +129,9 @@ struct ReadinessCheckInSheet: View {
                             } maximumValueLabel: { Text("High").font(DS.Typo.caption) }
                         }
                     }
-                } footer: { Text("Saved on this phone for today only.") }
+                } footer: { Text("Saved to this morning's check-in.") }
                 .listRowBackground(DS.Palette.surface)
+                }
             }
             .scrollContentBackground(.hidden)
             .dsScreen()

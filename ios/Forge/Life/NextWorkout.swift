@@ -90,6 +90,6 @@ extension AppModel {
     /// Next push / pull / legs day from the Hevy history (see `NextWorkout`). Nil without such sessions.
     var nextWorkout: NextWorkout.Suggestion? {
         let resolver = self.resolver
-        return NextWorkout.suggest(workouts: workouts, primary: { resolver.primary($0) })
+        return NextWorkout.suggest(workouts: countedWorkouts, primary: { resolver.primary($0) })
     }
 }

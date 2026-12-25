@@ -1,10 +1,16 @@
 import XCTest
 @testable import Forge
 
-/// Next-session targets: all reps hit = +5 lb / +2.5 kg, missed = same weight + reps, 3 misses at one weight = deload.
+/// Next-session targets (shared ProgressionRule): all reps hit = +5 lb upper / +10 lb lower, missed = same weight
+/// + reps, 2 misses in a row at one weight = deload, 21+ days off = about 10% lighter.
 final class AutoProgressionTests: XCTestCase {
     private let lb = 1 / 2.20462   // 1 lb in kg
-    private func day(_ n: Int) -> Date { Date(timeIntervalSince1970: Double(n) * 86_400) }
+    /// Day n, counted from 10 days before today (UTC midnights), so sessions are recent: the layoff gate
+    /// (21+ days → lighter) only applies where a test asks for it.
+    private func day(_ n: Int) -> Date {
+        let today = (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        return Date(timeIntervalSince1970: today + Double(n - 10) * 86_400)
+    }
 
     private func session(_ d: Int, kg: Double, reps: [Int]) -> Progression.Session {
         .init(date: day(d), sets: reps.map { .init(weightKg: kg, reps: $0) })
@@ -19,10 +25,12 @@ final class AutoProgressionTests: XCTestCase {
         XCTAssertEqual(s?.reason, "hit 3×10 last time → +2.5 kg")
     }
 
-    func testAllRepsHitAddsFivePoundsEvenForLegs() {
-        let s = AutoProgression.suggest(sessions: [session(1, kg: 225 * lb, reps: [5, 5, 5])], lbs: true)
-        XCTAssertEqual(s?.weight, 230)
-        XCTAssertEqual(s?.unit, "lb")
+    func testAllRepsHitAddsFivePoundsUpperTenPoundsLegs() {
+        let upper = AutoProgression.suggest(sessions: [session(1, kg: 225 * lb, reps: [5, 5, 5])], lbs: true)
+        XCTAssertEqual(upper?.weight, 230)
+        XCTAssertEqual(upper?.unit, "lb")
+        let legs = AutoProgression.suggest(sessions: [session(1, kg: 225 * lb, reps: [5, 5, 5])], lbs: true, region: .lower)
+        XCTAssertEqual(legs?.weight, 235)
     }
 
     func testMissedRepsKeepsWeightAndAddsReps() {
@@ -47,8 +55,16 @@ final class AutoProgressionTests: XCTestCase {
         XCTAssertEqual(s?.weight, 90)   // 100 × 0.9
     }
 
-    func testTwoMissesDoNotDeload() {
+    func testTwoMissesInARowAtSameWeightDeload() {
         let sessions = [session(1, kg: 100, reps: [8, 7, 6]), session(3, kg: 100, reps: [8, 7, 7])]
+        let s = AutoProgression.suggest(sessions: sessions, lbs: false)
+        XCTAssertEqual(s?.decision, .deload)
+        XCTAssertEqual(s?.weight, 90)
+    }
+
+    func testOneMissAfterAWeightJumpHolds() {
+        // Missed at 100 before, then moved to 102.5 and missed once: hold, not deload.
+        let sessions = [session(1, kg: 100, reps: [8, 7, 6]), session(3, kg: 102.5, reps: [8, 7, 7])]
         XCTAssertEqual(AutoProgression.suggest(sessions: sessions, lbs: false)?.decision, .addReps)
     }
 

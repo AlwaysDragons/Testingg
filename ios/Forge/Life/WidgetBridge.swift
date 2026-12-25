@@ -70,8 +70,8 @@ enum WidgetBridge {
         guard let g = model.overviewGym(area: gymArea) else { return nil }
         let cal = Calendar.current
         let today = model.plan.first { cal.isDateInToday($0.date) }
-        let last = model.workouts.max { $0.startTime < $1.startTime }
-        let done = model.workouts.filter { cal.isDateInToday($0.startTime) }.max { $0.startTime < $1.startTime }
+        let last = model.countedWorkouts.max { $0.startTime < $1.startTime }
+        let done = model.countedWorkouts.filter { cal.isDateInToday($0.startTime) }.max { $0.startTime < $1.startTime }
         let isTraining = today?.isTraining ?? g.trainingDays.contains(cal.component(.weekday, from: Date()))
         // Not trained yet: the split from the Hevy history (NextWorkout via overviewGym); done: what the plan logged.
         let focus = g.trainedToday ? (today?.focus?.display ?? g.todayFocus) : (g.todayFocus ?? today?.focus?.display)

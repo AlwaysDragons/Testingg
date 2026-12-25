@@ -23,7 +23,7 @@ struct GymLinksSection: View {
                     let todayFocus = next?.focus ?? today.focus
                     let title = today.isTraining ? "Today: \(todayFocus?.display ?? "Training") day" : "Today: rest day"
                     if today.completedTitle == nil, today.isTraining, let focus = todayFocus,
-                       let prev = GymToday.lastSession(of: focus, in: model.workouts, category: model.resolver.category(of:)) {
+                       let prev = GymToday.lastSession(of: focus, in: model.countedWorkouts, category: model.resolver.category(of:)) {
                         // Today's split opens your last session of it (what you lifted last time).
                         NavigationLink { GymWorkoutDetailView(workout: prev) } label: {
                             ListRow(title: title, subtitle: next?.detail ?? ("Last \(focus.display.lowercased()) day: " + lastLine(prev)), symbol: "calendar", accent: accent)
@@ -44,7 +44,7 @@ struct GymLinksSection: View {
         }
         Section {
             NavigationLink { LiftsView(accent: accent) } label: {
-                ListRow(title: "Lifts", subtitle: a.stalled.isEmpty ? "\(a.lifts.count) exercises" : "\(a.stalled.count) stalled", symbol: "chart.line.uptrend.xyaxis", accent: accent)
+                ListRow(title: "Lifts", subtitle: a.stalled.isEmpty ? SiriSpeech.count(a.lifts.count, "exercise") : "\(a.stalled.count) stalled", symbol: "chart.line.uptrend.xyaxis", accent: accent)
             }
             NavigationLink { WorkoutHistoryView(accent: accent) } label: {
                 ListRow(title: "History", subtitle: historySubtitle, symbol: "clock.arrow.circlepath", accent: accent)
@@ -80,7 +80,7 @@ struct GymLinksSection: View {
     private func lastLine(_ w: HevyWorkout) -> String {
         let vol = model.useLbs ? w.tonnageKg * 2.20462 : w.tonnageKg
         let unit = model.useLbs ? "lb" : "kg"
-        return [w.startTime.formatted(.dateTime.month(.abbreviated).day()), "\(w.workingSetCount) sets",
+        return [w.startTime.formatted(.dateTime.month(.abbreviated).day()), SiriSpeech.count(w.workingSetCount, "set"),
                 "\(Int(w.durationMinutes.rounded())) min", "\(Int(vol.rounded()).formatted()) \(unit)"].joined(separator: " · ")
     }
 
@@ -113,7 +113,7 @@ struct LiftsView: View {
             }
             ForEach(lifts) { lift in
                 NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: {
-                    ListRow(title: lift.title, subtitle: "\(lift.group.display) · \(lift.points.count) sessions") {
+                    ListRow(title: lift.title, subtitle: "\(lift.group.display) · " + SiriSpeech.count(lift.points.count, "session")) {
                         VStack(alignment: .trailing, spacing: 2) {
                             RowValue(text: Fmt.weight(lift.bestE1RM, lbs: model.useLbs))
                             if lift.isStalled {
@@ -200,11 +200,8 @@ struct WorkoutHistoryView: View {
             ForEach(months.keys.sorted(by: >), id: \.self) { month in
                 Section {
                     ForEach(months[month] ?? []) { w in
-                        NavigationLink { GymWorkoutDetailView(workout: w) } label: {
-                            ListRow(title: w.title, subtitle: "\(w.startTime.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(Int(w.durationMinutes.rounded())) min") {
-                                RowValue(text: "\(w.workingSetCount) sets")
-                            }
-                        }
+                        // Swipe: "Not counted" (kept here with a badge, left out of goal and progress).
+                        GymWorkoutRow(workout: w, dateStyle: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
                     }
                 } header: { SectionHeader(title: month.formatted(.dateTime.month(.wide).year())) }
                 .listRowBackground(DS.Palette.surface)
@@ -332,9 +329,9 @@ struct RecoveryPlanView: View {
 /// Plain-language gaps in recent training, from the same Hevy analysis the coach reads.
 enum GymGaps {
     @MainActor static func find(_ model: AppModel, now: Date = Date(), calendar: Calendar = .current) -> [String] {
-        guard !model.workouts.isEmpty else { return [] }
+        guard !model.countedWorkouts.isEmpty else { return [] }
         var out: [String] = []
-        if let last = model.workouts.map(\.startTime).max() {
+        if let last = model.countedWorkouts.map(\.startTime).max() {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
             if days >= 5 { out.append("No workout logged since \(last.formatted(.dateTime.month(.abbreviated).day())) (\(days) days)") }
         }

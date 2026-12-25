@@ -100,7 +100,7 @@ enum Overview {
 
     static func gymLine(_ g: Gym, now: Date, calendar: Calendar) -> Line {
         let goal = g.target ?? (g.trainingDays.isEmpty ? nil : g.trainingDays.count)
-        var week = goal.map { "\(g.thisWeek) of \($0) workouts this week" } ?? "\(g.thisWeek) workouts this week"
+        var week = goal.map { "\(g.thisWeek) of \($0) workouts this week" } ?? SiriSpeech.count(g.thisWeek, "workout") + " this week"
         if !g.trainedToday, let last = g.lastWorkout {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
             if days >= 2 { week += " · last \(days) days ago" }
@@ -173,17 +173,20 @@ extension AppModel {
     /// nil when there's no gym data at all.
     var overviewGym: Overview.Gym? {
         guard hasHevy || !workouts.isEmpty else { return nil }
-        let trainedToday = workouts.contains { Calendar.current.isDateInToday($0.startTime) }
+        let trainedToday = countedWorkouts.contains { Calendar.current.isDateInToday($0.startTime) }
         let planned = plan.first(where: { Calendar.current.isDateInToday($0.date) && $0.isTraining })?.focus?.display
         // Not trained yet today: the split comes from the Hevy history (least recently trained), not
         // the weekday pattern. Trained today: the plan already names what was done.
         let next = trainedToday ? nil : nextWorkout
+        // Same workout and reason as Gym Today (GymPlan), e.g. the layoff note after a long gap.
+        let rec = next == nil ? nil : GymPlan.recommended(model: self)
+        let reason = rec.flatMap { $0.title == next?.focus.display && !$0.reason.isEmpty ? $0.reason : nil } ?? next?.reason
         return Overview.Gym(trainedToday: trainedToday,
                             trainingDays: trainingDays, thisWeek: analysis.workoutsThisWeek,
                             verdict: SkipOrPush.verdict(trustedReadiness?.score)?.label,
                             todayFocus: next?.focus.display ?? planned,
-                            lastWorkout: workouts.map(\.startTime).max(),
-                            focusReason: next?.reason)
+                            lastWorkout: countedWorkouts.map(\.startTime).max(),
+                            focusReason: reason)
     }
 
     /// Same, with the gym area's stored target (one value everywhere, see GymTarget).

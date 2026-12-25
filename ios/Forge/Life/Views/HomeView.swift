@@ -289,7 +289,7 @@ struct HomeView: View {
     /// The top 3 things to do now across areas, each with one button.
     private var topActions: [TopAction] {
         let now = Date()
-        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) },
+        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.countedWorkouts.map { (title: $0.title, start: $0.startTime) },
                                                        suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
                                                        target: nil, swap: nil, now: now, calendar: .current)
         // The gym plan is the single source for today's workout; the next-workout suggestion is the fallback.

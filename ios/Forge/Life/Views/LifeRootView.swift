@@ -180,6 +180,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 Task { await NotificationScheduler.shared.flushPending() }
             }]
             NotificationScheduler.shared.install()
+            UncountedWorkouts.shared.attach(store: store, model: model)   // "Not counted" workouts: cloud sync + recount
             WatchBridge.shared.activate()
             NotificationScheduler.shared.store = store
             reminderSync.store = store
@@ -244,6 +245,7 @@ extension LifeTabs {
             if let admin, let f = Timeline.friendsLine(events: calendar.today, people: admin.people.map(\.name)) { parts.append(f) }
         }
         if let gym = model.overviewGym(area: store.areas.first { $0.kind == "gym" }) { parts.append(Overview.gymContext(gym)) }
+        if let next = GymPlan.contextLine(model: model) { parts.append(next) }   // same workout and numbers as Gym Today
         if let gymArea = store.areas.first(where: { $0.kind == "gym" }) {
             let t = GymTarget.effective(config: gymArea.config, trainingDays: model.trainingDays)
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")

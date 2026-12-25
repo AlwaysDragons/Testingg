@@ -387,3 +387,46 @@ Still yours: pick 3 or 4 tabs (PROPOSALS.md).
 - Known limits: Hevy's API can't delete workouts, so logging one has no Undo. Hevy's read API may not return `is_private`;
   an edited workout is then sent as not private. Repeating events: only that occurrence changes, and there is no Undo.
   Proposals live in the open chat only (not saved); after an app restart, ask again.
+
+## Gym Today redesign, one progression rule, Not counted workouts (Dec 25, agent `gym-today`)
+
+### One progression rule (`Forge/Life/Gym/ProgressionRule.swift`)
+Both weight engines (`Progression.target` → Gym Today / Home / assistant, `AutoProgression.suggest` → next-session page and Hevy routine save) now call `ProgressionRule.decide`, so every screen shows the same numbers:
+1. Layoff gate first: 21+ days since that exercise was last done → about 10% lighter than last time, rounded down to 5 lb / 2.5 kg, never heavier. Reason: "37 days since your last leg day, so this starts about 10% lighter."
+2. Hit every planned rep → +5 lb upper / +10 lb lower (kg: +2.5 / +5), in `model.useLbs` units.
+3. Missed → same weight.
+4. Missed two sessions in a row at the same weight → deload about 10% (was 3 sessions in AutoProgression and "any two" in Progression).
+Planned reps = the first top-weight set of the first session at the current weight (or a known target). Bodyweight lifts: +1 rep, same reps after a 21+ day gap. AutoProgression now steps +10 lb for lower body too (was always +5).
+
+### Which workout: `GymPlan.recommended(model:)` (`Forge/Life/Gym/GymPlan.swift`)
+Split = `NextWorkout.suggest` (trained least recently), fallback the recovery plan's next training day. Exercises = your last session of that split (this split's lifts only on mixed days). Numbers = the shared rule. Used by Gym Today's card, the assistant's device context ("Next workout (same as the Gym page): …"), and Home / briefing (`overviewGym.focusReason` takes GymPlan's reason, e.g. the layoff note). Home's Right Now card and the gym widget already read `model.nextWorkout`, the same split.
+
+### Not counted workouts (`Forge/Life/Gym/UncountedWorkouts.swift`)
+Swipe a workout in Gym → History (or the full History list) → "Don't count" / "Count". It keeps showing with a "Not counted" chip. Left out of: weekly goal count, stalls/lifts, PRs, volume, gaps, next-workout pick and targets, readiness training load, recovery plan, inferred training days, the coach prompt, Home/widget week dots (`AppModel.countedWorkouts`; `AppModel.recompute()` now analyzes counted workouts, a 4-line edit in `App/AppModel.swift`). Synced as `user_settings.features.gym_uncounted` (`{"ids": [...], "updated_at": s}`, newer copy wins), cached in UserDefaults `gym.uncounted`. Nothing is written to Hevy.
+**Not changed:** the server weekly review (`supabase/migrations/20261027000031_weekly_review_monday.sql`, line 41: `count(*) from workouts`) counts workouts from the `workouts` table on its own, so it still counts uncounted ones. Needs a server change (read `user_settings.features->'gym_uncounted'->'ids'` and exclude those hevy ids) — not done here (no migrations in this round).
+
+### Readiness reads the morning check-in
+Energy now comes from today's morning check-in record (Supabase `checkins` via `EverydayStore`, `AppModel.todayCheckIn`); soreness stays on the phone (the table has no soreness column). The readiness card asks only for missing fields; energy entered there goes through `EverydayStore.submitCheckin(type: "morning")` (the RPC merges, so mood/wins are kept). Low energy caps the call: 2 of 5 → at most "Train light", 1 of 5 → "Rest day", and "Low energy this morning (n of 5)" is the first reason.
+
+### Gym Today layout (top to bottom)
+Today / History / Progress control → "Next workout" card (accent label, big title, reason, a readiness line only when not "Train hard", one row per lift "Last 380 × 16" with the planned "340 × 16" right-aligned, full-width "▶ Start legs" / "Resume …", then "Other routine" and "Empty workout") → one-tap "How sore are your legs?" None / A little / Very (only while today's soreness is missing) → weekly goal "0 of 4 this week · 2 days left" with S M T W T F S chips → "Not uploaded" retry rows → habits → to-dos → reminders.
+`WorkoutSession.start(from:)` is a minimal stub in `WorkoutSession.swift` (contract owned by live-workout; their version replaces it).
+
+### Move list (nothing removed; old views still exist)
+| Was on Today | Now |
+|---|---|
+| Start empty workout / Start from a routine / Resume (StartWorkoutSection) | Next workout card: Empty workout / Other routine / Start / Resume |
+| Pending upload Retry | Today, "Not uploaded" section below the fold |
+| Next workout targets (NextWorkoutFromPlan) | Next workout card (GymPlan) |
+| Next session link (auto progression, save as Hevy routine) | Progress → Training → "Next session targets" |
+| Physique goal | Progress → More → Physique goal |
+| Train today? readiness card | Progress → More → Readiness (also still on the Health page); short note on the Today card when not "Train hard" |
+| Today: / Last: rows (GymLinksSection) | Next workout card; Progress → Training → "Last: …" |
+| Lifts (stalled count) | Progress → Training → Lifts (plus the Lifts list already on Progress) |
+| History link | History tab (+ "All workouts" at the bottom) and Progress → Training → History |
+| Muscle balance | Progress → Training → Muscle balance |
+| Recovery plan | Progress → More → Recovery plan |
+| Ask the coach | Progress → More, and the toolbar "…" menu |
+| Classic training view | Progress → More footer, and the toolbar "…" menu |
+| Gaps | Progress → Gaps |
+| Habits, to-dos, reminders | Today, below the fold (unchanged) |

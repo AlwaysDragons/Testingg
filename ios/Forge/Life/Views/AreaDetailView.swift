@@ -105,6 +105,10 @@ struct AreaDetailView: View {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
                     Button("Ask about this", systemImage: "sparkle") { chat.open(prefill: "About my \(current.name) area: ") }
+                    if current.kind == "gym" {
+                        Button("Ask the coach", systemImage: "figure.strengthtraining.traditional") { chat.open(prefill: "Analyze my training and tell me what to change this week.") }
+                        Button("Classic training view", systemImage: "clock.arrow.circlepath") { showLegacy = true }
+                    }
                     Button("Edit area", systemImage: "pencil") { showEditor = true }
                     Button(current.pinned ? "Unpin from Home" : "Pin to Home", systemImage: current.pinned ? "pin.slash" : "pin") {
                         Task { await store.updateArea(current, ["pinned": .bool(!current.pinned)]) }
@@ -244,16 +248,13 @@ struct AreaDetailView: View {
 
     @ViewBuilder
     private var gymToday: some View {
-        StartWorkoutSection(accent: accent)   // in-app workout logger (WorkoutLogger)
-        // Next workout first, with a progression target per exercise.
-        NextWorkoutFromPlan(accent: accent)
-        // Newest workout with auto progression (save as a Hevy routine), and the physique goal.
-        NextSessionLinkSection(accent: accent)
-        Section { PhysiqueLinkRow(accent: accent) }.listRowBackground(DS.Palette.surface)
-        RestDayReadinessCard(accent: accent)   // train hard / light / rest, with reasons; full readiness is on the Health page
-        // Lifts, history, balance, recovery and coach in the app's own style; the original
-        // training app stays one tap away ("Classic training view").
-        GymLinksSection(accent: accent) { showLegacy = true }
+        // One "Next workout" card (GymPlan: same workout and numbers as Home and the assistant), Start / Resume,
+        // Other routine and Empty workout. Lifts, balance, gaps, PRs, physique, recovery, readiness, coach and
+        // the classic view moved to Progress (see PROGRESS.md "Gym Today redesign").
+        GymNextWorkoutCard(accent: accent)
+        GymSorenessCard(accent: accent)   // one tap, only while today's soreness is missing
+        GymWeeklyGoalCard(area: current, accent: accent)
+        GymPendingUploadsSection(accent: accent)   // finished workouts Hevy didn't take yet (Retry)
         HabitsSection(area: current)
         itemsList(showEmpty: false)
         let reminders = store.reminders(in: current).filter { !$0.isDone }
@@ -274,17 +275,14 @@ struct AreaDetailView: View {
             Section { connectHevyRow }.listRowBackground(DS.Palette.surface)
         } else {
             Section {
-                ForEach(Array(recent)) { w in
-                    // Each workout opens its sets (same Hevy data as Progress).
-                    NavigationLink { GymWorkoutDetailView(workout: w) } label: {
-                        ListRow(title: w.title,
-                                subtitle: w.startTime.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()) + " · \(Int(w.durationMinutes.rounded())) min",
-                                symbol: "figure.strengthtraining.traditional") {
-                            RowValue(text: "\(w.workingSetCount) sets")
-                        }
+                // Each workout opens its sets; swipe to mark it "Not counted" (left out of goal and progress).
+                ForEach(Array(recent)) { w in GymWorkoutRow(workout: w) }
+                if model.workouts.count > recent.count {
+                    NavigationLink { WorkoutHistoryView(accent: accent) } label: {
+                        ListRow(title: "All workouts", subtitle: SiriSpeech.count(model.workouts.count, "workout"), symbol: "clock.arrow.circlepath", accent: accent)
                     }
                 }
-            } header: { SectionHeader(title: "Workouts") }
+            } header: { SectionHeader(title: "Workouts") } footer: { Text("Swipe a workout to leave it out of your weekly goal and progress.") }
             .listRowBackground(DS.Palette.surface)
         }
         logsSection
@@ -330,6 +328,7 @@ struct AreaDetailView: View {
                 .listRowBackground(DS.Palette.surface)
             }
         }
+        GymProgressMoreSections(accent: accent) { showLegacy = true }   // moved from Today: lifts, balance, gaps, last workout, more
         if !store.metrics(in: current).isEmpty { chartsSection }
     }
 

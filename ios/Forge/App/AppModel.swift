@@ -57,14 +57,14 @@ final class AppModel {
     }
 
     var resolver: MuscleResolver { MuscleResolver(templates: templates) }
-    var trainingDays: Set<Int> { autoSchedule ? Analyzer.inferredTrainingDays(workouts) : manualDays }
+    var trainingDays: Set<Int> { autoSchedule ? Analyzer.inferredTrainingDays(countedWorkouts) : manualDays }
     var hasHevy: Bool { !hevyKey.isEmpty }
     var hasClaude: Bool { !claudeKey.isEmpty }
 
     func recompute() {
-        analysis = Analyzer.analyze(workouts, resolver: resolver)
+        analysis = Analyzer.analyze(countedWorkouts, resolver: resolver)
         readiness = Readiness.compute(health: health, analysis: analysis)
-        plan = RecoveryPlanner.plan(trainingDays: trainingDays, workouts: workouts, resolver: resolver, amenities: amenities,
+        plan = RecoveryPlanner.plan(trainingDays: trainingDays, workouts: countedWorkouts, resolver: resolver, amenities: amenities,
                                     readiness: readiness, lastSleepHours: health.sleepHours.latest?.value)
     }
 
@@ -133,7 +133,7 @@ final class AppModel {
     // MARK: - AI
 
     private func systemPrompt() -> String {
-        CoachContext.systemPrompt(workouts: workouts, health: health, analysis: analysis, readiness: readiness,
+        CoachContext.systemPrompt(workouts: countedWorkouts, health: health, analysis: analysis, readiness: readiness,
                                   plan: plan, resolver: resolver, lbs: useLbs, goals: goals)
     }
 

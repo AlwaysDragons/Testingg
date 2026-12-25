@@ -2,19 +2,17 @@ import Foundation
 
 /// Progressive overload targets per exercise from Hevy history. Pure: no UI, no stored state.
 ///
-/// Rule (applied to the most recent session of the exercise):
-/// - Hit every planned rep on every working set at the top weight → add weight:
-///   +5 lb upper body / +10 lb lower body (metric: +2.5 kg / +5 kg).
-/// - Missed reps → hold the same weight.
-/// - Missed reps in the last two sessions in a row → drop 10%, rounded to 5 lb (metric: 2.5 kg).
+/// The rule itself lives in `ProgressionRule` (shared with `AutoProgression`, so every screen shows the
+/// same numbers): layoff gate (21+ days → about 10% lighter) first; all planned reps hit → +5 lb upper /
+/// +10 lb lower (metric +2.5 / +5 kg); missed → same weight; missed twice in a row at the same weight →
+/// about 10% lighter, rounded down to 5 lb / 2.5 kg.
 ///
-/// "Planned reps": Hevy logs what you did, not a rep target, and routines aren't synced, so a set's
-/// target is its own `targetReps` when the caller knows it, otherwise the reps on the first working
-/// set at that session's top weight. Back-off and drop sets (lighter than the top weight) are ignored.
+/// "Planned reps": a set's own `targetReps` when the caller knows it, otherwise the reps on the first
+/// top-weight set of the first session at the current weight. Back-off and drop sets are ignored.
 /// Weights are stored in kg (Hevy) and returned in the user's units.
 enum Progression {
     enum BodyRegion: Equatable { case upper, lower }
-    enum Decision: Equatable { case increase, hold, deload }
+    enum Decision: Equatable { case increase, hold, deload, layoff }
 
     struct SetResult: Equatable {
         let weightKg: Double
@@ -41,6 +39,10 @@ enum Progression {
         let lastDate: Date
         /// Reps done on each top-weight set last session, e.g. [8, 8, 6].
         let lastReps: [Int]
+        /// Plain-words reason from the shared rule ("hit 3×8 last time → +5 lb").
+        var reason: String = ""
+        /// Top-weight sets last time.
+        var sets: Int = 1
     }
 
     static let kgToLb = 2.20462
@@ -48,35 +50,31 @@ enum Progression {
     // MARK: Rule
 
     /// Next target from an exercise's sessions (any order). Nil when there's no weighted history.
-    static func target(sessions: [Session], region: BodyRegion, lbs: Bool) -> Target? {
-        let ordered = sessions.filter { topWeight($0) != nil }.sorted { $0.date > $1.date }
-        guard let last = ordered.first, let lastTopKg = topWeight(last), let lastHit = hitAllReps(last) else { return nil }
+    /// `now` drives the layoff gate (21+ days since the last session → about 10% lighter, never heavier).
+    static func target(sessions: [Session], region: BodyRegion, lbs: Bool, now: Date = Date(),
+                       calendar: Calendar = .current, layoffLabel: String? = nil) -> Target? {
+        guard let r = ProgressionRule.decide(sessions: sessions, region: region, lbs: lbs, now: now,
+                                             calendar: calendar, layoffLabel: layoffLabel) else { return nil }
         let decision: Decision
-        if lastHit {
-            decision = .increase
-        } else if ordered.count > 1, hitAllReps(ordered[1]) == false {
-            decision = .deload
-        } else {
-            decision = .hold
+        switch r.outcome {
+        case .increase: decision = .increase
+        case .hold: decision = .hold
+        case .deload: decision = .deload
+        case .layoff: decision = .layoff
         }
-        let lastDisplay = clean(display(lastTopKg, lbs: lbs), lbs: lbs)
-        let next = nextWeight(from: lastDisplay, decision: decision, region: region, lbs: lbs)
-        let top = topSets(last)
-        return Target(decision: decision, lastWeight: lastDisplay, weight: next, unit: lbs ? "lb" : "kg",
-                      reps: plannedReps(top.first) ?? top.first?.reps ?? 0, lastDate: last.date, lastReps: top.map(\.reps))
+        return Target(decision: decision, lastWeight: r.lastWeight, weight: r.weight, unit: r.unit, reps: r.reps,
+                      lastDate: r.lastDate, lastReps: r.lastReps, reason: r.reason, sets: r.sets)
     }
 
     /// Weight for the next session, in display units.
     static func nextWeight(from last: Double, decision: Decision, region: BodyRegion, lbs: Bool) -> Double {
         switch decision {
         case .increase:
-            let step: Double = lbs ? (region == .lower ? 10 : 5) : (region == .lower ? 5 : 2.5)
-            return clean(last + step, lbs: lbs)
+            return clean(last + ProgressionRule.increaseStep(region: region, lbs: lbs), lbs: lbs)
         case .hold:
             return last
-        case .deload:
-            let step: Double = lbs ? 5 : 2.5
-            return max(step, round(last * 0.9, to: step))
+        case .deload, .layoff:
+            return ProgressionRule.lighter(last, lbs: lbs)
         }
     }
 
@@ -100,7 +98,6 @@ enum Progression {
         return s.sets.filter { abs($0.weightKg - top) < 0.01 }
     }
 
-    private static func plannedReps(_ s: SetResult?) -> Int? { s.map { $0.targetReps ?? $0.reps } }
 
     // MARK: Units
 

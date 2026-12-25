@@ -49,7 +49,7 @@ struct WidgetSources {
 
     func gym(_ spec: ForgeWidgetSpec) -> GymSnapshot? {
         let area = store.areas.first { $0.kind == "gym" }
-        return GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
+        return GymSnapshot.build(workouts: model.countedWorkouts.map { (title: $0.title, start: $0.startTime) }, suggestion: model.nextWorkout,
                                  thisWeek: model.analysis.workoutsThisWeek,
                                  target: GymTarget.effective(config: area?.config ?? .emptyObject, trainingDays: model.trainingDays).value,
                                  swap: spec.settings.option("swap"), now: now, calendar: cal)
