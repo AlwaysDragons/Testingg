@@ -19,6 +19,7 @@ struct HealthOverviewSections: View {
         FixAppleHealthSection(missing: HealthPage.missing(signals))
         Section {
             NavigationLink { MeasurementsView() } label: { ListRow(title: "Measurements", symbol: "ruler") }
+            PhysiqueLinkRow(accent: accent)
         } header: { SectionHeader(title: "Body") }
         .listRowBackground(DS.Palette.surface)
         nutrition

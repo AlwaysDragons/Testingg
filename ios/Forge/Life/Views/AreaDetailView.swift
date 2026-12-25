@@ -246,6 +246,9 @@ struct AreaDetailView: View {
     private var gymToday: some View {
         // Next workout first, with a progression target per exercise.
         NextWorkoutFromPlan(accent: accent)
+        // Newest workout with auto progression (save as a Hevy routine), and the physique goal.
+        NextSessionLinkSection(accent: accent)
+        Section { PhysiqueLinkRow(accent: accent) }.listRowBackground(DS.Palette.surface)
         ReadinessLinkRow()   // one line; the full readiness explanation is on the Health page
         // Lifts, history, balance, recovery and coach in the app's own style; the original
         // training app stays one tap away ("Classic training view").
