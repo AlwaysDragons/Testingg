@@ -35,7 +35,16 @@ export type Rpc = { fn: string; args: Record<string, unknown> };
 // Something the app must do on-device (EventKit writes never happen server-side).
 // Reminder actions mirror a row the tool already wrote. Hevy and Calendar actions are proposals: nothing is written
 // here, and the app runs them only after the user taps Confirm on the card (the Hevy key never leaves the phone).
-export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete";
+export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete"
+  | LawnBrosActionType;
+// Lawn Bros (the user's lawn care business; its data lives in the Lawn Bros Google Sheet backend, never in this database).
+// The phone runs these with the Lawn Bros app's own saves after Confirm. Messages are only ever opened prefilled, never sent.
+export type LawnBrosActionType =
+  | "lawnbros.job.upsert" | "lawnbros.job.status" | "lawnbros.job.delete" | "lawnbros.job.repeat" | "lawnbros.jobs.mark_past_done"
+  | "lawnbros.quote.add" | "lawnbros.quote.update" | "lawnbros.quote.delete"
+  | "lawnbros.lead.stage" | "lawnbros.lead.delete" | "lawnbros.lead.test"
+  | "lawnbros.customer.one_time" | "lawnbros.review.upsert" | "lawnbros.review.delete" | "lawnbros.goal.set"
+  | "lawnbros.draft_message";
 export type ConfirmAction = {
   type: ConfirmActionType;
   /** Unique per proposal, so the app tracks Confirm / Cancel / Undo for each card. */
@@ -121,6 +130,46 @@ const eventFields = {
   location: z.string().max(300).nullable().optional().describe("null clears it"),
   notes: z.string().max(2000).nullable().optional().describe("null clears them"),
   calendar: z.string().trim().min(1).max(100).optional().describe("Calendar name; omit for the default calendar"),
+};
+
+
+// ---- Lawn Bros (device-only: ids come from the "Lawn Bros" block in "From the phone") ----
+const lbJobId = z.string().trim().regex(/^[A-Za-z0-9_.-]{1,64}$/, { message: "Use the job id shown in brackets, e.g. job_1734567890123" })
+  .describe("Job id from the Lawn Bros block, e.g. job_1734567890123");
+const lbQuoteId = z.string().trim().min(1).max(120).regex(/^(q:)?[^\s\[\]]+$/, { message: "Use the [q:...] id of the website lead" })
+  .describe("Website lead id from the Lawn Bros block ([q:...]; the q: prefix is optional)");
+const lbLeadKey = z.string().trim().min(1).max(200).regex(/^(nd:)?[^\[\]]+$/, { message: "Use the [nd:...] key of the Nextdoor lead" })
+  .describe("Nextdoor lead key from the Lawn Bros block ([nd:...]; the nd: prefix is optional)");
+const lbStage = z.enum(["new", "contacted", "quoted", "won", "lost"]).describe("Pipeline stage (won = booked, lost = dead / not a fit)");
+const lbDay = z.iso.date().describe("YYYY-MM-DD");
+const lbTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, { message: "Use 24-hour HH:mm, e.g. 14:30" }).describe("24-hour HH:mm, e.g. 14:30");
+const lbMoney = z.number().finite().min(0).max(100_000);
+const lbText = (max: number) => z.string().trim().max(max);
+const lbCrew = z.enum(["raoul", "braden", "ryder"]);
+const lbName = (i: { current_customer?: string; customer?: string }) => i.current_customer || i.customer;
+const lbStageWords: Record<string, string> = { new: "New", contacted: "Contacted", quoted: "Quoted", won: "Won (booked)", lost: "Lost" };
+const lbJobFields = {
+  customer: lbText(120).min(1).optional(),
+  phone: lbText(40).optional(),
+  address: lbText(200).optional(),
+  service: lbText(80).min(1).optional().describe("e.g. Lawn Mowing, Leaf Removal, Gutter Cleaning"),
+  date: lbDay.optional(),
+  time: lbTime.optional(),
+  price: lbMoney.optional().describe("Dollars; only a price the user stated"),
+  cost: lbMoney.optional(),
+  duration_minutes: z.int().min(5).max(24 * 60).optional(),
+  notes: lbText(2000).optional(),
+  assigned: z.array(lbCrew).max(3).optional().describe("Crew; omit for the signed-in member"),
+};
+/** "Sat, Dec 27 9:30 AM" (12-hour, like every time the user sees). */
+const lbWhen = (i: { date?: string; time?: string }) => {
+  const day = i.date && new Date(`${i.date}T12:00:00Z`).toLocaleDateString("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
+  let time = "";
+  if (i.time) {
+    const [h, m] = i.time.split(":").map(Number);
+    time = `${h % 12 || 12}${m ? `:${String(m).padStart(2, "0")}` : ""} ${h < 12 ? "AM" : "PM"}`;
+  }
+  return [day, time].filter(Boolean).join(" ");
 };
 
 export const TOOLS = {
@@ -689,6 +738,168 @@ export const TOOLS = {
       summary: `Delete ${i.current_title ? quoted(i.current_title) : "the event"} from your calendar`,
       payload: payloadOf(i),
     }),
+  }),
+
+  // ---- Lawn Bros (device-only: proposed in chat, saved to the Lawn Bros sheet by the phone after Confirm) ----
+  lawnbros_save_job: tool({
+    description: "Propose adding or changing a Lawn Bros job (the Lawn Bros admin's Jobs). Without job_id it creates a job (customer and date required); with job_id (from the Lawn Bros block) only the fields passed change. Never guess a price. Nothing changes until the user taps Confirm.",
+    schema: z.strictObject({
+      job_id: lbJobId.optional(),
+      current_customer: lbText(120).optional().describe("The job's customer now, shown on the card"),
+      ...lbJobFields,
+    }).refine((i) => i.job_id || (i.customer && i.date), { message: "A new job needs customer and date (or pass job_id to change one)" })
+      .refine((i) => !i.job_id || Object.keys(lbJobFields).some((k) => (i as Record<string, unknown>)[k] !== undefined), { message: "Pass at least one change" }),
+    propose: (i) => {
+      const who = lbName(i);
+      const when = lbWhen(i);
+      const summary = i.job_id
+        ? `${i.date || i.time ? "Move" : "Update"} the Lawn Bros job${who ? ` for ${quoted(who)}` : ""}${when ? ` to ${when}` : ""}`
+        : `Add Lawn Bros job: ${quoted(i.customer!)}${i.service ? ` ${i.service}` : ""} on ${when}${i.price !== undefined ? ` ($${i.price})` : ""}`;
+      return { type: "lawnbros.job.upsert", summary, payload: payloadOf(i) };
+    },
+  }),
+
+  lawnbros_set_job_status: tool({
+    description: "Propose marking a Lawn Bros job completed, cancelled, in progress or scheduled again (job_id from the Lawn Bros block). Nothing changes until the user taps Confirm.",
+    schema: z.strictObject({ job_id: lbJobId, status: z.enum(["scheduled", "in-progress", "completed", "cancelled"]), current_customer: lbText(120).optional() }),
+    propose: (i) => {
+      const verb = { scheduled: "Reopen", "in-progress": "Start", completed: "Complete", cancelled: "Cancel" }[i.status];
+      return { type: "lawnbros.job.status", summary: `${verb} the Lawn Bros job${i.current_customer ? ` for ${quoted(i.current_customer)}` : ""}`, payload: payloadOf(i) };
+    },
+  }),
+
+  lawnbros_delete_job: tool({
+    description: "Propose deleting a Lawn Bros job (job_id from the Lawn Bros block). Only when the user clearly asks; to call a job off prefer lawnbros_set_job_status cancelled. Nothing is deleted until Confirm.",
+    schema: z.strictObject({ job_id: lbJobId, current_customer: lbText(120).optional() }),
+    propose: (i) => ({ type: "lawnbros.job.delete", summary: `Delete the Lawn Bros job${i.current_customer ? ` for ${quoted(i.current_customer)}` : ""}`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_repeat_job: tool({
+    description: "Propose repeat visits of a Lawn Bros job (same customer, time, price and crew): count more visits, every every_days days after it. Nothing is added until Confirm.",
+    schema: z.strictObject({ job_id: lbJobId, every_days: z.int().min(1).max(90), count: z.int().min(1).max(26), current_customer: lbText(120).optional() }),
+    propose: (i) => ({
+      type: "lawnbros.job.repeat",
+      summary: `Repeat the Lawn Bros job${i.current_customer ? ` for ${quoted(i.current_customer)}` : ""} every ${plural(i.every_days, "day")}, ${plural(i.count, "more visit")}`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  lawnbros_mark_past_jobs_done: tool({
+    description: "Propose marking every past Lawn Bros job that is still open as completed (the Jobs screen's \"Mark past done\"). Nothing changes until Confirm.",
+    schema: z.strictObject({}),
+    propose: () => ({ type: "lawnbros.jobs.mark_past_done", summary: "Mark past Lawn Bros jobs as completed", payload: {} }),
+  }),
+
+  lawnbros_add_website_lead: tool({
+    description: "Propose adding a Lawn Bros lead to the Quotes sheet (website leads), e.g. from a call or a referral. Nothing is added until Confirm.",
+    schema: z.strictObject({
+      name: lbText(120).min(1), phone: lbText(40).optional(), address: lbText(200).optional(),
+      services: lbText(200).optional(), notes: lbText(2000).optional(),
+    }),
+    propose: (i) => ({ type: "lawnbros.quote.add", summary: `Add Lawn Bros lead ${quoted(i.name)}${i.services ? ` (${i.services})` : ""}`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_update_website_lead: tool({
+    description: "Propose changing a Lawn Bros website lead (a \"website quote\", [q:...] id): its stage and/or its admin notes (add_note appends a line; admin_notes replaces them). Nothing changes until Confirm.",
+    schema: z.strictObject({
+      quote_id: lbQuoteId, current_name: lbText(120).optional(),
+      stage: lbStage.optional(), add_note: lbText(1000).min(1).optional(), admin_notes: lbText(4000).optional(),
+    }).refine((i) => i.stage || i.add_note || i.admin_notes !== undefined, { message: "Pass stage, add_note or admin_notes" })
+      .refine((i) => !(i.add_note && i.admin_notes !== undefined), { message: "Pass add_note or admin_notes, not both" }),
+    propose: (i) => {
+      const who = i.current_name ? `Lawn Bros lead ${quoted(i.current_name)}` : "a Lawn Bros website lead";
+      const summary = i.stage ? `Move ${who} to ${lbStageWords[i.stage]}${i.add_note || i.admin_notes !== undefined ? " and update notes" : ""}`
+        : `Update notes on ${who}`;
+      return { type: "lawnbros.quote.update", summary, payload: payloadOf(i) };
+    },
+  }),
+
+  lawnbros_delete_website_lead: tool({
+    description: "Propose deleting a Lawn Bros website lead from the Quotes sheet ([q:...] id). Only when the user clearly asks; otherwise move it to lost. Nothing is deleted until Confirm.",
+    schema: z.strictObject({ quote_id: lbQuoteId, current_name: lbText(120).optional() }),
+    propose: (i) => ({ type: "lawnbros.quote.delete", summary: `Delete Lawn Bros lead ${i.current_name ? quoted(i.current_name) : "(website)"}`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_update_nextdoor_lead: tool({
+    description: "Propose moving a Lawn Bros Nextdoor lead ([nd:...] key) to a stage: contacted = replied, won = booked, lost = not a fit, new = open again. Nothing changes until Confirm. This never replies on Nextdoor.",
+    schema: z.strictObject({ lead_key: lbLeadKey, stage: lbStage, current_name: lbText(120).optional() }),
+    propose: (i) => ({
+      type: "lawnbros.lead.stage",
+      summary: `Move Nextdoor lead${i.current_name ? ` ${quoted(i.current_name)}` : ""} to ${lbStageWords[i.stage]}`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  lawnbros_delete_nextdoor_lead: tool({
+    description: "Propose deleting a Lawn Bros Nextdoor lead from the sheet ([nd:...] key). Only when the user clearly asks; otherwise move it to lost. Nothing is deleted until Confirm.",
+    schema: z.strictObject({ lead_key: lbLeadKey, current_name: lbText(120).optional() }),
+    propose: (i) => ({ type: "lawnbros.lead.delete", summary: `Delete Nextdoor lead${i.current_name ? ` ${quoted(i.current_name)}` : ""}`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_mark_test_lead: tool({
+    description: "Propose flagging a Lawn Bros lead as a test (left out of counts, alerts and your context) or unflagging it. Pass quote_id for a website lead or lead_key for a Nextdoor lead. This flag stays on the phone.",
+    schema: z.strictObject({ quote_id: lbQuoteId.optional(), lead_key: lbLeadKey.optional(), is_test: z.boolean(), current_name: lbText(120).optional() })
+      .refine((i) => Boolean(i.quote_id) !== Boolean(i.lead_key), { message: "Pass quote_id or lead_key (one)" }),
+    propose: (i) => ({
+      type: "lawnbros.lead.test",
+      summary: `${i.is_test ? "Mark" : "Unmark"} Lawn Bros lead${i.current_name ? ` ${quoted(i.current_name)}` : ""} as a test`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  lawnbros_set_customer_one_time: tool({
+    description: "Propose marking a Lawn Bros customer as one-time (left off the Rebook list) or as a repeat customer again. customer is the name from the Lawn Bros block. Nothing changes until Confirm.",
+    schema: z.strictObject({ customer: lbText(120).min(1), one_time: z.boolean() }),
+    propose: (i) => ({ type: "lawnbros.customer.one_time", summary: `Mark ${quoted(i.customer)} as ${i.one_time ? "a one-time" : "a repeat"} Lawn Bros customer`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_save_review: tool({
+    description: "Propose adding a Lawn Bros website review (without review_id) or changing one (review_id from the Lawn Bros block; only fields passed change). Use only the words and rating the customer gave. Nothing changes until Confirm.",
+    schema: z.strictObject({
+      review_id: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,64}$/).optional(),
+      name: lbText(120).min(1).optional(), area: lbText(120).optional(), text: lbText(3000).optional(),
+      rating: z.int().min(1).max(5).optional(), services: lbText(200).optional(),
+      source: z.enum(["Google", "Facebook", "Nextdoor", "Yelp", "In Person", "Text Message", "Other"]).optional(),
+    }).refine((i) => i.review_id || (i.name && i.text), { message: "A new review needs name and text" })
+      .refine((i) => !i.review_id || ["name", "area", "text", "rating", "services", "source"].some((k) => (i as Record<string, unknown>)[k] !== undefined), { message: "Pass at least one change" }),
+    propose: (i) => ({
+      type: "lawnbros.review.upsert",
+      summary: i.review_id ? `Update the Lawn Bros review${i.name ? ` from ${quoted(i.name)}` : ""}` : `Add a ${i.rating ?? 5}-star Lawn Bros review from ${quoted(i.name!)}`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  lawnbros_delete_review: tool({
+    description: "Propose deleting a Lawn Bros website review (review_id from the Lawn Bros block). Only when the user clearly asks. Nothing is deleted until Confirm.",
+    schema: z.strictObject({ review_id: z.string().trim().regex(/^[A-Za-z0-9_.-]{1,64}$/), current_name: lbText(120).optional() }),
+    propose: (i) => ({ type: "lawnbros.review.delete", summary: `Delete the Lawn Bros review${i.current_name ? ` from ${quoted(i.current_name)}` : ""}`, payload: payloadOf(i) }),
+  }),
+
+  lawnbros_set_goal: tool({
+    description: "Propose the Lawn Bros season money goal for a year (amount in dollars; 0 clears it). Kept on the phone, like the admin's goal.",
+    schema: z.strictObject({ year: z.int().min(2020).max(2100), amount: lbMoney }),
+    propose: (i) => ({
+      type: "lawnbros.goal.set",
+      summary: i.amount > 0 ? `Set the Lawn Bros ${i.year} goal to $${i.amount.toLocaleString("en-US")}` : `Clear the Lawn Bros ${i.year} goal`,
+      payload: payloadOf(i),
+    }),
+  }),
+
+  lawnbros_draft_message: tool({
+    description: "Draft a text, email or Nextdoor reply for a Lawn Bros customer or lead. After Confirm the phone opens Messages, Mail or the Nextdoor post with the words filled in (Nextdoor: copied to paste); the user presses send. It never sends anything. Say who it's for with quote_id, lead_key, customer or job_id, or give phone/email.",
+    schema: z.strictObject({
+      channel: z.enum(["text", "email", "nextdoor"]),
+      body: z.string().trim().min(1).max(1500),
+      quote_id: lbQuoteId.optional(), lead_key: lbLeadKey.optional(), customer: lbText(120).min(1).optional(), job_id: lbJobId.optional(),
+      phone: lbText(40).optional(), email: z.email().max(200).optional(),
+      to_name: lbText(120).optional().describe("Who it's for, shown on the card"),
+      subject: lbText(150).optional().describe("Email only"),
+    }).refine((i) => i.channel !== "nextdoor" || i.lead_key, { message: "A Nextdoor reply needs lead_key" }),
+    propose: (i) => {
+      const where = { text: "a text", email: "an email", nextdoor: "a Nextdoor reply" }[i.channel];
+      const who = i.to_name || i.customer;
+      return { type: "lawnbros.draft_message", summary: `Open ${where}${who ? ` to ${quoted(who)}` : ""} with your draft (you press send)`, payload: payloadOf(i) };
+    },
   }),
 } satisfies Record<string, ToolSpec<any>>;
 

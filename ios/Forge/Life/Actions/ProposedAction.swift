@@ -1,7 +1,7 @@
 import Foundation
 
-/// A Hevy or Calendar change the assistant proposed (ai-agent `device_actions` with `needs_confirmation`).
-/// Nothing runs until you tap Confirm on its card in the chat; the Hevy key and EventKit stay on this phone.
+/// A Hevy, Calendar or Lawn Bros change the assistant proposed (ai-agent `device_actions` with `needs_confirmation`).
+/// Nothing runs until you tap Confirm on its card in the chat; the Hevy key, EventKit and the Lawn Bros session stay on this phone.
 struct ProposedAction: Hashable, Sendable, Identifiable {
     enum Kind: String, Sendable, CaseIterable {
         case hevyWorkoutUpdate = "hevy.workout.update"
@@ -9,8 +9,27 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case hevyRoutineUpsert = "hevy.routine.upsert"
         case calendarUpsert = "calendar.event.upsert"
         case calendarDelete = "calendar.event.delete"
+        // Lawn Bros (saved to the Lawn Bros sheet with the Lawn Bros screen's own saves; see LawnBrosActions).
+        case lbJobUpsert = "lawnbros.job.upsert"
+        case lbJobStatus = "lawnbros.job.status"
+        case lbJobDelete = "lawnbros.job.delete"
+        case lbJobRepeat = "lawnbros.job.repeat"
+        case lbMarkPastDone = "lawnbros.jobs.mark_past_done"
+        case lbQuoteAdd = "lawnbros.quote.add"
+        case lbQuoteUpdate = "lawnbros.quote.update"
+        case lbQuoteDelete = "lawnbros.quote.delete"
+        case lbLeadStage = "lawnbros.lead.stage"
+        case lbLeadDelete = "lawnbros.lead.delete"
+        case lbLeadTest = "lawnbros.lead.test"
+        case lbCustomerOneTime = "lawnbros.customer.one_time"
+        case lbReviewUpsert = "lawnbros.review.upsert"
+        case lbReviewDelete = "lawnbros.review.delete"
+        case lbGoalSet = "lawnbros.goal.set"
+        /// Opens Messages, Mail or the Nextdoor post with the words filled in. Never sends.
+        case lbDraftMessage = "lawnbros.draft_message"
 
         var isHevy: Bool { rawValue.hasPrefix("hevy.") }
+        var isLawnBros: Bool { rawValue.hasPrefix("lawnbros.") }
     }
 
     enum State: Hashable, Sendable {
@@ -60,6 +79,22 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .hevyRoutineUpsert: return "Save a Hevy routine"
         case .calendarUpsert: return "Change your calendar"
         case .calendarDelete: return "Delete a calendar event"
+        case .lbJobUpsert: return "Save a Lawn Bros job"
+        case .lbJobStatus: return "Change a Lawn Bros job's status"
+        case .lbJobDelete: return "Delete a Lawn Bros job"
+        case .lbJobRepeat: return "Repeat a Lawn Bros job"
+        case .lbMarkPastDone: return "Mark past Lawn Bros jobs as completed"
+        case .lbQuoteAdd: return "Add a Lawn Bros lead"
+        case .lbQuoteUpdate: return "Update a Lawn Bros website lead"
+        case .lbQuoteDelete: return "Delete a Lawn Bros website lead"
+        case .lbLeadStage: return "Update a Nextdoor lead"
+        case .lbLeadDelete: return "Delete a Nextdoor lead"
+        case .lbLeadTest: return "Flag a Lawn Bros test lead"
+        case .lbCustomerOneTime: return "Update a Lawn Bros customer"
+        case .lbReviewUpsert: return "Save a Lawn Bros review"
+        case .lbReviewDelete: return "Delete a Lawn Bros review"
+        case .lbGoalSet: return "Set the Lawn Bros goal"
+        case .lbDraftMessage: return "Open a drafted message (you press send)"
         }
     }
 
@@ -97,6 +132,11 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .hevyWorkoutUpdate, .hevyWorkoutCreate, .hevyRoutineUpsert: return "dumbbell"
         case .calendarUpsert: return "calendar"
         case .calendarDelete: return "calendar.badge.minus"
+        case .lbDraftMessage: return "square.and.pencil"
+        case .lbJobDelete, .lbQuoteDelete, .lbLeadDelete, .lbReviewDelete: return "trash"
+        case .lbJobUpsert, .lbJobStatus, .lbJobRepeat, .lbMarkPastDone, .lbQuoteAdd, .lbQuoteUpdate, .lbLeadStage,
+             .lbLeadTest, .lbCustomerOneTime, .lbReviewUpsert, .lbGoalSet:
+            return "leaf"
         }
     }
 
@@ -127,6 +167,22 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
             return exercises.isEmpty ? "Exercises and sets stay as they are" : nil
         case .hevyRoutineUpsert:
             return exercises.isEmpty ? nil : "\(exercises.count) exercise\(exercises.count == 1 ? "" : "s")"
+        case .lbDraftMessage:
+            // The words you'll send, so you can read them before Messages opens.
+            guard let body = string("body") else { return nil }
+            return body.count > 140 ? String(body.prefix(139)) + "…" : body
+        case .lbJobUpsert:
+            var parts: [String] = []
+            if let s = string("service") { parts.append(s) }
+            if let a = string("address") { parts.append(LawnBrosLogic.shortAddress(a)) }
+            if let n = string("notes") { parts.append(n.count > 60 ? String(n.prefix(59)) + "…" : n) }
+            return parts.isEmpty ? nil : parts.joined(separator: " · ")
+        case .lbQuoteUpdate:
+            guard let note = string("add_note") ?? string("admin_notes") else { return nil }
+            return note.count > 100 ? String(note.prefix(99)) + "…" : note
+        case .lbJobStatus, .lbJobDelete, .lbJobRepeat, .lbMarkPastDone, .lbQuoteAdd, .lbQuoteDelete, .lbLeadStage, .lbLeadDelete,
+             .lbLeadTest, .lbCustomerOneTime, .lbReviewUpsert, .lbReviewDelete, .lbGoalSet:
+            return nil
         }
     }
 
@@ -185,6 +241,26 @@ enum UndoToken: Hashable, Sendable {
     case renameWorkout(id: String, title: String)
     /// A Hevy routine that was only renamed: rename it back.
     case renameRoutine(id: String, title: String)
+    /// A Lawn Bros change: put it back with the Lawn Bros store's own saves.
+    case lawnBros(LBUndo)
+}
+
+/// How to reverse a confirmed Lawn Bros proposal (only where the store makes it cheap).
+enum LBUndo: Hashable, Sendable {
+    /// Save these jobs back exactly as they were (an edit, a status change, a deleted job, Mark past done).
+    case restoreJobs([LBJob])
+    /// Jobs this proposal added (a new job, repeat visits).
+    case deleteJobs([String])
+    /// A website lead's status and admin notes before the change.
+    case quote(id: String, status: String, adminNotes: String)
+    /// A Nextdoor lead's stage before the change (`LBLeadStage` raw value).
+    case leadStage(key: String, stage: String)
+    /// The test flag before the change (`LBLeadLogic.id`).
+    case testFlag(id: String, on: Bool)
+    case oneTime(customerKey: String, value: Bool)
+    case restoreReview(LBReview)
+    case deleteReview(String)
+    case goal(year: String, amount: Double)
 }
 
 /// The fields of a calendar event this app can restore.

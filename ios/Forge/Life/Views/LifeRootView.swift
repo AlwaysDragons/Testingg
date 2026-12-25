@@ -241,9 +241,13 @@ extension LifeTabs {
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")
         }
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
-        // Lawn Bros jobs and leads (signed in only; left out while the Lawn Bros area is Face ID-locked).
-        if let lb = LawnBrosContext.line(areas: store.areas, isOpen: { areaLock?.isOpen($0) ?? !AreaLock.isLocked($0) }) { parts.append(lb) }
-        if let r = ReminderContext.line(store.reminders) { parts.append(r) }
+        // Lawn Bros leads, jobs, customers and money (signed in only; left out while the Lawn Bros area is Face ID-locked).
+        // It gets what's left of the 4,000-character cap after the parts above and the reminder counts (600-1,800).
+        let reminderLine = ReminderContext.line(store.reminders)
+        let used = parts.reduce(0) { $0 + $1.count + 2 } + (reminderLine?.count ?? 0) + 2
+        if let lb = LawnBrosContext.line(areas: store.areas, isOpen: { areaLock?.isOpen($0) ?? !AreaLock.isLocked($0) },
+                                         limit: min(1800, max(600, 3900 - used))) { parts.append(lb) }
+        if let r = reminderLine { parts.append(r) }
         // Last, so the 4,000-character cap trims upcoming events before the reminder counts.
         if store.isEnabled(.calendar) && calendar.authorized {
             let days = (1...7).compactMap { Calendar.current.date(byAdding: .day, value: $0, to: Date()) }

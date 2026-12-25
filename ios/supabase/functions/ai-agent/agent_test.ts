@@ -458,11 +458,13 @@ Deno.test("parseImage: optional photo, checked type, size and base64", async () 
   assertEquals(parseImage({ media_type: "image/png", data: "A".repeat(MAX_IMAGE_BASE64 + 4) }), "invalid");
 });
 
-Deno.test("system prompt: Lawn Bros jobs and leads from the phone are read-only, never sent for the user", async () => {
+Deno.test("system prompt: Lawn Bros comes from the phone's block, changes are lawnbros_* proposals, never sent for the user", async () => {
   const { SYSTEM_PROMPT } = await import("./agent.ts");
-  for (const phrase of ["Lawn Bros admin (Google Sheet)", "read-only for you", "Lawn Bros screen", "Never send texts"]) {
+  for (const phrase of ["Lawn Bros admin (Google Sheet)", "phone's Lawn Bros block", "\"Website quotes\"", "means website leads",
+    "lawnbros_* tools", "Tap Confirm to apply.", "Never send texts", "lawnbros_draft_message only opens the draft"]) {
     assert(SYSTEM_PROMPT.includes(phrase), phrase);
   }
+  assert(!SYSTEM_PROMPT.includes("read-only for you"), "Lawn Bros is no longer read-only");
 });
 
 Deno.test("weekly review: optional per-area wins, misses and next step; old results still validate", async () => {
