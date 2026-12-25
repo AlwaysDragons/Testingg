@@ -167,3 +167,18 @@ enum TopActions {
         return h < 1 ? "Waiting under 1h" : h < 48 ? "Waiting \(Int(h.rounded()))h" : "Waiting \(Int((h / 24).rounded()))d"
     }
 }
+
+/// A lift widget whose last set is over 14 days old collapses to one small cell on Home.
+enum LiftStaleness {
+    static let days = 14
+
+    static func isStale(latest: Date, now: Date, calendar: Calendar = .current) -> Bool {
+        WidgetFormat.days(from: latest, to: now, calendar: calendar) > days
+    }
+
+    static func choice(title: String, latest: Date, now: Date, calendar: Calendar = .current) -> WidgetEmptyChoice {
+        guard isStale(latest: latest, now: now, calendar: calendar) else { return .content }
+        let n = WidgetFormat.days(from: latest, to: now, calendar: calendar)
+        return .shrink("\(title): last set \(SiriSpeech.count(n, "day")) ago · Gym → Progress")
+    }
+}
