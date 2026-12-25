@@ -481,3 +481,10 @@ Deno.test("weekly review: optional per-area wins, misses and next step; old resu
   assert(schema.includes('"areas"'), "areas in the tool schema");
   assert(TASKS.weekly_review.instructions.includes("grouped by area"));
 });
+
+Deno.test("prompt: schedule around shifts and plan study blocks before exams", async () => {
+  const { SYSTEM_PROMPT } = await import("./agent.ts");
+  for (const phrase of ["propose the next free time", "back-to-back is fine", "study blocks with calendar_create_event", "How many study sessions"]) {
+    assert(SYSTEM_PROMPT.includes(phrase), phrase);
+  }
+});
