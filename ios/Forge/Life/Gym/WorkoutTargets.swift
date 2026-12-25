@@ -46,9 +46,11 @@ enum WorkoutTargets {
     }
 
     /// Progression target for one planned exercise.
-    static func target(for e: NextWorkoutPlan.Exercise, workouts: [HevyWorkout], lbs: Bool) -> Progression.Target? {
+    /// Same rule as everywhere else (`ProgressionRule`), layoff gate included.
+    static func target(for e: NextWorkoutPlan.Exercise, workouts: [HevyWorkout], lbs: Bool, now: Date = Date(),
+                       layoffLabel: String? = nil) -> Progression.Target? {
         Progression.target(sessions: Progression.sessions(title: e.title, templateId: e.templateId, in: workouts),
-                           region: Progression.region(title: e.title, group: e.group), lbs: lbs)
+                           region: Progression.region(title: e.title, group: e.group), lbs: lbs, now: now, layoffLabel: layoffLabel)
     }
 }
 
@@ -67,7 +69,7 @@ struct NextWorkoutSection: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             ForEach(Array(plan.exercises.enumerated()), id: \.offset) { _, e in
-                let t = WorkoutTargets.target(for: e, workouts: model.workouts, lbs: lbs)
+                let t = WorkoutTargets.target(for: e, workouts: model.countedWorkouts, lbs: lbs)
                 if let lift = model.analysis.lifts.first(where: { $0.title == e.title }) {
                     NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: { row(e, t) }
                 } else {
@@ -77,9 +79,7 @@ struct NextWorkoutSection: View {
         } header: {
             SectionHeader(title: "Next workout · \(plan.title)")
         } footer: {
-            Text(model.useLbs
-                 ? "All reps hit last time: +5 lb upper body, +10 lb lower body. Missed reps: same weight. Missed twice in a row: 10% lighter."
-                 : "All reps hit last time: +2.5 kg upper body, +5 kg lower body. Missed reps: same weight. Missed twice in a row: 10% lighter.")
+            Text(ProgressionRule.summary(lbs: model.useLbs))
         }
         .listRowBackground(DS.Palette.surface)
     }
@@ -110,6 +110,7 @@ struct NextWorkoutSection: View {
         case .increase: return "all reps"
         case .hold: return "missed reps, hold"
         case .deload: return "missed twice, drop 10%"
+        case .layoff: return t.reason
         }
     }
 
@@ -117,7 +118,7 @@ struct NextWorkoutSection: View {
         switch d {
         case .increase: return "arrow.up"
         case .hold: return "equal"
-        case .deload: return "arrow.down"
+        case .deload, .layoff: return "arrow.down"
         }
     }
 
@@ -125,7 +126,7 @@ struct NextWorkoutSection: View {
         switch d {
         case .increase: return DS.Palette.positive
         case .hold: return DS.Palette.secondary
-        case .deload: return DS.Palette.warning
+        case .deload, .layoff: return DS.Palette.warning
         }
     }
 }
@@ -139,11 +140,11 @@ struct NextWorkoutFromPlan: View {
     var body: some View {
         // The history-based pick (least recently trained split) wins; the planned day is the fallback.
         if let s = model.nextWorkout,
-           let plan = WorkoutTargets.plan(focus: s.focus, subtitle: s.reason, workouts: model.workouts,
+           let plan = WorkoutTargets.plan(focus: s.focus, subtitle: s.reason, workouts: model.countedWorkouts,
                                           category: model.resolver.category(of:), primary: model.resolver.primary) {
             NextWorkoutSection(plan: plan, accent: accent)
         } else if let day = WorkoutTargets.nextPlannedDay(model.plan),
-           let plan = WorkoutTargets.plan(focus: day.focus, subtitle: day.label, workouts: model.workouts,
+           let plan = WorkoutTargets.plan(focus: day.focus, subtitle: day.label, workouts: model.countedWorkouts,
                                        category: model.resolver.category(of:), primary: model.resolver.primary) {
             NextWorkoutSection(plan: plan, accent: accent)
         }

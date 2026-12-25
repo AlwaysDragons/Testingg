@@ -4,7 +4,12 @@ import XCTest
 /// Progressive overload rule: all reps hit = add weight, missed = hold, missed twice = drop 10% (pure logic).
 final class ProgressionTests: XCTestCase {
     private let lb = 1 / 2.20462   // 1 lb in kg
-    private func day(_ n: Int) -> Date { Date(timeIntervalSince1970: Double(n) * 86_400) }
+    /// Day n, counted from 10 days before today (UTC midnights), so sessions are recent: the layoff gate
+    /// (21+ days → lighter) only applies where a test asks for it.
+    private func day(_ n: Int) -> Date {
+        let today = (Date().timeIntervalSince1970 / 86_400).rounded(.down) * 86_400
+        return Date(timeIntervalSince1970: today + Double(n - 10) * 86_400)
+    }
 
     private func session(_ d: Int, kg: Double, reps: [Int]) -> Progression.Session {
         .init(date: day(d), sets: reps.map { .init(weightKg: kg, reps: $0) })

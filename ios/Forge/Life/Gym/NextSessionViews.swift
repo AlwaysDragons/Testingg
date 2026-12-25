@@ -90,12 +90,12 @@ struct NextSessionLinkSection: View {
     let accent: Color
 
     var body: some View {
-        if let plan = AutoProgression.plan(workouts: model.workouts, lbs: model.useLbs) {
+        if let plan = AutoProgression.plan(workouts: model.countedWorkouts, lbs: model.useLbs, primary: model.resolver.primary) {
             let up = plan.items.filter { $0.suggestion.decision == .addWeight }.count
             Section {
                 NavigationLink { NextSessionView(accent: accent) } label: {
                     ListRow(title: "Next session: \(plan.workoutTitle)",
-                            subtitle: "\(plan.items.count) exercises" + (up > 0 ? " · \(up) heavier" : ""),
+                            subtitle: SiriSpeech.count(plan.items.count, "exercise") + (up > 0 ? " · \(up) heavier" : ""),
                             symbol: "arrow.up.right", accent: accent)
                 }
             }
@@ -113,7 +113,7 @@ struct NextSessionView: View {
 
     var body: some View {
         let lbs = model.useLbs
-        let plan = AutoProgression.plan(workouts: model.workouts, lbs: lbs)
+        let plan = AutoProgression.plan(workouts: model.countedWorkouts, lbs: lbs, primary: model.resolver.primary)
         List {
             if let plan {
                 Section {
@@ -121,7 +121,7 @@ struct NextSessionView: View {
                 } header: {
                     SectionHeader(title: "Based on \(plan.workoutTitle) · \(plan.workoutDate.formatted(.dateTime.month(.abbreviated).day()))")
                 } footer: {
-                    Text("All reps hit last time: +\(Progression.format(AutoProgression.step(lbs: lbs))) \(lbs ? "lb" : "kg"). Missed: same weight, add reps. Missed \(AutoProgression.stallSessions) sessions in a row at one weight: about 10% lighter.")
+                    Text(ProgressionRule.summary(lbs: lbs))
                 }
                 .listRowBackground(DS.Palette.surface)
                 StartFromNextSessionRow(plan: plan, accent: accent)   // start a workout with these targets (WorkoutLogger)
@@ -236,7 +236,7 @@ struct NextSessionView: View {
         switch d {
         case .addWeight, .bodyweightReps: return DS.Palette.positive
         case .addReps: return DS.Palette.primary
-        case .deload: return DS.Palette.warning
+        case .deload, .layoff: return DS.Palette.warning
         }
     }
 }
