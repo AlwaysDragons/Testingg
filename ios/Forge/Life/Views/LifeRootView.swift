@@ -188,6 +188,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             // any new reminders to Apple Reminders (EventKit writes happen on-device only).
             // Chat sees today's calendar too (computed on-device per message, only when Calendar is on).
             chat.deviceContext = { [store, calendar, model, admin, areaLock] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
+            chat.messageContext = { text in await GmailInbox.shared.context(for: text) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()
                 // Hevy and Calendar proposals wait for Confirm on their card; only reminder actions sync now.
@@ -251,6 +252,7 @@ extension LifeTabs {
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")
         }
         if let r = model.restDayReadiness { parts.append(r.contextLine) }
+        if let g = GmailContext.line(connected: GmailAuth.shared.isConnected, email: GmailAuth.shared.email, style: GmailStyleStore.load()) { parts.append(g) }
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
         // Lawn Bros leads, jobs, customers and money (signed in only; left out while the Lawn Bros area is Face ID-locked).
         // It gets what's left of the 4,000-character cap after the parts above and the reminder counts (600-1,800).

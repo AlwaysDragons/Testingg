@@ -45,14 +45,14 @@ struct ProposalCard: View {
             HStack(spacing: DS.Space.s) {
                 Button("Confirm", action: onConfirm)
                     .buttonStyle(.dsPrimary(size: .small))
-                    .accessibilityHint(proposal.kind.isHevy ? "Applies this change in Hevy" : proposal.kind.isLawnBros ? "Applies this change in Lawn Bros" : "Applies this change to your calendar")
+                    .accessibilityHint(proposal.kind.isGmail ? GmailCardText.confirmHint(proposal.kind) : proposal.kind.isHevy ? "Applies this change in Hevy" : proposal.kind.isLawnBros ? "Applies this change in Lawn Bros" : "Applies this change to your calendar")
                 Button("Cancel", action: onCancel)
                     .buttonStyle(.dsQuiet(size: .small))
                     .accessibilityHint("Drops this change")
                 Spacer(minLength: 0)
             }
         case .running:
-            ProposalStatus(kind: .running, text: proposal.kind.isHevy ? "Applying in Hevy" : proposal.kind.isLawnBros ? "Applying in Lawn Bros" : "Applying to your calendar")
+            ProposalStatus(kind: .running, text: proposal.kind.isGmail ? GmailCardText.running(proposal.kind) : proposal.kind.isHevy ? "Applying in Hevy" : proposal.kind.isLawnBros ? "Applying in Lawn Bros" : "Applying to your calendar")
         case .failed(let message):
             ProposalStatus(kind: .failed, text: message)
             HStack(spacing: DS.Space.s) {
@@ -66,6 +66,10 @@ struct ProposalCard: View {
             HStack(spacing: DS.Space.s) {
                 ProposalStatus(kind: .done, text: message)
                 Spacer(minLength: DS.Space.s)
+                if proposal.kind == .gmailDraftCreate {
+                    Button("Open in Gmail", systemImage: "arrow.up.right") { GmailActions.openDrafts() }
+                        .buttonStyle(.dsQuiet(size: .small))
+                }
                 if proposal.undo != nil {
                     Button("Undo", systemImage: "arrow.uturn.backward", action: onUndo)
                         .buttonStyle(.dsQuiet(size: .small))

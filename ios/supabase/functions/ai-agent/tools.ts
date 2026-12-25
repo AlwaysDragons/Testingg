@@ -36,7 +36,10 @@ export type Rpc = { fn: string; args: Record<string, unknown> };
 // Reminder actions mirror a row the tool already wrote. Hevy and Calendar actions are proposals: nothing is written
 // here, and the app runs them only after the user taps Confirm on the card (the Hevy key never leaves the phone).
 export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete"
-  | LawnBrosActionType;
+  | LawnBrosActionType | GmailActionType;
+// Gmail (the user's own Google account, signed in on the phone; tokens never leave it). A draft is saved, or an email
+// sent, only after Confirm on the card; sending is its own card and can't be undone.
+export type GmailActionType = "gmail.draft.create" | "gmail.send";
 // Lawn Bros (the user's lawn care business; its data lives in the Lawn Bros Google Sheet backend, never in this database).
 // The phone runs these with the Lawn Bros app's own saves after Confirm. Messages are only ever opened prefilled, never sent.
 export type LawnBrosActionType =
@@ -171,6 +174,25 @@ const lbWhen = (i: { date?: string; time?: string }) => {
   }
   return [day, time].filter(Boolean).join(" ");
 };
+
+// ---- Gmail (device-only: the phone saves the draft or sends after Confirm) ----
+const gmailAddress = z.string().trim().max(320).refine((v) => /^[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+$/.test(v) || /^[^<>@,;]{1,100}<[^\s@<>,;]+@[^\s@<>,;]+\.[^\s@<>,;]+>$/.test(v), {
+  message: "Use an email address (name@example.com or Name <name@example.com>)",
+});
+const gmailMessageId = z.string().trim().regex(/^[A-Za-z0-9]{6,64}$/, { message: "Use the Gmail message id from Recent emails (the m: id, without m:)" });
+const gmailFields = {
+  to: z.array(gmailAddress).min(1).max(20).optional().describe("Recipients; leave out for a reply to go back to the sender"),
+  cc: z.array(gmailAddress).max(20).optional(),
+  subject: z.string().trim().max(300).optional().describe("Leave out for a reply (Re: the original subject)"),
+  body: z.string().trim().min(1).max(20000).describe("Plain text, written in the user's email style"),
+  reply_to_message_id: gmailMessageId.optional().describe("Reply in that email's thread (id from Recent emails)"),
+  to_name: z.string().trim().max(120).optional().describe("Who it's for, shown on the card"),
+};
+const gmailWho = (i: { to?: string[]; to_name?: string; reply_to_message_id?: string }) =>
+  i.to_name || (i.to?.length ? i.to.join(", ") : i.reply_to_message_id ? "the sender" : "");
+const gmailComplete = (i: { to?: string[]; subject?: string; reply_to_message_id?: string }) =>
+  Boolean(i.reply_to_message_id) || (Boolean(i.to?.length) && Boolean(i.subject));
+
 
 export const TOOLS = {
   create_area: tool({
@@ -899,6 +921,34 @@ export const TOOLS = {
       const where = { text: "a text", email: "an email", nextdoor: "a Nextdoor reply" }[i.channel];
       const who = i.to_name || i.customer;
       return { type: "lawnbros.draft_message", summary: `Open ${where}${who ? ` to ${quoted(who)}` : ""} with your draft (you press send)`, payload: payloadOf(i) };
+    },
+  }),
+
+  // ---- Gmail (device-only: proposed in chat; the phone saves the draft or sends only after Confirm) ----
+  gmail_create_draft: tool({
+    description: "Save an email as a draft in the user's Gmail, written in their email style (\"Email style\" in \"From the phone\"). Nothing is saved until the user taps Confirm; nothing is sent. For a reply pass reply_to_message_id (the m: id from Recent emails) and it is threaded under that email; to and subject may then be left out.",
+    schema: z.strictObject(gmailFields).refine(gmailComplete, { message: "A new email needs to and subject (or pass reply_to_message_id)" }),
+    propose: (i) => {
+      const who = gmailWho(i);
+      return {
+        type: "gmail.draft.create",
+        summary: `Save a Gmail draft${who ? ` to ${quoted(who)}` : ""}${i.subject ? `: ${quoted(i.subject)}` : ""}`,
+        payload: payloadOf(i),
+      };
+    },
+  }),
+
+  gmail_send: tool({
+    description: "Send an email from the user's Gmail. Only when the user clearly asks to send (not just draft). Pass draft_id to send a saved draft, or the same fields as gmail_create_draft. It is sent only after the user taps Confirm on the card, and a sent email can't be undone.",
+    schema: z.strictObject({
+      draft_id: z.string().trim().regex(/^[A-Za-z0-9_-]{4,64}$/).optional(),
+      ...gmailFields,
+      body: gmailFields.body.optional(),
+    }).refine((i) => i.draft_id || (i.body && gmailComplete(i)), { message: "Pass draft_id, or body with to and subject (or reply_to_message_id)" })
+      .refine((i) => !(i.draft_id && i.body), { message: "Pass draft_id or the email fields, not both" }),
+    propose: (i) => {
+      const who = gmailWho(i);
+      return { type: "gmail.send", summary: who ? `Send email to ${quoted(who)}?` : "Send your saved Gmail draft?", payload: payloadOf(i) };
     },
   }),
 } satisfies Record<string, ToolSpec<any>>;

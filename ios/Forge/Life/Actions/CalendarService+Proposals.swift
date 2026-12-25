@@ -96,7 +96,7 @@ extension CalendarService {
                 e.calendar = s.calendarId.flatMap { eventStore.calendar(withIdentifier: $0) } ?? eventStore.defaultCalendarForNewEvents
             }
             try eventStore.save(e, span: .thisEvent, commit: true)
-        case .renameWorkout, .renameRoutine, .lawnBros:
+        case .renameWorkout, .renameRoutine, .lawnBros, .gmailDraft:
             return
         }
         reload()

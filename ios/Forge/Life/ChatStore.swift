@@ -90,6 +90,8 @@ final class ChatStore {
     /// Called with the reply's device actions (EventKit writes happen on-device, Phase 5.5).
     /// On-device facts for the assistant (today's calendar, gym day). Calendar data never leaves the phone otherwise.
     @ObservationIgnored var deviceContext: @MainActor () -> String? = { nil }
+    /// Context for this message only (recent Gmail subjects when it's about email). Goes first so the 4,000 cap keeps it.
+    @ObservationIgnored var messageContext: @MainActor (String) async -> String? = { _ in nil }
     var onDeviceActions: [@MainActor ([AgentClient.DeviceAction]) async -> Void] = []
     /// Runs Hevy and Calendar proposals after Confirm (set up with the calendar and Hevy key in LifeRootView).
     @ObservationIgnored var proposalRunner: ProposalRunner?
@@ -374,7 +376,9 @@ final class ChatStore {
                 UserDefaults.standard.set(thread.uuidString, forKey: Self.threadKey)
             }
             try Task.checkCancellation()
-            let reply = try await AgentClient(supabase: client).send(message, deviceContext: deviceContext(),
+            let extra = await messageContext(message)
+            let context = [extra, deviceContext()].compactMap { $0 }.joined(separator: ". ")
+            let reply = try await AgentClient(supabase: client).send(message, deviceContext: context.isEmpty ? nil : context,
                                                                      threadId: threadsAvailable ? thread : nil, image: photo)
             sentPhoto = true
             for handler in onDeviceActions { await handler(reply.deviceActions) }
@@ -505,6 +509,7 @@ final class ChatStore {
         let code = (error as? URLError)?.code
         let uncertain = code == .timedOut || code == .networkConnectionLost || mayStillBeRunning(error)
         if creates && uncertain { return "Hevy may have saved it before the connection dropped. Check Hevy before trying again." }
+        if p.kind == .gmailSend && uncertain { return "Gmail may have sent it before the connection dropped. Check your Sent folder before trying again." }
         return proposalError(error)
     }
 
