@@ -13,6 +13,7 @@ struct HomeView: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
     @Environment(EverydayStore.self) private var everyday
+    @Environment(\.openURL) private var openURL
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
     @State private var nutritionArea: Area?
@@ -51,9 +52,11 @@ struct HomeView: View {
                         // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
                         TimelineView(.everyMinute) { context in
                             VStack(alignment: .leading, spacing: DS.Space.l) {
-                                let pick = rightNow
+                                let top = topActions
                                 RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
-                                             detail: briefing.today?.detail, pick: pick, onTapPick: { openPick(pick) })
+                                             detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts, actions: top,
+                                             tomorrow: tomorrowLine, calmLine: calendarOn ? "Free the rest of today" : "Nothing urgent",
+                                             onTap: openAction)
                                 if editing {
                                     HomeEditBar(editing: $editing) { showGallery = true }
                                 }
@@ -65,7 +68,7 @@ struct HomeView: View {
                                                  message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
                                         .dsCard()
                                 } else {
-                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: pick.covered, areaWide: areaWide, now: context.date,
+                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: top.reduce(into: Set<String>()) { $0.formUnion($1.covered) }, areaWide: areaWide, now: context.date,
                                                    open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
                                 }
                                 if !empty.isEmpty, !editing { emptyAreasRow(empty) }
@@ -168,6 +171,12 @@ struct HomeView: View {
         briefing.today?.text ?? Summaries.line(store.today)
     }
 
+    /// When the shown briefing was written, and whether the last refresh failed. Nothing for the local summary.
+    private var briefingStatus: String? {
+        guard let entry = briefing.today else { return nil }
+        return BriefingService.statusLine(createdAt: entry.createdAt, failedAt: briefing.lastFailure)
+    }
+
     // MARK: ••• menu: quick actions, areas, customize
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -262,27 +271,56 @@ struct HomeView: View {
         return ((pay.next?.shifts ?? []) + (pay.following?.shifts ?? [])).filter { $0.end > Date() }.sorted { $0.start < $1.start }
     }
 
-    private var overdueTasks: [WidgetTask] {
+    /// Today's open to-dos and reminders (overdue first), the same rows and counts as the Tasks widget.
+    private var todayTasks: TasksSnapshot {
         let isOpen: (UUID?) -> Bool = { id in id.flatMap { store.area($0) }.map(areaLock.isOpen) ?? true }
         return TasksSnapshot.build(items: store.items.filter { isOpen($0.areaId) }, reminders: store.reminders.filter { isOpen($0.areaId) },
-                                   metric: "all", now: Date(), calendar: .current, limit: 20).rows.filter(\.isOverdue)
+                                   metric: "all", now: Date(), calendar: .current, limit: 50)
     }
 
-    private var rightNow: RightNowPick {
+    private var overdueTasks: [WidgetTask] { todayTasks.rows.filter(\.isOverdue) }
+
+    private var gymArea: Area? { store.areas.first(where: { $0.kind == "gym" }) }
+    // Face ID-locked Gym, Money or Lawn Bros areas stay out of the card, like their widgets.
+    private var gymLocked: Bool { gymArea.map { !areaLock.isOpen($0) } ?? false }
+    private var moneyLocked: Bool { store.areas.first(where: { $0.kind == "finance" }).map { !areaLock.isOpen($0) } ?? false }
+    private var lawnBrosLocked: Bool { store.areas.first(where: LawnBrosView.handles).map { !areaLock.isOpen($0) } ?? false }
+
+    /// The top 3 things to do now across areas, each with one button.
+    private var topActions: [TopAction] {
         let now = Date()
-        // Face ID-locked Gym or Money areas stay out of the card, like their widgets.
-        let gymLocked = store.areas.first(where: { $0.kind == "gym" }).map { !areaLock.isOpen($0) } ?? false
-        let moneyLocked = store.areas.first(where: { $0.kind == "finance" }).map { !areaLock.isOpen($0) } ?? false
         let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) },
                                                        suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
                                                        target: nil, swap: nil, now: now, calendar: .current)
+        // The gym plan is the single source for today's workout; the next-workout suggestion is the fallback.
+        let workout: TopActions.Workout? = gymLocked ? nil
+            : GymPlan.recommended(model: model).map { TopActions.Workout(title: $0.title, reason: $0.reason) }
+            ?? gym.map { TopActions.Workout(title: "\($0.focus.display) day", reason: $0.reason) }
+        let lb = LawnBrosStore.shared
+        let leads = lb.isSignedIn && !lawnBrosLocked
+            ? LawnBrosSnapshot.build(openLeads: lb.openLeads, newQuotes: lb.newQuotes, jobs: [], now: now, calendar: .current).leads : []
         let weekday = Calendar.current.component(.weekday, from: now)
-        return RightNowPick.pick(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, overdue: overdueTasks, gym: gym,
-                                 isTrainingDay: model.trainingDays.contains(weekday), now: now, calendar: .current, hidePay: moneyLocked)
+        return TopActions.rank(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, tasks: todayTasks.rows, leads: leads,
+                               workout: workout, trainedToday: gym?.trainedToday ?? false, isTrainingDay: model.trainingDays.contains(weekday),
+                               now: now, calendar: .current, hidePay: moneyLocked)
     }
 
-    private func openPick(_ pick: RightNowPick) {
-        switch pick.target {
+    /// "Tomorrow: 8:00 AM YMCA shift".
+    private var tomorrowLine: String? {
+        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()
+        return TopActions.tomorrowLine(tomorrowEvents: calendarOn ? calendar.events(on: tomorrow) : nil, shifts: upcomingShifts,
+                                       now: Date(), calendar: .current)
+    }
+
+    /// Live numbers under the briefing; the AI text never carries counts.
+    private var liveFacts: [String] {
+        let t = todayTasks
+        let target = gymLocked ? nil : gymArea.map { GymTarget.effective(config: $0.config, trainingDays: model.trainingDays).value }
+        return TopActions.facts(workoutsThisWeek: model.analysis.workoutsThisWeek, gymTarget: target, overdue: t.overdue, dueToday: t.dueToday)
+    }
+
+    private func openAction(_ action: TopAction) {
+        switch action.target {
         case .event(let id): overviewTarget = .event(id)
         case .shift: widgetRoute = .paycheck
         case .task(let t):
@@ -290,8 +328,11 @@ struct HomeView: View {
             case .item(let id): overviewTarget = .item(id)
             case .reminder: overviewTarget = .reminders
             }
-        case .gym: if let g = store.areas.first(where: { $0.kind == "gym" }) { path.append(g.id) }
-        case .nothing: break
+        case .gym: if let g = gymArea { path.append(g.id) }
+        case .lawnBros: widgetRoute = .lawnBros
+        case .call(let phone):
+            let digits = phone.filter { $0.isNumber || $0 == "+" }
+            if let url = URL(string: "tel:" + digits) { openURL(url) }   // opens the phone app; nothing is sent
         }
     }
 
