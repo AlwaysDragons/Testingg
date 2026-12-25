@@ -65,6 +65,7 @@ struct Phase3LockAndLiveBundle: WidgetBundle {
         WorkoutsWeekWidget()
         ShiftLiveActivity()
         LawnJobLiveActivity()
+        WorkoutLiveActivity()
         Phase3ControlsBundle().body
     }
 }

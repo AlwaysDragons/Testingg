@@ -13,7 +13,7 @@ struct LBJobTimerButton: View {
                 if running {
                     await timer.stop()
                 } else {
-                    await timer.start(jobId: job.id, customer: job.customer, service: job.service)
+                    await timer.start(jobId: job.id, customer: job.customer, service: job.service, price: job.price)
                 }
                 DS.Haptics.success()
             }

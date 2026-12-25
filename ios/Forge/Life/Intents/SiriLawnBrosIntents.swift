@@ -178,7 +178,7 @@ struct SiriStartLawnTimerIntent: LiveActivityIntent {
         guard let j = picked else { return .result(dialog: "No open Lawn Bros job today to time.") }
         let who = SiriLawnPlan.who(j)
         if timer.isRunning(j.id) { return .result(dialog: IntentDialog(stringLiteral: "Already timing \(who)'s job.")) }
-        await timer.start(jobId: j.id, customer: j.customer, service: j.service)
+        await timer.start(jobId: j.id, customer: j.customer, service: j.service, price: j.price)
         return .result(dialog: IntentDialog(stringLiteral: "Timing \(who)'s \(j.service)."))
     }
 }

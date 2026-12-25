@@ -67,6 +67,9 @@ struct LawnJobLiveActivity: Widget {
                     Text("Lawn Bros job").font(.caption).foregroundStyle(.secondary)
                     Text(a.customer).font(.headline).privacySensitive()
                     Text(a.service).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    if let price = LiveActivityFormat.jobPrice(a.price) {
+                        Text(money3(price)).font(.subheadline.weight(.semibold)).monospacedDigit().privacySensitive()
+                    }
                 }
                 Spacer()
                 VStack(alignment: .trailing, spacing: 6) {
@@ -89,6 +92,9 @@ struct LawnJobLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.bottom) {
                     HStack {
                         Text(a.service).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        if let price = LiveActivityFormat.jobPrice(a.price) {
+                            Text(money3(price)).font(.caption.weight(.semibold)).monospacedDigit().privacySensitive()
+                        }
                         Spacer()
                         Button(intent: StopLawnJobTimerIntent()) { Label("Stop", systemImage: "stop.fill").font(.caption) }.tint(Self.tint)
                     }

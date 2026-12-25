@@ -29,5 +29,7 @@ struct LawnJobActivityAttributes: ActivityAttributes {
     /// First name only (customer details stay off the Lock Screen when locked).
     var customer: String
     var service: String
+    /// Job price, shown privacy-sensitive; nil when unknown (older activities decode without it).
+    var price: Double? = nil
 }
 #endif

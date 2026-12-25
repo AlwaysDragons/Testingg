@@ -77,7 +77,7 @@ final class LawnJobTimer {
         return v > 0 ? v : nil
     }
 
-    func start(jobId id: String, customer: String, service: String) async {
+    func start(jobId id: String, customer: String, service: String, price: Double? = nil) async {
         if jobId != nil { await stop() }
         let now = Date()
         jobId = id
@@ -85,7 +85,8 @@ final class LawnJobTimer {
         UserDefaults.standard.set(id, forKey: Keys.job)
         UserDefaults.standard.set(now, forKey: Keys.started)
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
-        let attrs = LawnJobActivityAttributes(jobId: id, customer: LawnBrosLogic.firstName(customer), service: service)
+        let attrs = LawnJobActivityAttributes(jobId: id, customer: LawnBrosLogic.firstName(customer), service: service,
+                                              price: LiveActivityFormat.jobPrice(price))
         _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: LawnJobActivityAttributes.ContentState(startedAt: now), staleDate: nil))
     }
 
