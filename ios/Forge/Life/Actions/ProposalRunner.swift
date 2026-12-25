@@ -1,7 +1,8 @@
 import Foundation
 
 /// Runs a chat proposal after you tap Confirm: Hevy through `HevyWriter` (key from the Keychain), Calendar through
-/// `CalendarService` (EventKit). After a Hevy write the existing Hevy sync runs so the change shows in the app.
+/// `CalendarService` (EventKit), Lawn Bros through `LawnBrosActions` (the Lawn Bros store's own saves).
+/// After a Hevy write the existing Hevy sync runs so the change shows in the app.
 @MainActor
 struct ProposalRunner {
     struct Outcome {
@@ -18,6 +19,7 @@ struct ProposalRunner {
     let afterHevy: @MainActor () async -> Void
 
     func run(_ p: ProposedAction) async throws -> Outcome {
+        if p.kind.isLawnBros { return try await Self.readable { try await LawnBrosActions.run(p) } }
         switch p.kind {
         case .calendarUpsert:
             let r = try await calendar.apply(upsert: p)
@@ -29,7 +31,14 @@ struct ProposalRunner {
             let out = try await runHevy(p)
             await afterHevy()
             return out
+        default:
+            throw CalendarService.ProposalError.other("This change can't run here.")
         }
+    }
+
+    /// Lawn Bros messages are written for people; the chat shows `ProposalError` text as it is.
+    private static func readable<T>(_ body: () async throws -> T) async throws -> T {
+        do { return try await body() } catch let e as LawnBrosActions.Failure { throw CalendarService.ProposalError.other(e.message) }
     }
 
     func undo(_ token: UndoToken) async throws {
@@ -46,6 +55,8 @@ struct ProposalRunner {
             let existing = try await w.routine(id)
             try await w.updateRoutine(id: id, body: HevyWriter.routineUpdateBody(existing: existing, title: title))
             await afterHevy()
+        case .lawnBros(let u):
+            try await Self.readable { try await LawnBrosActions.undo(u) }
         }
     }
 
@@ -120,7 +131,7 @@ struct ProposalRunner {
                                                                             folderId: p.payload["folder_id"]?.int, exercises: list))
             return Outcome(message: "Routine saved in Hevy", undo: nil)
 
-        case .calendarUpsert, .calendarDelete:
+        default:
             throw HevyWriter.WriteError.badResponse
         }
     }

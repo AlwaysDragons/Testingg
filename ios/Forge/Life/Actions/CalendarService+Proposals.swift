@@ -10,6 +10,8 @@ extension CalendarService {
         case calendarNotFound(String)
         case readOnly
         case badTimes
+        /// A readable message from another proposal runner (Lawn Bros), so the chat card shows it as written.
+        case other(String)
 
         var errorDescription: String? {
             switch self {
@@ -18,6 +20,7 @@ extension CalendarService {
             case .calendarNotFound(let name): return "There's no calendar named \"\(name)\" you can add to."
             case .readOnly: return "That calendar can't be changed from Forge."
             case .badTimes: return "That event needs a start time before its end."
+            case .other(let message): return message
             }
         }
     }
@@ -93,7 +96,7 @@ extension CalendarService {
                 e.calendar = s.calendarId.flatMap { eventStore.calendar(withIdentifier: $0) } ?? eventStore.defaultCalendarForNewEvents
             }
             try eventStore.save(e, span: .thisEvent, commit: true)
-        case .renameWorkout, .renameRoutine:
+        case .renameWorkout, .renameRoutine, .lawnBros:
             return
         }
         reload()
