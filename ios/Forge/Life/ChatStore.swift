@@ -19,8 +19,10 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var removed: [String] = []
     /// Hevy and Calendar changes waiting for Confirm (local only; they run on this phone).
     var proposals: [ProposedAction] = []
+    /// Web pages the reply cited (local only, like the cards; kept when the saved row replaces the line).
+    var sources: [ChatSource] = []
 
-    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty }
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
 }
@@ -34,6 +36,7 @@ extension ChatMessage {
         undone = old.undone
         removed = old.removed
         proposals = old.proposals
+        sources = old.sources
     }
 }
 
@@ -358,6 +361,7 @@ final class ChatStore {
             line.changes = reply.changes ?? []
             line.created = reply.created ?? []
             line.proposals = ProposedAction.from(reply.deviceActions)
+            line.sources = ChatSource.cleaned(reply.sources ?? [])
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
             line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)

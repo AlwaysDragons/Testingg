@@ -13,6 +13,8 @@ struct AgentClient {
         var changes: [ChangeCard]? = nil
         /// Rows the turn added, for Undo. Changes to existing rows are not in it.
         var created: [CreatedRow]? = nil
+        /// Web pages the reply used (Claude web search). Nil from a server without web search.
+        var sources: [ChatSource]? = nil
     }
 
     /// A result card under a reply: what kind of row, what happened to it, its title and its own time.
@@ -102,5 +104,49 @@ struct AgentClient {
         // Edge Functions can run ~150 s; a long multi-tool turn shouldn't time out on the phone first.
         let data = try await supabase.invoke("ai-agent", body: body, timeout: 150, headers: Self.keyHeader)
         return try await supabase.decode(Reply.self, from: data)
+    }
+}
+
+/// A web page an assistant reply cites (`sources` in the ai-agent response): shown as numbered chips
+/// under the reply. A source without a title shows its address.
+struct ChatSource: Codable, Hashable, Sendable {
+    let title: String
+    let url: String
+
+    init(title: String, url: String) {
+        self.title = title
+        self.url = url
+    }
+
+    enum CodingKeys: String, CodingKey { case title, url }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        url = try c.decode(String.self, forKey: .url)
+        let t = (try? c.decodeIfPresent(String.self, forKey: .title))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        title = t.isEmpty ? url : t
+    }
+
+    /// Only web links open (http and https).
+    var link: URL? {
+        guard let u = URL(string: url), let scheme = u.scheme?.lowercased(), scheme == "http" || scheme == "https", u.host != nil else { return nil }
+        return u
+    }
+
+    /// "nytimes.com" from "https://www.nytimes.com/2026/…"; the raw text when it isn't a web link.
+    var domain: String {
+        guard let host = link?.host?.lowercased() else { return url }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+
+    /// Each page once, in the order given, keeping only web links. At most `limit`.
+    static func cleaned(_ sources: [ChatSource], limit: Int = 8) -> [ChatSource] {
+        var seen = Set<String>()
+        var out: [ChatSource] = []
+        for s in sources where s.link != nil && seen.insert(s.url).inserted {
+            out.append(s)
+            if out.count == limit { break }
+        }
+        return out
     }
 }
