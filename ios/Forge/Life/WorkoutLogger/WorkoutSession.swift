@@ -314,8 +314,8 @@ final class WorkoutSession {
     private func pushLiveActivity(exercise: String? = nil) {
         guard Self.isAppProcess, let w = workout else { return }
         let current = exercise ?? LiveWorkoutEngine.currentExercise(w)?.title
-        ForgeLiveActivity.updateWorkout(exercise: current, setsDone: WorkoutLogMath.doneSets(w),
-                                        totalSets: WorkoutLogMath.totalSets(w), restEndsAt: restEndsAt)
+        // Set text, "Set 2 of 3" and the next open set id feed the Lock Screen "Log set" button.
+        ForgeLiveActivity.updateWorkout(from: w, restEndsAt: restEndsAt, exercise: current)
     }
 
     // MARK: Finish → Hevy
