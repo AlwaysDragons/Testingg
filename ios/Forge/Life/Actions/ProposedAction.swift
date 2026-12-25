@@ -27,6 +27,9 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case lbGoalSet = "lawnbros.goal.set"
         /// Opens Messages, Mail or the Nextdoor post with the words filled in. Never sends.
         case lbDraftMessage = "lawnbros.draft_message"
+        // Gmail (Life/Gmail): a draft saved in your Gmail, or an email sent, only after Confirm.
+        case gmailDraftCreate = "gmail.draft.create"
+        case gmailSend = "gmail.send"
 
         var isHevy: Bool { rawValue.hasPrefix("hevy.") }
         var isLawnBros: Bool { rawValue.hasPrefix("lawnbros.") }
@@ -95,6 +98,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .lbReviewDelete: return "Delete a Lawn Bros review"
         case .lbGoalSet: return "Set the Lawn Bros goal"
         case .lbDraftMessage: return "Open a drafted message (you press send)"
+        case .gmailDraftCreate: return "Save a Gmail draft"
+        case .gmailSend: return "Send this email?"
         }
     }
 
@@ -133,6 +138,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .calendarUpsert: return "calendar"
         case .calendarDelete: return "calendar.badge.minus"
         case .lbDraftMessage: return "square.and.pencil"
+        case .gmailDraftCreate: return "envelope"
+        case .gmailSend: return "paperplane"
         case .lbJobDelete, .lbQuoteDelete, .lbLeadDelete, .lbReviewDelete: return "trash"
         case .lbJobUpsert, .lbJobStatus, .lbJobRepeat, .lbMarkPastDone, .lbQuoteAdd, .lbQuoteUpdate, .lbLeadStage,
              .lbLeadTest, .lbCustomerOneTime, .lbReviewUpsert, .lbGoalSet:
@@ -171,6 +178,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
             // The words you'll send, so you can read them before Messages opens.
             guard let body = string("body") else { return nil }
             return body.count > 140 ? String(body.prefix(139)) + "…" : body
+        case .gmailDraftCreate, .gmailSend:
+            return GmailCardText.detail(self)
         case .lbJobUpsert:
             var parts: [String] = []
             if let s = string("service") { parts.append(s) }
@@ -243,6 +252,8 @@ enum UndoToken: Hashable, Sendable {
     case renameRoutine(id: String, title: String)
     /// A Lawn Bros change: put it back with the Lawn Bros store's own saves.
     case lawnBros(LBUndo)
+    /// A Gmail draft this app just saved: delete it.
+    case gmailDraft(id: String)
 }
 
 /// How to reverse a confirmed Lawn Bros proposal (only where the store makes it cheap).

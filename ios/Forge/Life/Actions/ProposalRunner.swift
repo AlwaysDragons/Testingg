@@ -22,6 +22,7 @@ struct ProposalRunner {
 
     func run(_ p: ProposedAction) async throws -> Outcome {
         if p.kind.isLawnBros { return try await Self.readable { try await LawnBrosActions.run(p) } }
+        if p.kind.isGmail { return try await GmailActions.run(p) }
         switch p.kind {
         case .calendarUpsert:
             let r = try await calendar.apply(upsert: p)
@@ -59,6 +60,8 @@ struct ProposalRunner {
             await afterHevy()
         case .lawnBros(let u):
             try await Self.readable { try await LawnBrosActions.undo(u) }
+        case .gmailDraft(let id):
+            try await GmailActions.undo(draftId: id)
         }
     }
 
