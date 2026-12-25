@@ -17,6 +17,8 @@ struct ProposalRunner {
     let templates: @MainActor () -> [HevyExerciseTemplate]
     /// The existing Hevy sync (and anything that should refresh after it).
     let afterHevy: @MainActor () async -> Void
+    /// Exercise title → template id from your Hevy workouts (covers custom exercises).
+    var history: @MainActor () -> [String: String] = { [:] }
 
     func run(_ p: ProposedAction) async throws -> Outcome {
         if p.kind.isLawnBros { return try await Self.readable { try await LawnBrosActions.run(p) } }
@@ -67,8 +69,15 @@ struct ProposalRunner {
         var library = templates()
         // Template ids only need the library when a title was given.
         let needsLibrary = p.exercises.contains { ($0["exercise_template_id"]?.string ?? "").isEmpty }
+        let past = history()
         if needsLibrary && library.isEmpty { library = try await HevyClient(apiKey: writer.apiKey).allTemplates() }
-        return try HevyWriter.exercises(from: p.exercises, templates: library, routine: routine)
+        do {
+            return try HevyWriter.exercises(from: p.exercises, templates: library, history: past, routine: routine)
+        } catch HevyWriter.WriteError.unknownExercise(_) {
+            // The cached library can be partial: load the whole library once and try again.
+            library = try await HevyClient(apiKey: writer.apiKey).allTemplates()
+            return try HevyWriter.exercises(from: p.exercises, templates: library, history: past, routine: routine)
+        }
     }
 
     private func runHevy(_ p: ProposedAction) async throws -> Outcome {

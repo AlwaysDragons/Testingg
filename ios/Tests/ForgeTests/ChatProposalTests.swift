@@ -179,6 +179,17 @@ final class ChatProposalTests: XCTestCase {
         XCTAssertEqual(HevyWriter.hevyTime("2026-12-23T18:00:00-05:00"), "2026-12-23T23:00:00Z")
     }
 
+    func testExerciseTitlesMatchLooselyAndFromHistory() {
+        func t(_ id: String, _ title: String) -> HevyExerciseTemplate {
+            HevyExerciseTemplate(id: id, title: title, type: nil, primaryMuscleGroup: nil, secondaryMuscleGroups: nil, isCustom: nil)
+        }
+        let lib = [t("A", "Triceps Pushdown"), t("B", "Seated Cable Row - V Grip (Cable)"), t("C", "Squat (Barbell)"), t("D", "Squat (Smith Machine)")]
+        XCTAssertEqual(HevyWriter.resolveTemplate(title: "Seated Cable Row – V Grip (Cable) ", in: lib), "B")   // dash and space differences
+        XCTAssertEqual(HevyWriter.resolveTemplate(title: "Seated Cable Row", in: lib), "B")                       // only one has all the words
+        XCTAssertEqual(HevyWriter.resolveTemplate(title: "Triceps Pushdown (Cable - Straight Bar)", in: [], history: ["Triceps Pushdown (Cable - Straight Bar)": "X"]), "X")
+        XCTAssertNil(HevyWriter.resolveTemplate(title: "Squat", in: lib))                                         // still never guesses
+    }
+
     func testExerciseTitlesResolveToTemplates() throws {
         let lib = [HevyExerciseTemplate(id: "79D0BB3A", title: "Bench Press (Barbell)", type: nil, primaryMuscleGroup: nil, secondaryMuscleGroups: nil, isCustom: nil),
                    HevyExerciseTemplate(id: "D04AC939", title: "Squat (Barbell)", type: nil, primaryMuscleGroup: nil, secondaryMuscleGroups: nil, isCustom: nil),

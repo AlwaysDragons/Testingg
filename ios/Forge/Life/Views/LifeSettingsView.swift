@@ -5,6 +5,7 @@ struct LifeSettingsView: View {
     @Environment(LifeStore.self) private var store
     @Environment(CloudSync.self) private var cloud
     @Environment(AppModel.self) private var model
+    @AppStorage(ChatStore.hevyAutoApplyKey) private var hevyAutoApply = false
     @Environment(EverydayStore.self) private var everyday
     @Environment(AdminStore.self) private var admin
     @Environment(ReminderSync.self) private var reminderSync
@@ -59,6 +60,13 @@ struct LifeSettingsView: View {
                     }
                     NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
                     NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
+                    Toggle(isOn: $hevyAutoApply) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apply Hevy changes right away")
+                            Text("Skips Confirm for workouts and routines. Calendar and Lawn Bros still ask.")
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        }
+                    }
                 } header: { Text("Assistant") }
                 .listRowBackground(DS.Palette.surface)
 

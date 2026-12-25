@@ -234,22 +234,42 @@ struct HevyWriter {
         ["routine": ["title": title, "folder_id": value(folderId), "notes": value(notes), "exercises": exercises] as [String: Any]]
     }
 
-    /// The exercise library entry for a title: exact match first (case-insensitive), else the only one containing it.
-    static func resolveTemplate(title: String, in templates: [HevyExerciseTemplate]) -> String? {
-        let q = title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    /// Lowercased words only: dashes, parentheses and extra spaces don't stop a match
+    /// ("Seated Cable Row – V Grip (Cable) " == "seated cable row - v grip (cable)").
+    static func normalizedTitle(_ s: String) -> String {
+        let mapped = s.lowercased().map { c -> Character in c.isLetter || c.isNumber ? c : " " }
+        return String(mapped).split(separator: " ").joined(separator: " ")
+    }
+
+    /// The exercise library entry for a title. `history` adds title → template id pairs from your own workouts
+    /// (custom exercises the library list may lack). Order: same words, then the only entry containing all the
+    /// words, then a clear best match. Two equally good entries → nil (never guess).
+    static func resolveTemplate(title: String, in templates: [HevyExerciseTemplate], history: [String: String] = [:]) -> String? {
+        let q = normalizedTitle(title)
         guard !q.isEmpty else { return nil }
-        if let exact = templates.first(where: { $0.title.lowercased() == q }) { return exact.id }
-        let partial = templates.filter { $0.title.lowercased().contains(q) }
-        return partial.count == 1 ? partial[0].id : nil
+        let pairs = templates.map { ($0.id, normalizedTitle($0.title)) } + history.map { ($0.value, normalizedTitle($0.key)) }
+        func unique(_ ids: [String]) -> String? { let set = Set(ids); return set.count == 1 ? set.first : nil }
+        if let id = unique(pairs.filter { $0.1 == q }.map(\.0)) { return id }
+        let words = Set(q.split(separator: " "))
+        if let id = unique(pairs.filter { words.isSubset(of: Set($0.1.split(separator: " "))) }.map(\.0)) { return id }
+        // Clear best overlap (e.g. "Triceps Pushdown (Cable - Straight Bar)" vs "Triceps Pushdown (Cable)").
+        let scored = pairs.map { pair -> (String, Double) in
+            let w = Set(pair.1.split(separator: " "))
+            let inter = Double(words.intersection(w).count), union = Double(words.union(w).count)
+            return (pair.0, union == 0 ? 0 : inter / union)
+        }.sorted { $0.1 > $1.1 }
+        guard let best = scored.first, best.1 >= 0.6 else { return nil }
+        let runnerUp = scored.first { $0.0 != best.0 }?.1 ?? 0
+        return best.1 - runnerUp >= 0.15 ? best.0 : nil
     }
 
     /// Exercises from the assistant's payload, with titles turned into template ids. Throws on a title it can't match.
-    static func exercises(from payload: [JSONValue], templates: [HevyExerciseTemplate], routine: Bool) throws -> [[String: Any]] {
+    static func exercises(from payload: [JSONValue], templates: [HevyExerciseTemplate], history: [String: String] = [:], routine: Bool) throws -> [[String: Any]] {
         try payload.map { e in
             var raw = e.anyValue as? [String: Any] ?? [:]
             if (raw["exercise_template_id"] as? String)?.isEmpty ?? true {
                 let title = (raw["title"] as? String) ?? ""
-                guard let id = resolveTemplate(title: title, in: templates) else { throw WriteError.unknownExercise(title) }
+                guard let id = resolveTemplate(title: title, in: templates, history: history) else { throw WriteError.unknownExercise(title) }
                 raw["exercise_template_id"] = id
             }
             return exerciseBody(raw, routine: routine)

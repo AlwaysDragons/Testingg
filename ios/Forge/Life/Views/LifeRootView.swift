@@ -192,7 +192,12 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             // Confirmed Hevy / Calendar changes run on this phone: Hevy key from the Keychain, EventKit via CalendarService.
             chat.proposalRunner = ProposalRunner(calendar: calendar, hevyKey: { model.hevyKey },
                                                  templates: { Array(model.templates.values) },
-                                                 afterHevy: { await model.refreshAll(); await store.reloadAll() })
+                                                 afterHevy: { await model.refreshAll(); await store.reloadAll() },
+                                                 history: {
+                                                     var map: [String: String] = [:]
+                                                     for w in model.workouts { for e in w.exercises { if let id = e.exerciseTemplateId { map[e.title] = id } } }
+                                                     return map
+                                                 })
             store.onTableChange = [{ tables in
                 WidgetBridge.update(store: store, model: model, briefing: briefing.today?.text)
                 if tables.contains("ai_messages") { Task { await chat.reload() } }

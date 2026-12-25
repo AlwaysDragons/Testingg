@@ -365,6 +365,10 @@ final class ChatStore {
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
             line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)
+            // Settings → Assistant → "Apply Hevy changes right away": run Hevy proposals without waiting for Confirm.
+            if UserDefaults.standard.bool(forKey: Self.hevyAutoApplyKey) {
+                for p in line.proposals where p.kind.isHevy { await confirm(line.id, p.id) }
+            }
             if let thread, let i = threads.firstIndex(where: { $0.id == thread }) {
                 var moved = threads.remove(at: i)
                 moved.updatedAt = Date()
@@ -444,6 +448,8 @@ final class ChatStore {
     }
 
     /// True while the card can still run (waiting or failed): a second tap during a run is ignored.
+    nonisolated static let hevyAutoApplyKey = "chat.hevyAutoApply"
+
     func canConfirm(_ messageId: UUID, _ proposalId: String) -> Bool {
         guard let p = proposal(messageId, proposalId) else { return false }
         switch p.state { case .pending, .failed: return true; default: return false }
