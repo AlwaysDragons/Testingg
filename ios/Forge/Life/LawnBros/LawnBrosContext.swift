@@ -115,7 +115,7 @@ enum LawnBrosContext {
         let s = LawnBrosLogic.season(year, jobs: jobs, today: today)
         let month = max(0, min(11, (Int(today.dropFirst(5).prefix(2)) ?? 1) - 1))
         var money = "Money: this month earned \(LawnBrosLogic.money(s.months[month].earned)), season \(year) earned \(LawnBrosLogic.money(s.earned)) from \(s.done) completed jobs"
-        if s.ahead > 0 { money += ", booked ahead \(LawnBrosLogic.money(s.booked)) (\(s.ahead) jobs)" }
+        if s.ahead > 0 { money += ", booked ahead \(LawnBrosLogic.money(s.booked)) (" + SiriSpeech.count(s.ahead, "job") + ")" }
         if goal > 0 { money += ", goal \(LawnBrosLogic.money(goal))" }
         parts.append(money)
 

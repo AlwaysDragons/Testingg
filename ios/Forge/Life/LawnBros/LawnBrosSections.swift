@@ -480,8 +480,9 @@ struct LBMoneySections: View {
                 ForEach(LawnBrosLogic.seasons(lb.jobs), id: \.self) { Text($0 + " season").tag($0) }
             }
             .pickerStyle(.menu)
-            StatView(value: LawnBrosLogic.money(s.profit), label: "Profit " + year,
-                     secondary: LawnBrosLogic.money(s.earned) + " earned" + (s.costs > 0 ? " − " + LawnBrosLogic.money(s.costs) + " costs" : ", no costs logged"))
+            // "Profit" only once costs are logged; before that it's what was earned (calling it profit overstates it).
+            StatView(value: LawnBrosLogic.money(s.costs > 0 ? s.profit : s.earned), label: (s.costs > 0 ? "Profit " : "Earned ") + year,
+                     secondary: s.costs > 0 ? LawnBrosLogic.money(s.earned) + " earned − " + LawnBrosLogic.money(s.costs) + " costs" : "No costs logged yet")
                 .padding(.vertical, DS.Space.xs)
         }
         .listRowBackground(DS.Palette.surface)
@@ -490,11 +491,11 @@ struct LBMoneySections: View {
 
         Section {
             ListRow(title: "Jobs done", subtitle: "\(Int(s.hours.rounded())) hours logged") { RowValue(text: "\(s.done)") }
-            ListRow(title: "Booked ahead", subtitle: "\(s.ahead) job\(s.ahead == 1 ? "" : "s") scheduled") { RowValue(text: LawnBrosLogic.money(s.booked)) }
+            ListRow(title: "Booked ahead", subtitle: "\(SiriSpeech.count(s.ahead, "job")) scheduled") { RowValue(text: LawnBrosLogic.money(s.booked)) }
             ListRow(title: "Per hour", subtitle: "From each job's minutes on site") { RowValue(text: s.perHour > 0 ? LawnBrosLogic.money(s.perHour) + "/hr" : "—") }
             ListRow(title: "Average job") { RowValue(text: s.done > 0 ? LawnBrosLogic.money(s.average) : "—") }
             if prev.earned > 0 {
-                ListRow(title: "vs \(prev.year) season", subtitle: LawnBrosLogic.money(prev.earned) + " earned, \(prev.done) jobs") {
+                ListRow(title: "vs \(prev.year) season", subtitle: LawnBrosLogic.money(prev.earned) + " earned, " + SiriSpeech.count(prev.done, "job")) {
                     RowValue(text: "\(Int(((s.earned + s.booked) / prev.earned * 100).rounded()))%")
                 }
             }
