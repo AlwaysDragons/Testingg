@@ -107,6 +107,17 @@ struct LBTodaySections: View {
         } header: { SectionHeader(title: "Today", actionTitle: "All jobs") { tab = .jobs } }
         .listRowBackground(DS.Palette.surface)
 
+        // Route day: today's jobs (plus any extras) in driving order.
+        Section {
+            Button { open(.routeDay) } label: {
+                ListRow(title: "Route day",
+                        subtitle: todays.isEmpty ? "Plan stops in driving order" : "\(todays.filter(\.isActive).count) stop\(todays.filter(\.isActive).count == 1 ? "" : "s") today in driving order",
+                        symbol: "map", accent: accent)
+            }
+            .buttonStyle(.plain)
+        }
+        .listRowBackground(DS.Palette.surface)
+
         if !upcoming.isEmpty {
             Section {
                 ForEach(upcoming) { j in Button { open(.job(j.id)) } label: { LBJobRow(job: j, showDay: true) }.buttonStyle(.plain) }

@@ -73,6 +73,7 @@ struct LawnBrosView: View {
                     Button("New job", systemImage: "calendar.badge.plus") { open(.editJob(LBJob.new(date: LawnBrosLogic.addDays(lb.today, 0), assigned: [lb.who.isEmpty ? "raoul" : lb.who]), isNew: true)) }
                     Button("Add lead", systemImage: "person.badge.plus") { open(.addLead) }
                     Button("Send a quote", systemImage: "dollarsign") { open(.sendQuote(nil)) }
+                    Button("Route day", systemImage: "map") { open(.routeDay) }
                 } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
                 .accessibilityLabel("Add")
             }
@@ -120,6 +121,8 @@ enum LBSheet: Identifiable {
     case cleanupLeads
     /// Open Nextdoor and new website leads (a lead alert for several leads opens this).
     case openLeads
+    /// A day's jobs in driving order (Route day).
+    case routeDay
 
     var id: String {
         switch self {
@@ -134,6 +137,7 @@ enum LBSheet: Identifiable {
         case .availability: return "availability"
         case .cleanupLeads: return "cleanupLeads"
         case .openLeads: return "openLeads"
+        case .routeDay: return "routeDay"
         }
     }
 }
@@ -155,6 +159,7 @@ struct LBSheetView: View {
         case .availability: LBAvailabilitySheet(accent: accent)
         case .cleanupLeads: LBCleanupLeadsSheet()
         case .openLeads: LBOpenLeadsSheet(accent: accent)
+        case .routeDay: LBRouteDaySheet(accent: accent)
         }
     }
 }

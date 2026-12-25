@@ -53,6 +53,7 @@ targets:
             CFBundleURLSchemes: [forge]
         NSCalendarsFullAccessUsageDescription: Forge shows your events in Today and, only when you approve, adds planned time blocks.
         NSRemindersFullAccessUsageDescription: Forge syncs the Reminders lists you choose with your dashboard, both ways.
+        NSLocationWhenInUseUsageDescription: Forge uses your location only while you plan a Lawn Bros route day, to start the route where you are.
     entitlements:
       path: Support/Xcode.entitlements
       properties:
