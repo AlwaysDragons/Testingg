@@ -1,75 +1,33 @@
 import SwiftUI
 
-/// Finish: title, duration / volume / sets, records beaten, description, then Save → Hevy.
-/// If Hevy doesn't take it, the workout stays saved in Forge with Retry (Gym → Today).
+/// Finish: title, sets / time / volume, unchecked sets that won't be saved, records, description, then Save.
+/// Short workouts (under 5 minutes or under 3 sets) ask first: Count it, Save without counting, Discard or
+/// Keep training. Saving always ends on a visible result: saved, or not saved yet with Retry (the workout is
+/// kept in Forge and retries automatically).
 struct FinishWorkoutView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var title = ""
     @State private var note = ""
     @State private var endedAt = Date()
-    @State private var saving = false
+    @State private var snapshot: LoggedWorkout?
+    @State private var phase: Phase = .review
+    @State private var savedUncounted = false
+    @State private var confirmDiscard = false
+
+    enum Phase: Equatable { case review, saving, saved, failed(String) }
+
+    private var accent: Color { LiveWorkoutStyle.accent }
 
     var body: some View {
         let session = WorkoutSession.shared
         NavigationStack {
             Form {
-                if let w = session.workout {
-                    let prs = WorkoutLogMath.prs(w, history: model.workouts)
-                    let unsendable = WorkoutLogMath.unsendable(w)
-                    let unchecked = WorkoutLogMath.totalSets(w) - WorkoutLogMath.doneSets(w)
-                    Section {
-                        TextField("Workout title", text: $title)
-                            .font(DS.Typo.title)
-                    }
-                    .listRowBackground(DS.Palette.surface)
-                    Section {
-                        HStack(alignment: .top) {
-                            stat("Duration", WorkoutLogMath.clock(Int(endedAt.timeIntervalSince(w.startedAt))))
-                            stat("Volume", "\(Progression.format(WorkoutLogMath.volume(w).rounded())) \(w.lbs ? "lb" : "kg")")
-                            stat("Sets", "\(WorkoutLogMath.doneSets(w))")
-                        }
-                    } footer: {
-                        if unchecked > 0 { Text("\(unchecked) unchecked \(unchecked == 1 ? "set isn't" : "sets aren't") saved.") }
-                    }
-                    .listRowBackground(DS.Palette.surface)
-                    if !prs.isEmpty {
-                        Section {
-                            ForEach(prs) { pr in
-                                ListRow(title: pr.exercise, subtitle: pr.kind.rawValue, symbol: "trophy", accent: DS.Palette.positive) {
-                                    RowValue(text: prText(pr, lbs: w.lbs), color: DS.Palette.positive)
-                                }
-                            }
-                        } header: { SectionHeader(title: "Records") }
-                        .listRowBackground(DS.Palette.surface)
-                    }
-                    Section {
-                        TextField("How did it go? (optional)", text: $note, axis: .vertical)
-                            .lineLimit(2...6)
-                    } header: { SectionHeader(title: "Description") }
-                    .listRowBackground(DS.Palette.surface)
-                    Section {
-                        Button {
-                            saving = true
-                            Task {
-                                await session.finish(title: title, description: note, model: model)
-                                saving = false
-                                dismiss()
-                            }
-                        } label: { Text(model.hasHevy ? "Save to Hevy" : "Save") }
-                        .buttonStyle(.dsPrimary(DS.Palette.area(.gym)))
-                        .dsLoading(saving)
-                        .disabled(WorkoutLogMath.doneSets(w) == 0)
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
-                    } footer: {
-                        if WorkoutLogMath.doneSets(w) == 0 {
-                            Text("Check at least one set to save.")
-                        } else if !model.hasHevy {
-                            Text("Add your Hevy API key in Settings. Until then the workout is kept in Forge with Retry.")
-                        } else if !unsendable.isEmpty {
-                            Text("Not in your Hevy library, so left out: \(unsendable.joined(separator: ", ")).")
-                        }
+                if let w = snapshot ?? session.workout {
+                    switch phase {
+                    case .saved: savedSection
+                    case .failed(let message): failedSection(message, workout: w)
+                    case .review, .saving: review(w)
                     }
                 }
             }
@@ -78,16 +36,204 @@ struct FinishWorkoutView: View {
             .navigationTitle("Finish workout")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() }.disabled(saving) }
+                if phase == .review {
+                    ToolbarItem(placement: .cancellationAction) { Button("Back") { dismiss() } }
+                }
             }
-            .interactiveDismissDisabled(saving)
+            .interactiveDismissDisabled(phase == .saving)
+            .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                Button("Discard workout", role: .destructive) {
+                    session.discard()
+                    dismiss()
+                }
+                Button("Keep training", role: .cancel) {}
+            } message: {
+                Text("Nothing is saved to Hevy.")
+            }
             .onAppear {
                 endedAt = Date()
+                if snapshot == nil { snapshot = session.workout }
                 if title.isEmpty, let w = session.workout {
                     title = WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle)
                 }
             }
+            .onDisappear {
+                // Saved or handed off: close the live screen too.
+                if session.workout == nil { session.isPresented = false }
+            }
         }
+    }
+
+    // MARK: Review
+
+    @ViewBuilder
+    private func review(_ w: LoggedWorkout) -> some View {
+        let prs = WorkoutLogMath.prs(w, history: model.workouts)
+        let unsendable = WorkoutLogMath.unsendable(w)
+        let done = WorkoutLogMath.doneSets(w)
+        let unchecked = WorkoutLogMath.totalSets(w) - done
+        let tiny = WorkoutFinishMath.isTiny(w, endedAt: endedAt)
+        let saving = phase == .saving
+
+        Section {
+            TextField("Workout title", text: $title).font(DS.Typo.title)
+        }
+        .listRowBackground(DS.Palette.surface)
+
+        Section {
+            HStack(alignment: .top) {
+                stat("Sets", "\(done)")
+                stat("Time", WorkoutLogMath.clock(Int(endedAt.timeIntervalSince(w.startedAt))))
+                stat("Volume", "\(LiveWorkoutEngine.grouped(WorkoutLogMath.volume(w))) \(w.lbs ? "lb" : "kg")")
+            }
+            if unchecked > 0 {
+                Label("\(SiriSpeech.count(unchecked, "unchecked set")) won't be saved", systemImage: "exclamationmark.circle")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.warning)
+            }
+            if !unsendable.isEmpty {
+                Label("Not in your Hevy library, so left out: \(unsendable.joined(separator: ", "))", systemImage: "exclamationmark.circle")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.warning)
+            }
+        }
+        .listRowBackground(DS.Palette.surface)
+
+        if !prs.isEmpty {
+            Section {
+                ForEach(prs) { pr in
+                    ListRow(title: pr.exercise, subtitle: pr.kind.rawValue, symbol: "trophy", accent: accent) {
+                        RowValue(text: prText(pr, lbs: w.lbs), color: accent)
+                    }
+                }
+            } header: { SectionHeader(title: "Records") }
+            .listRowBackground(DS.Palette.surface)
+        }
+
+        Section {
+            TextField("How did it go? (optional)", text: $note, axis: .vertical).lineLimit(2...6)
+        } header: { SectionHeader(title: "Description") }
+        .listRowBackground(DS.Palette.surface)
+
+        if done == 0 {
+            Section {
+                Text("Log at least one set to save.").font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary)
+                Button("Keep training") { dismiss() }.buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                Button("Discard workout", role: .destructive) { confirmDiscard = true }
+                    .buttonStyle(.dsQuiet(DS.Palette.critical))
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            }
+            .listRowBackground(DS.Palette.surface)
+        } else if tiny {
+            Section {
+                Button { save(uncounted: false) } label: { Text("Count it") }
+                    .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+                    .dsLoading(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                Button { save(uncounted: true) } label: { Text("Save without counting") }
+                    .buttonStyle(.dsSecondary(accent))
+                    .disabled(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                Button("Discard", role: .destructive) { confirmDiscard = true }
+                    .buttonStyle(.dsQuiet(DS.Palette.critical))
+                    .disabled(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                Button("Keep training") { dismiss() }
+                    .buttonStyle(.dsQuiet(DS.Palette.primary))
+                    .disabled(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            } header: {
+                SectionHeader(title: "Short workout")
+            } footer: {
+                Text("Under 5 minutes or under 3 sets. Save without counting keeps it in Hevy but out of your streaks and stats.")
+            }
+        } else {
+            Section {
+                Button { save(uncounted: false) } label: { Text(model.hasHevy ? "Save to Hevy" : "Save") }
+                    .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+                    .dsLoading(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+                Button("Keep training") { dismiss() }
+                    .buttonStyle(.dsQuiet(DS.Palette.primary))
+                    .disabled(saving)
+                    .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            } footer: {
+                if !model.hasHevy {
+                    Text("Add your Hevy API key in Settings. Until then the workout is kept in Forge and retried.")
+                }
+            }
+        }
+    }
+
+    // MARK: Results
+
+    private var savedSection: some View {
+        Section {
+            VStack(spacing: DS.Space.s) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.largeTitle.weight(.semibold))
+                    .foregroundStyle(accent)
+                    .accessibilityHidden(true)
+                Text(savedUncounted ? "Saved to Hevy, not counted" : "Saved to Hevy").font(DS.Typo.title)
+                Text(title).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary)
+            }
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, DS.Space.l)
+            .accessibilityElement(children: .combine)
+            Button("Done") { close() }
+                .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        }
+        .listRowBackground(DS.Palette.surface)
+    }
+
+    private func failedSection(_ message: String, workout w: LoggedWorkout) -> some View {
+        let session = WorkoutSession.shared
+        return Section {
+            VStack(alignment: .leading, spacing: DS.Space.s) {
+                Label("Not in Hevy yet", systemImage: "exclamationmark.icloud")
+                    .font(DS.Typo.bodyEmphasis)
+                    .foregroundStyle(DS.Palette.warning)
+                Text(message).font(DS.Typo.secondary)
+                Text("Your workout is kept in Forge. It retries on its own when you're back online, and from Gym → Today.")
+                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            .padding(.vertical, DS.Space.xs)
+            .accessibilityElement(children: .combine)
+            Button("Retry") {
+                guard let item = session.pending.first(where: { $0.id == w.id }) else { phase = .saved; return }
+                phase = .saving
+                Task {
+                    let ok = await session.retry(item, model: model)
+                    phase = ok ? .saved : .failed(session.saveError ?? "Hevy didn't take it.")
+                }
+            }
+            .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+            .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+            Button("Close") { close() }
+                .buttonStyle(.dsQuiet(DS.Palette.primary))
+                .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
+        }
+        .listRowBackground(DS.Palette.surface)
+    }
+
+    // MARK: Actions
+
+    private func save(uncounted: Bool) {
+        let session = WorkoutSession.shared
+        if snapshot == nil { snapshot = session.workout }
+        phase = .saving
+        Task {
+            let ok = await session.finish(title: title, description: note, uncounted: uncounted, model: model)
+            savedUncounted = uncounted
+            phase = ok ? .saved : .failed(session.saveError ?? "Hevy didn't take it.")
+        }
+    }
+
+    private func close() {
+        dismiss()
+        WorkoutSession.shared.isPresented = false
     }
 
     private func stat(_ label: String, _ value: String) -> some View {

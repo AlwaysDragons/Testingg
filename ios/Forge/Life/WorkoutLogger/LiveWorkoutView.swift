@@ -1,88 +1,50 @@
 import SwiftUI
 import UIKit
 
-/// The live workout screen: duration, volume and sets up top, one card per exercise with its set table
-/// (SET · PREVIOUS · weight · REPS · check), rest timer at the bottom. Minimize with the chevron.
+/// Colors for the live workout screen. The green is darker in light mode than `DS.Palette.positive` so text
+/// and the white label on the big button stay above 4.5:1 contrast.
+enum LiveWorkoutStyle {
+    /// Accent text and icons (light 5.0:1 on white, dark 8.8:1 on near-black).
+    static let accent = Color(light: 0x1E7F52, dark: 0x3CC48A)
+    /// Fill behind white text (5.0:1 in both modes).
+    static let fill = Color(light: 0x1E7F52, dark: 0x1E7F52)
+}
+
+/// The live workout screen. Top: minimize, elapsed time with sets and volume, Finish. Then one exercise at a
+/// time: its sets (tap one to select or correct it), "+ Add set" and the next exercise. A fixed bottom panel
+/// holds the rest timer, weight and reps steppers, the big "Log set" button and previous / undo / next.
 struct LiveWorkoutView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
     @State private var showLibrary = false
     @State private var replacing: UUID?
     @State private var showFinish = false
+    @State private var showList = false
     @State private var confirmDiscard = false
+    @State private var editingNotes: NotesTarget?
+    @FocusState private var focused: LiveField?
 
-    private var accent: Color { DS.Palette.area(.gym) }
+    private var accent: Color { LiveWorkoutStyle.accent }
 
     var body: some View {
         let session = WorkoutSession.shared
         NavigationStack {
             Group {
                 if let w = session.workout {
-                    List {
-                        Section { WorkoutStatsRow(workout: w) }
-                            .listRowBackground(DS.Palette.surface)
-                        ForEach(w.exercises) { e in
-                            ExerciseCard(exercise: e, workout: w, accent: accent,
-                                         history: WorkoutLogMath.previousSets(templateId: e.templateId, title: e.title,
-                                                                              in: model.workouts, before: w.startedAt),
-                                         isFirst: e.id == w.exercises.first?.id, isLast: e.id == w.exercises.last?.id,
-                                         onReplace: { replacing = e.id })
-                        }
-                        Section {
-                            Button { showLibrary = true } label: {
-                                Label("Add exercise", systemImage: "plus")
-                            }
-                            .buttonStyle(.dsSecondary(accent))
-                            .listRowBackground(Color.clear)
-                            .listRowInsets(EdgeInsets())
-                            Button("Discard workout", role: .destructive) { confirmDiscard = true }
-                                .font(DS.Typo.body)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: DS.Layout.minTouch)
-                                .listRowBackground(Color.clear)
-                        } footer: {
-                            if w.exercises.isEmpty {
-                                Text("Add exercises from your library. Check a set to start the rest timer.")
-                            }
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .scrollContentBackground(.hidden)
-                    .scrollDismissesKeyboard(.interactively)
+                    content(w)
                 } else {
                     EmptyState(symbol: "dumbbell", title: "No workout running")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
             .dsScreen()
-            .navigationBarTitleDisplayMode(.inline)
+            .toolbar(.hidden, for: .navigationBar)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button { session.isPresented = false } label: {
-                        Image(systemName: "chevron.down").fontWeight(DS.symbolWeight)
-                    }
-                    .accessibilityLabel("Minimize workout")
-                }
-                ToolbarItem(placement: .principal) {
-                    if let w = session.workout {
-                        TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                            Text(WorkoutLogMath.clock(Int(ctx.date.timeIntervalSince(w.startedAt))))
-                                .font(DS.Typo.smallNumber)
-                        }
-                        .accessibilityLabel("Workout duration")
-                    }
-                }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("Finish") { WorkoutKeyboard.dismiss(); showFinish = true }
-                        .fontWeight(.semibold)
-                        .tint(DS.Palette.positive)
-                        .disabled(session.workout == nil)
-                }
                 ToolbarItemGroup(placement: .keyboard) {
                     Spacer()
-                    Button("Done") { WorkoutKeyboard.dismiss() }
+                    Button("Done") { focused = nil; WorkoutKeyboard.dismiss() }
+                        .fontWeight(.semibold)
                 }
-            }
-            .safeAreaInset(edge: .bottom) {
-                if session.restEndsAt != nil { RestTimerBar(accent: accent).padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s) }
             }
             .sheet(isPresented: $showLibrary) {
                 ExerciseLibraryView(title: "Add exercises", multiSelect: true) { picked in
@@ -90,256 +52,682 @@ struct LiveWorkoutView: View {
                 }
                 .environment(model)
             }
-            .sheet(item: Binding(get: { replacing.map(ReplaceTarget.init) }, set: { replacing = $0?.id })) { target in
+            .sheet(item: Binding(get: { replacing.map(LiveReplaceTarget.init) }, set: { replacing = $0?.id })) { target in
                 ExerciseLibraryView(title: "Replace exercise", multiSelect: false) { picked in
                     if let t = picked.first { session.replaceExercise(target.id, with: t) }
                 }
                 .environment(model)
+            }
+            .sheet(isPresented: $showList) {
+                ExerciseListSheet(onAdd: { showList = false; showLibrary = true })
+            }
+            .sheet(item: $editingNotes) { target in
+                ExerciseNotesSheet(exerciseId: target.id)
             }
             .sheet(isPresented: $showFinish) {
                 FinishWorkoutView().environment(model)
             }
             .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
                 Button("Discard workout", role: .destructive) { session.discard() }
-                Button("Keep logging", role: .cancel) {}
+                Button("Keep training", role: .cancel) {}
             } message: {
                 Text("Nothing is saved to Hevy.")
             }
         }
     }
-}
 
-private struct ReplaceTarget: Identifiable { let id: UUID }
+    // MARK: Layout
 
-enum WorkoutKeyboard {
-    @MainActor static func dismiss() {
-        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-    }
-}
-
-/// Duration · Volume · Sets, live.
-struct WorkoutStatsRow: View {
-    let workout: LoggedWorkout
-
-    var body: some View {
-        HStack(alignment: .top) {
-            TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                stat("Duration", WorkoutLogMath.clock(Int(ctx.date.timeIntervalSince(workout.startedAt))))
+    @ViewBuilder
+    private func content(_ w: LoggedWorkout) -> some View {
+        let current = LiveWorkoutEngine.currentExercise(w)
+        let selected = LiveWorkoutEngine.selectedSetId(w)
+        VStack(spacing: 0) {
+            header(w)
+            segmentBar(w)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DS.Space.m) {
+                        if let e = current {
+                            exerciseSection(e, in: w, selected: selected)
+                        } else {
+                            EmptyState(symbol: "dumbbell", title: "Add your first exercise",
+                                       message: "Pick from your Hevy library, then log sets from the panel below.",
+                                       actionTitle: "Add exercise", action: { showLibrary = true })
+                                .padding(.top, DS.Space.xl)
+                        }
+                    }
+                    .padding(.horizontal, DS.Space.m)
+                    .padding(.vertical, DS.Space.m)
+                }
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: selected, initial: true) { _, id in scroll(proxy, to: id) }
+                .onChange(of: focused) { _, _ in scroll(proxy, to: LiveWorkoutEngine.selectedSetId(w)) }
+                .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardDidShowNotification)) { _ in
+                    scroll(proxy, to: WorkoutSession.shared.workout.flatMap(LiveWorkoutEngine.selectedSetId))
+                }
             }
-            stat("Volume", "\(Progression.format(WorkoutLogMath.volume(workout).rounded())) \(workout.lbs ? "lb" : "kg")")
-            stat("Sets", "\(WorkoutLogMath.doneSets(workout))")
         }
-        .padding(.vertical, DS.Space.xs)
+        // The panel lives in the safe area: the list scrolls above it, also with the keyboard open.
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            LiveBottomPanel(workout: w, focused: $focused, onPrimary: { primary(w) })
+        }
+        .onChange(of: current?.id, initial: true) { _, id in
+            guard let id, let e = w.exercises.first(where: { $0.id == id }) else { return }
+            WorkoutSession.shared.prefill(id, history: history(e, w))
+        }
     }
 
-    private func stat(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: DS.Space.xxs) {
-            Text(label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-            Text(value).font(DS.Typo.smallNumber).contentTransition(.numericText())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+    private func scroll(_ proxy: ScrollViewProxy, to id: UUID?) {
+        guard let id else { return }
+        withAnimation(DS.Motion.quick) { proxy.scrollTo(id, anchor: .center) }
     }
-}
 
-/// One exercise: title + menu, notes, rest setting, the set table and "+ Add set".
-struct ExerciseCard: View {
-    let exercise: LoggedExercise
-    let workout: LoggedWorkout
-    let accent: Color
-    let history: [HevySet]
-    let isFirst: Bool
-    let isLast: Bool
-    let onReplace: () -> Void
-
-    static let restOptions = [0, 30, 45, 60, 75, 90, 120, 150, 180, 240, 300]
-
-    var body: some View {
+    private func header(_ w: LoggedWorkout) -> some View {
         let session = WorkoutSession.shared
-        let labels = WorkoutLogMath.setLabels(exercise.sets)
-        Section {
-            VStack(alignment: .leading, spacing: DS.Space.s) {
-                HStack {
-                    Text(exercise.title).font(DS.Typo.bodyEmphasis).foregroundStyle(accent).dsLineLimit(2)
-                    Spacer(minLength: DS.Space.s)
-                    Menu {
-                        Button("Replace exercise", systemImage: "arrow.triangle.2.circlepath", action: onReplace)
-                        if !isFirst { Button("Move up", systemImage: "arrow.up") { session.moveExercise(exercise.id, by: -1) } }
-                        if !isLast { Button("Move down", systemImage: "arrow.down") { session.moveExercise(exercise.id, by: 1) } }
-                        Button("Remove exercise", systemImage: "xmark", role: .destructive) { session.removeExercise(exercise.id) }
-                    } label: {
-                        Image(systemName: "ellipsis").fontWeight(DS.symbolWeight)
-                            .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
-                    }
-                    .accessibilityLabel("Exercise options")
-                }
-                TextField("Add notes here…", text: Binding(get: { exercise.notes },
-                                                           set: { v in session.updateExercise(exercise.id) { $0.notes = v } }),
-                          axis: .vertical)
-                    .font(DS.Typo.secondary)
-                Menu {
-                    Picker("Rest timer", selection: Binding(get: { exercise.restSeconds },
-                                                            set: { v in session.updateExercise(exercise.id) { $0.restSeconds = v } })) {
-                        ForEach(Self.restOptions, id: \.self) { s in Text(Self.restText(s)).tag(s) }
-                    }
-                } label: {
-                    Label("Rest timer: \(Self.restText(exercise.restSeconds))", systemImage: "timer")
-                        .font(DS.Typo.caption)
-                }
+        return HStack(alignment: .center, spacing: DS.Space.s) {
+            Button { focused = nil; session.isPresented = false } label: {
+                Image(systemName: "chevron.down")
+                    .font(.title3.weight(.semibold))
+                    .foregroundStyle(DS.Palette.primary)
+                    .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                    .contentShape(Rectangle())
             }
-            .padding(.vertical, DS.Space.xs)
+            .accessibilityLabel("Minimize workout")
+            Spacer(minLength: DS.Space.xs)
+            VStack(spacing: DS.Space.xxs) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    Text(WorkoutLogMath.clock(Int(ctx.date.timeIntervalSince(w.startedAt))))
+                        .font(DS.Typo.largeNumber)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.7)
+                }
+                Text(LiveWorkoutEngine.summary(w))
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+                    .contentTransition(.numericText())
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Workout time and totals")
+            .accessibilityValue(LiveWorkoutEngine.summary(w))
+            Spacer(minLength: DS.Space.xs)
+            Button("Finish") { focused = nil; WorkoutKeyboard.dismiss(); showFinish = true }
+                .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill, size: .small))
+                .accessibilityHint("Review and save the workout")
+        }
+        .padding(.horizontal, DS.Space.s)
+        .padding(.top, DS.Space.xs)
+    }
 
-            SetTableHeader(lbs: workout.lbs)
-            ForEach(Array(exercise.sets.enumerated()), id: \.element.id) { i, s in
-                SetRow(exerciseId: exercise.id, set: s, label: labels[i],
-                       previous: WorkoutLogMath.previous(for: exercise.sets, index: i, history: history),
-                       lbs: workout.lbs)
-                    .listRowBackground(s.done ? DS.Palette.positive.opacity(0.16) : DS.Palette.surface)
-                    .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                        Button("Delete", role: .destructive) { session.deleteSet(exercise.id, s.id) }
+    private func segmentBar(_ w: LoggedWorkout) -> some View {
+        let segs = LiveWorkoutEngine.segments(w)
+        let complete = segs.filter { $0 >= 1 }.count
+        return HStack(spacing: DS.Space.xs) {
+            ForEach(Array(segs.enumerated()), id: \.offset) { _, p in
+                DSProgressBar(progress: p, color: accent, height: 4)
+            }
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, DS.Space.s)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Progress")
+        .accessibilityValue("\(complete) of \(SiriSpeech.count(segs.count, "exercise")) complete")
+    }
+
+    @ViewBuilder
+    private func exerciseSection(_ e: LoggedExercise, in w: LoggedWorkout, selected: UUID?) -> some View {
+        let session = WorkoutSession.shared
+        let index = w.exercises.firstIndex(where: { $0.id == e.id }) ?? 0
+        let exMode = mode(e)
+        let hist = history(e, w)
+        let labels = WorkoutLogMath.setLabels(e.sets)
+
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Button { focused = nil; showList = true } label: {
+                HStack(spacing: DS.Space.xs) {
+                    Text("Exercise \(index + 1) of \(w.exercises.count)")
+                    Image(systemName: "chevron.down").font(.caption.weight(.semibold))
+                }
+                .font(DS.Typo.secondary.weight(.semibold))
+                .foregroundStyle(accent)
+                .frame(minHeight: DS.Layout.minTouch)
+                .contentShape(Rectangle())
+            }
+            .accessibilityLabel("Exercise \(index + 1) of \(w.exercises.count)")
+            .accessibilityHint("Shows all exercises to jump or reorder")
+
+            HStack(alignment: .top, spacing: DS.Space.s) {
+                Text(e.title)
+                    .font(DS.Typo.title)
+                    .foregroundStyle(DS.Palette.primary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .accessibilityAddTraits(.isHeader)
+                exerciseMenu(e, index: index, count: w.exercises.count)
+            }
+            if !e.notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                Text(e.notes)
+                    .font(DS.Typo.secondary)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+
+        VStack(spacing: DS.Space.xs) {
+            ForEach(Array(e.sets.enumerated()), id: \.element.id) { i, s in
+                LiveSetRow(set: s, label: labels[i], mode: exMode, lbs: w.lbs,
+                           last: LiveWorkoutEngine.lastText(WorkoutLogMath.previous(for: e.sets, index: i, history: hist), mode: exMode, lbs: w.lbs),
+                           isSelected: s.id == selected,
+                           onSelect: { focused = nil; session.select(setId: s.id) },
+                           onCheck: {
+                               focused = nil
+                               if s.done {
+                                   session.select(setId: s.id)
+                               } else {
+                                   session.logSet(id: s.id, previous: WorkoutLogMath.previous(for: e.sets, index: i, history: hist))
+                               }
+                           })
+                    .id(s.id)
+                    .contextMenu {
+                        ForEach(LoggedSetKind.allCases, id: \.self) { kind in
+                            Button { session.updateSet(e.id, s.id) { $0.kind = kind } } label: {
+                                if kind == s.kind { Label(kind.menuTitle, systemImage: "checkmark") } else { Text(kind.menuTitle) }
+                            }
+                        }
+                        Button("Delete set", systemImage: "trash", role: .destructive) { session.deleteSet(e.id, s.id) }
                     }
             }
-            Button { session.addSet(exercise.id) } label: {
+            Button { focused = nil; session.addSet(e.id) } label: {
                 Label("Add set", systemImage: "plus").frame(maxWidth: .infinity)
             }
-            .buttonStyle(.dsQuiet(DS.Palette.secondary, size: .small))
+            .buttonStyle(.dsQuiet(accent))
         }
-        .listRowBackground(DS.Palette.surface)
-    }
 
-    static func restText(_ s: Int) -> String {
-        if s == 0 { return "Off" }
-        if s < 60 { return "\(s)s" }
-        return s % 60 == 0 ? "\(s / 60)min" : "\(s / 60)min \(s % 60)s"
-    }
-}
-
-/// Column widths shared by the header and rows.
-enum SetColumns {
-    static let set: CGFloat = 36
-    static let weight: CGFloat = 64
-    static let reps: CGFloat = 52
-    static let check: CGFloat = 44
-}
-
-struct SetTableHeader: View {
-    let lbs: Bool
-    var body: some View {
-        HStack(spacing: DS.Space.s) {
-            Text("Set").frame(width: SetColumns.set)
-            Text("Previous").frame(maxWidth: .infinity, alignment: .leading)
-            Text(lbs ? "lbs" : "kg").frame(width: SetColumns.weight)
-            Text("Reps").frame(width: SetColumns.reps)
-            Image(systemName: "checkmark").frame(width: SetColumns.check)
+        if index + 1 < w.exercises.count {
+            let next = w.exercises[index + 1]
+            Button { focused = nil; session.selectExercise(next.id) } label: {
+                HStack(spacing: DS.Space.sm) {
+                    VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                        Text("Up next").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        Text(next.title).font(DS.Typo.bodyEmphasis).foregroundStyle(DS.Palette.primary).dsLineLimit(2)
+                        Text(LiveWorkoutEngine.upNextText(next, lbs: w.lbs)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                    Spacer(minLength: DS.Space.s)
+                    Image(systemName: "chevron.right").foregroundStyle(DS.Palette.secondary)
+                }
+                .padding(DS.Space.m)
+                .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch, alignment: .leading)
+                .background(DS.Palette.surface, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+                .contentShape(RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+            }
+            .buttonStyle(PressableCardStyle())
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Up next: \(next.title), \(LiveWorkoutEngine.upNextText(next, lbs: w.lbs))")
+            .accessibilityHint("Switches to this exercise")
+            .padding(.top, DS.Space.s)
         }
-        .font(DS.Typo.micro)
-        .foregroundStyle(DS.Palette.secondary)
-        .accessibilityHidden(true)
+    }
+
+    private func exerciseMenu(_ e: LoggedExercise, index: Int, count: Int) -> some View {
+        let session = WorkoutSession.shared
+        return Menu {
+            Button("Notes", systemImage: "note.text") { editingNotes = NotesTarget(id: e.id) }
+            Menu {
+                Picker("Rest timer", selection: Binding(get: { e.restSeconds },
+                                                        set: { v in session.updateExercise(e.id) { $0.restSeconds = v } })) {
+                    ForEach(ExerciseCard.restOptions, id: \.self) { s in Text(ExerciseCard.restText(s)).tag(s) }
+                }
+            } label: {
+                Label("Rest: \(ExerciseCard.restText(e.restSeconds))", systemImage: "timer")
+            }
+            Button("Replace exercise", systemImage: "arrow.triangle.2.circlepath") { replacing = e.id }
+            if index > 0 { Button("Move up", systemImage: "arrow.up") { session.moveExercise(e.id, by: -1) } }
+            if index + 1 < count { Button("Move down", systemImage: "arrow.down") { session.moveExercise(e.id, by: 1) } }
+            Divider()
+            Button("All exercises", systemImage: "list.bullet") { showList = true }
+            Button("Add exercise", systemImage: "plus") { showLibrary = true }
+            Divider()
+            Button("Remove exercise", systemImage: "xmark", role: .destructive) { session.removeExercise(e.id) }
+            Button("Discard workout", systemImage: "trash", role: .destructive) { confirmDiscard = true }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.title3.weight(.bold))
+                .foregroundStyle(DS.Palette.primary)
+                .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                .background(DS.Palette.raised, in: Circle())
+                .contentShape(Circle())
+        }
+        .accessibilityLabel("Exercise options")
+    }
+
+    // MARK: Actions and lookups
+
+    private func primary(_ w: LoggedWorkout) {
+        let session = WorkoutSession.shared
+        switch LiveWorkoutEngine.primaryAction(w) {
+        case .log(let id, _):
+            focused = nil
+            WorkoutKeyboard.dismiss()
+            var previous: HevySet?
+            if let loc = LiveWorkoutEngine.locate(w, setId: id) {
+                let e = w.exercises[loc.exercise]
+                previous = WorkoutLogMath.previous(for: e.sets, index: loc.set, history: history(e, w))
+            }
+            withAnimation(DS.Motion.quick) { session.logSet(id: id, previous: previous) }
+        case .save:
+            focused = nil
+            WorkoutKeyboard.dismiss()
+            DS.Haptics.success()
+            withAnimation(DS.Motion.quick) { session.update { $0.selectedSetId = nil } }
+        case .next(let id, _):
+            withAnimation(DS.Motion.standard) { session.selectExercise(id) }
+        case .finish:
+            focused = nil
+            WorkoutKeyboard.dismiss()
+            showFinish = true
+        case .addExercise:
+            showLibrary = true
+        }
+    }
+
+    private func history(_ e: LoggedExercise, _ w: LoggedWorkout) -> [HevySet] {
+        WorkoutLogMath.previousSets(templateId: e.templateId, title: e.title, in: model.workouts, before: w.startedAt)
+    }
+
+    private func mode(_ e: LoggedExercise) -> LoggedExerciseMode {
+        LoggedExerciseMode(hevyType: e.exerciseType ?? e.templateId.flatMap { model.templates[$0]?.type })
     }
 }
 
-/// One set: type menu, last time, weight, reps, check. Empty fields show last time's values as placeholders.
-struct SetRow: View {
-    let exerciseId: UUID
+private struct LiveReplaceTarget: Identifiable { let id: UUID }
+private struct NotesTarget: Identifiable { let id: UUID }
+
+/// Which bottom-panel value is being typed.
+enum LiveField: Hashable { case weight, reps, duration, distance }
+
+// MARK: - Set row
+
+/// "1   140 × 10    Last 140 × 12   ◯". Tap the row to select it; tap the circle to log it in one tap
+/// (or, when done, to select it for a correction).
+struct LiveSetRow: View {
     let set: LoggedSet
     let label: String
-    let previous: HevySet?
+    let mode: LoggedExerciseMode
     let lbs: Bool
+    let last: String?
+    let isSelected: Bool
+    let onSelect: () -> Void
+    let onCheck: () -> Void
 
     var body: some View {
-        let session = WorkoutSession.shared
-        HStack(spacing: DS.Space.s) {
-            Menu {
-                ForEach(LoggedSetKind.allCases, id: \.self) { kind in
-                    Button { session.updateSet(exerciseId, set.id) { $0.kind = kind } } label: {
-                        if kind == set.kind { Label(kind.menuTitle, systemImage: "checkmark") } else { Text(kind.menuTitle) }
+        HStack(spacing: DS.Space.sm) {
+            Button(action: onSelect) {
+                HStack(spacing: DS.Space.sm) {
+                    Text(label)
+                        .font(DS.Typo.smallNumber)
+                        .foregroundStyle(isSelected ? LiveWorkoutStyle.accent : DS.Palette.secondary)
+                        .frame(minWidth: 28, alignment: .leading)
+                    Text(LiveWorkoutEngine.valueText(set, mode: mode, lbs: lbs))
+                        .font(DS.Typo.smallNumber)
+                        .foregroundStyle(DS.Palette.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                    Spacer(minLength: DS.Space.s)
+                    if let last {
+                        Text("Last \(last)")
+                            .font(DS.Typo.caption)
+                            .foregroundStyle(DS.Palette.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.8)
                     }
                 }
-                Button("Delete set", systemImage: "trash", role: .destructive) { session.deleteSet(exerciseId, set.id) }
-            } label: {
-                Text(label)
-                    .font(DS.Typo.smallNumber)
-                    .foregroundStyle(kindColor)
-                    .frame(width: SetColumns.set, height: DS.Layout.minTouch)
-                    .background(DS.Palette.raised.opacity(set.done ? 0 : 1), in: RoundedRectangle(cornerRadius: DS.Radius.badge, style: .continuous))
+                .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch, alignment: .leading)
+                .contentShape(Rectangle())
             }
-            .accessibilityLabel("Set \(label), \(set.kind.menuTitle)")
+            .buttonStyle(.plain)
+            .accessibilityLabel(LiveWorkoutEngine.accessibilityText(set, label: label, mode: mode, lbs: lbs))
+            .accessibilityValue(last.map { "Last time \($0)" } ?? "")
+            .accessibilityHint(isSelected ? "Selected. Edit with the controls below" : "Selects this set")
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
 
-            Text(WorkoutLogMath.previousText(previous, lbs: lbs))
-                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit()
-                .lineLimit(1).minimumScaleFactor(0.8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .accessibilityLabel("Previous \(WorkoutLogMath.previousText(previous, lbs: lbs))")
-
-            field(placeholder: previous?.weightKg.flatMap { $0 > 0 ? WorkoutLogMath.displayText(kg: $0, lbs: lbs) : nil } ?? "-",
-                  text: Binding(get: { set.weightText }, set: { v in session.updateSet(exerciseId, set.id) { $0.weightText = v } }),
-                  keyboard: .decimalPad, width: SetColumns.weight, label: lbs ? "Weight in pounds" : "Weight in kilograms")
-            field(placeholder: previous?.reps.map(String.init) ?? "-",
-                  text: Binding(get: { set.repsText }, set: { v in session.updateSet(exerciseId, set.id) { $0.repsText = v } }),
-                  keyboard: .numberPad, width: SetColumns.reps, label: "Reps")
-
-            Button {
-                WorkoutKeyboard.dismiss()
-                withAnimation(DS.Motion.quick) { session.toggleSet(exerciseId, set.id, previous: previous) }
-            } label: {
-                Image(systemName: "checkmark")
-                    .font(.body.weight(.bold))
-                    .foregroundStyle(set.done ? Color.white : DS.Palette.secondary)
-                    .frame(width: 32, height: 32)
-                    .background(set.done ? DS.Palette.positive : DS.Palette.raised,
-                                in: RoundedRectangle(cornerRadius: DS.Radius.badge, style: .continuous))
-                    .frame(width: SetColumns.check, height: DS.Layout.minTouch)
+            Button(action: onCheck) {
+                Image(systemName: set.done ? "checkmark.circle.fill" : "circle")
+                    .font(.title2.weight(.medium))
+                    .foregroundStyle(set.done ? LiveWorkoutStyle.accent : DS.Palette.secondary)
+                    .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(set.done ? "Set done. Tap to undo" : "Mark set done")
+            .accessibilityLabel(set.done ? "Set \(label) done. Select to correct" : "Log set \(label)")
         }
-    }
-
-    private var kindColor: Color {
-        switch set.kind {
-        case .normal: return DS.Palette.primary
-        case .warmup: return DS.Palette.warning
-        case .dropset: return DS.Palette.accent
-        case .failure: return DS.Palette.critical
+        .padding(.horizontal, DS.Space.sm)
+        .background(isSelected ? DS.Palette.raised : DS.Palette.surface,
+                    in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+        .overlay {
+            if isSelected {
+                RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous)
+                    .strokeBorder(LiveWorkoutStyle.accent, lineWidth: 1.5)
+            }
         }
-    }
-
-    private func field(placeholder: String, text: Binding<String>, keyboard: UIKeyboardType, width: CGFloat, label: String) -> some View {
-        TextField(placeholder, text: text)
-            .keyboardType(keyboard)
-            .multilineTextAlignment(.center)
-            .font(DS.Typo.smallNumber)
-            .frame(width: width, height: 36)
-            .background(set.done ? Color.clear : DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.badge, style: .continuous))
-            .accessibilityLabel(label)
     }
 }
 
-/// Bottom bar while resting: countdown with progress, −15 s / +15 s, Skip.
-struct RestTimerBar: View {
-    let accent: Color
+// MARK: - Bottom panel
 
+/// Rest row (while resting), steppers for the selected set, the big button, then ‹ · Undo last set · ›.
+struct LiveBottomPanel: View {
+    let workout: LoggedWorkout
+    var focused: FocusState<LiveField?>.Binding
+    let onPrimary: () -> Void
+    @Environment(AppModel.self) private var model
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        let session = WorkoutSession.shared
+        let action = LiveWorkoutEngine.primaryAction(workout)
+        let current = LiveWorkoutEngine.currentExercise(workout)
+        let index = current.flatMap { c in workout.exercises.firstIndex(where: { $0.id == c.id }) } ?? 0
+        VStack(spacing: DS.Space.sm) {
+            if session.restEndsAt != nil { LiveRestRow() }
+            if let e = current, let id = LiveWorkoutEngine.selectedSetId(workout),
+               let s = e.sets.first(where: { $0.id == id }) {
+                steppers(e, s)
+            }
+            Button(action: onPrimary) {
+                Text(LiveWorkoutEngine.primaryTitle(action))
+                    .font(DS.Typo.bodyEmphasis)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 56)
+                    .foregroundStyle(Color.white)
+                    .background(LiveWorkoutStyle.fill, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+                    .contentShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+            }
+            .buttonStyle(PressableCardStyle())
+            .accessibilityLabel(LiveWorkoutEngine.primaryTitle(action))
+
+            HStack(spacing: DS.Space.s) {
+                Button { session.moveCurrentExercise(by: -1) } label: {
+                    Image(systemName: "chevron.left").font(.body.weight(.semibold))
+                        .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .disabled(index == 0)
+                .accessibilityLabel("Previous exercise")
+                Spacer(minLength: 0)
+                Button { withAnimation(DS.Motion.quick) { session.undoLast() } } label: {
+                    Label("Undo last set", systemImage: "arrow.uturn.backward")
+                        .font(DS.Typo.secondary.weight(.semibold))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(minHeight: DS.Layout.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .disabled(!session.canUndo)
+                Spacer(minLength: 0)
+                Button { session.moveCurrentExercise(by: 1) } label: {
+                    Image(systemName: "chevron.right").font(.body.weight(.semibold))
+                        .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                        .contentShape(Rectangle())
+                }
+                .disabled(index + 1 >= workout.exercises.count)
+                .accessibilityLabel("Next exercise")
+            }
+            .foregroundStyle(DS.Palette.primary)
+            .buttonStyle(.plain)
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.top, DS.Space.sm)
+        .padding(.bottom, DS.Space.xs)
+        .background(DS.Palette.surface.ignoresSafeArea(edges: .bottom))
+        .overlay(alignment: .top) { Rectangle().fill(DS.Palette.hairline).frame(height: 1) }
+    }
+
+    @ViewBuilder
+    private func steppers(_ e: LoggedExercise, _ s: LoggedSet) -> some View {
+        let mode = LoggedExerciseMode(hevyType: e.exerciseType ?? e.templateId.flatMap { model.templates[$0]?.type })
+        let fields = specs(e, s, mode: mode)
+        if typeSize.isAccessibilitySize {
+            VStack(spacing: DS.Space.s) { ForEach(fields) { LiveStepperField(spec: $0, focused: focused) } }
+        } else {
+            HStack(spacing: DS.Space.s) { ForEach(fields) { LiveStepperField(spec: $0, focused: focused) } }
+        }
+    }
+
+    private func specs(_ e: LoggedExercise, _ s: LoggedSet, mode: LoggedExerciseMode) -> [LiveFieldSpec] {
+        let session = WorkoutSession.shared
+        let lbs = workout.lbs
+        let unit = lbs ? "lb" : "kg"
+        let unitWord = lbs ? "pounds" : "kilograms"
+        let weightStep = LiveWorkoutEngine.weightStep(lbs: lbs)
+        let weight = LiveFieldSpec(
+            field: .weight, title: mode == .repsOnly ? "Added \(unit)" : "Weight (\(unit))",
+            text: s.weightText, placeholder: "0", keyboard: .decimalPad,
+            spoken: "\(WorkoutLogMath.number(s.weightText).map(LiveWorkoutEngine.number) ?? "0") \(unitWord)",
+            stepLabel: "\(LiveWorkoutEngine.number(weightStep)) \(unitWord)",
+            step: { dir in session.updateSet(e.id, s.id) { $0.weightText = LiveWorkoutEngine.stepped($0.weightText, by: Double(dir) * weightStep) } },
+            commit: { v in session.updateSet(e.id, s.id) { $0.weightText = v } })
+        let reps = LiveFieldSpec(
+            field: .reps, title: "Reps", text: s.repsText, placeholder: "0", keyboard: .numberPad,
+            spoken: SiriSpeech.count(WorkoutLogMath.reps(s.repsText) ?? 0, "rep"), stepLabel: "1 rep",
+            step: { dir in session.updateSet(e.id, s.id) { $0.repsText = LiveWorkoutEngine.stepped($0.repsText, by: Double(dir)) } },
+            commit: { v in session.updateSet(e.id, s.id) { $0.repsText = v } })
+        let duration = LiveFieldSpec(
+            field: .duration, title: "Time", text: s.durationSeconds.map { WorkoutLogMath.clock($0) } ?? "",
+            placeholder: "0:00", keyboard: .numbersAndPunctuation,
+            spoken: SiriSpeech.count(s.durationSeconds ?? 0, "second"), stepLabel: "15 seconds",
+            step: { dir in session.updateSet(e.id, s.id) { $0.durationSeconds = max(0, ($0.durationSeconds ?? 0) + dir * LiveWorkoutEngine.durationStep) } },
+            commit: { v in session.updateSet(e.id, s.id) { $0.durationSeconds = LiveWorkoutEngine.seconds(fromText: v) } })
+        let distStep = LiveWorkoutEngine.distanceStepMeters(lbs: lbs)
+        let distance = LiveFieldSpec(
+            field: .distance, title: lbs ? "Miles" : "Km",
+            text: s.distanceMeters.map { LiveWorkoutEngine.distanceText(meters: $0, lbs: lbs) } ?? "",
+            placeholder: "0", keyboard: .decimalPad,
+            spoken: "\(LiveWorkoutEngine.distanceText(meters: s.distanceMeters ?? 0, lbs: lbs)) \(lbs ? "miles" : "kilometers")",
+            stepLabel: lbs ? "0.1 miles" : "0.1 kilometers",
+            step: { dir in session.updateSet(e.id, s.id) { $0.distanceMeters = max(0, ($0.distanceMeters ?? 0) + Double(dir) * distStep) } },
+            commit: { v in session.updateSet(e.id, s.id) { $0.distanceMeters = LiveWorkoutEngine.meters(fromText: v, lbs: lbs) } })
+        switch mode {
+        case .weightReps: return [weight, reps]
+        case .repsOnly: return [reps, weight]
+        case .duration: return [duration]
+        case .distanceDuration: return [distance, duration]
+        }
+    }
+}
+
+struct LiveFieldSpec: Identifiable {
+    var id: LiveField { field }
+    let field: LiveField
+    let title: String
+    let text: String
+    let placeholder: String
+    let keyboard: UIKeyboardType
+    /// VoiceOver value ("140 pounds").
+    let spoken: String
+    /// VoiceOver step size ("5 pounds").
+    let stepLabel: String
+    /// −1 or +1.
+    let step: (Int) -> Void
+    let commit: (String) -> Void
+}
+
+/// "−  140  +": tap the value to type it.
+struct LiveStepperField: View {
+    let spec: LiveFieldSpec
+    var focused: FocusState<LiveField?>.Binding
+    @State private var draft = ""
+
+    var body: some View {
+        VStack(spacing: DS.Space.xxs) {
+            Text(spec.title).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+            HStack(spacing: 0) {
+                stepButton(-1, symbol: "minus", label: "Decrease \(spec.title) by \(spec.stepLabel)")
+                TextField(spec.placeholder, text: Binding(
+                    get: { focused.wrappedValue == spec.field ? draft : spec.text },
+                    set: { v in draft = v; spec.commit(v) }))
+                    .keyboardType(spec.keyboard)
+                    .focused(focused, equals: spec.field)
+                    .multilineTextAlignment(.center)
+                    .font(DS.Typo.number)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch)
+                    .accessibilityLabel(spec.title)
+                    .accessibilityValue(spec.spoken)
+                stepButton(1, symbol: "plus", label: "Increase \(spec.title) by \(spec.stepLabel)")
+            }
+            .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+        }
+        .frame(maxWidth: .infinity)
+        .onChange(of: focused.wrappedValue) { _, f in
+            if f == spec.field { draft = spec.text }
+        }
+    }
+
+    private func stepButton(_ dir: Int, symbol: String, label: String) -> some View {
+        Button {
+            focused.wrappedValue = nil
+            spec.step(dir)
+            DS.Haptics.selection()
+        } label: {
+            Image(systemName: symbol)
+                .font(.body.weight(.bold))
+                .foregroundStyle(DS.Palette.primary)
+                .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Rest row
+
+/// "Rest 0:55" with −15 / +15 / Skip and a progress bar. Only while resting.
+struct LiveRestRow: View {
     var body: some View {
         let session = WorkoutSession.shared
         if let end = session.restEndsAt {
             TimelineView(.periodic(from: .now, by: 0.5)) { ctx in
                 let left = max(0, end.timeIntervalSince(ctx.date))
-                VStack(spacing: DS.Space.s) {
-                    DSProgressBar(progress: session.restTotal > 0 ? left / Double(session.restTotal) : 0, color: accent,
-                                  accessibilityText: "Rest \(WorkoutLogMath.clock(Int(left.rounded(.up)))) left")
-                    HStack {
-                        Button("−15") { session.adjustRest(by: -15) }.buttonStyle(.dsSecondary(accent, size: .small))
-                        Spacer()
-                        Text(WorkoutLogMath.clock(Int(left.rounded(.up)))).font(DS.Typo.number)
-                        Spacer()
-                        Button("+15") { session.adjustRest(by: 15) }.buttonStyle(.dsSecondary(accent, size: .small))
-                        Button("Skip") { session.skipRest() }.buttonStyle(.dsPrimary(accent, size: .small))
+                let clock = WorkoutLogMath.clock(Int(left.rounded(.up)))
+                VStack(spacing: DS.Space.xs) {
+                    HStack(spacing: DS.Space.s) {
+                        Text("Rest \(clock)")
+                            .font(DS.Typo.number)
+                            .foregroundStyle(DS.Palette.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                            .accessibilityLabel("Rest, \(clock) left")
+                        Spacer(minLength: DS.Space.xs)
+                        Button("−15") { session.adjustRest(by: -15) }
+                            .buttonStyle(.dsSecondary(LiveWorkoutStyle.accent, size: .small))
+                            .accessibilityLabel("Rest 15 seconds less")
+                        Button("+15") { session.adjustRest(by: 15) }
+                            .buttonStyle(.dsSecondary(LiveWorkoutStyle.accent, size: .small))
+                            .accessibilityLabel("Rest 15 seconds more")
+                        Button("Skip") { session.skipRest() }
+                            .buttonStyle(.dsSecondary(LiveWorkoutStyle.accent, size: .small))
+                            .accessibilityLabel("Skip rest")
                     }
+                    DSProgressBar(progress: session.restTotal > 0 ? left / Double(session.restTotal) : 0,
+                                  color: LiveWorkoutStyle.accent, height: 4,
+                                  accessibilityText: "Rest \(clock) left")
                 }
-                .padding(DS.Space.m)
-                .dsGlass(in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
             }
         }
+    }
+}
+
+// MARK: - Sheets
+
+/// Every exercise: tap to jump, drag to reorder, swipe to remove.
+struct ExerciseListSheet: View {
+    let onAdd: () -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let session = WorkoutSession.shared
+        NavigationStack {
+            List {
+                if let w = session.workout {
+                    let currentId = LiveWorkoutEngine.currentExercise(w)?.id
+                    ForEach(w.exercises) { e in
+                        let done = e.sets.filter(\.done).count
+                        Button {
+                            session.selectExercise(e.id)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: DS.Space.sm) {
+                                Image(systemName: done == e.sets.count && done > 0 ? "checkmark.circle.fill" : "circle")
+                                    .foregroundStyle(done == e.sets.count && done > 0 ? LiveWorkoutStyle.accent : DS.Palette.secondary)
+                                VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                                    Text(e.title).font(DS.Typo.bodyEmphasis).foregroundStyle(DS.Palette.primary).dsLineLimit(2)
+                                    Text("\(done) of \(SiriSpeech.count(e.sets.count, "set")) done")
+                                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                                }
+                                Spacer(minLength: DS.Space.s)
+                                if e.id == currentId {
+                                    Text("Now").font(DS.Typo.caption.weight(.semibold)).foregroundStyle(LiveWorkoutStyle.accent)
+                                }
+                            }
+                            .frame(minHeight: DS.Layout.minTouch)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityElement(children: .combine)
+                        .accessibilityHint("Switches to this exercise")
+                    }
+                    .onMove { session.moveExercises(from: $0, to: $1) }
+                    .onDelete { offsets in
+                        for i in offsets where w.exercises.indices.contains(i) { session.removeExercise(w.exercises[i].id) }
+                    }
+                    .listRowBackground(DS.Palette.surface)
+                    Button { onAdd() } label: { Label("Add exercise", systemImage: "plus") }
+                        .foregroundStyle(LiveWorkoutStyle.accent)
+                        .listRowBackground(DS.Palette.surface)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Exercises")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) { EditButton() }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium, .large])
+    }
+}
+
+/// Notes for one exercise (sent to Hevy with it).
+struct ExerciseNotesSheet: View {
+    let exerciseId: UUID
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let session = WorkoutSession.shared
+        NavigationStack {
+            Form {
+                TextField("Add notes here…", text: Binding(
+                    get: { session.workout?.exercises.first(where: { $0.id == exerciseId })?.notes ?? "" },
+                    set: { v in session.updateExercise(exerciseId) { $0.notes = v } }), axis: .vertical)
+                    .lineLimit(3...8)
+                    .listRowBackground(DS.Palette.surface)
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Notes")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+        }
+        .presentationDetents([.medium])
     }
 }

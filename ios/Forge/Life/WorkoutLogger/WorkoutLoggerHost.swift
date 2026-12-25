@@ -25,6 +25,8 @@ struct WorkoutLoggerHost: ViewModifier {
             .fullScreenCover(isPresented: Binding(get: { session.isPresented }, set: { session.isPresented = $0 })) {
                 LiveWorkoutView().environment(model)
             }
+            // Finished workouts Hevy didn't take yet: retry on launch and whenever the network comes back.
+            .task { session.enableAutoRetry(model: model) }
             .onChange(of: phase) { _, new in
                 if new == .background { session.scheduleRestNotification() }
                 if new == .active { session.didBecomeActive() }

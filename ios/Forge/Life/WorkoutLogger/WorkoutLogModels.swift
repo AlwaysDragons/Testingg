@@ -41,6 +41,10 @@ struct LoggedSet: Codable, Identifiable, Equatable, Sendable {
     var weightText = ""
     var repsText = ""
     var done = false
+    /// Timed and cardio exercises (Hevy `duration_seconds`); nil for weight × reps sets.
+    var durationSeconds: Int? = nil
+    /// Cardio exercises (Hevy `distance_meters`); nil otherwise.
+    var distanceMeters: Double? = nil
 }
 
 struct LoggedExercise: Codable, Identifiable, Equatable, Sendable {
@@ -52,6 +56,26 @@ struct LoggedExercise: Codable, Identifiable, Equatable, Sendable {
     /// Rest after a checked set, seconds (0 = off).
     var restSeconds = 90
     var sets: [LoggedSet] = [LoggedSet()]
+    /// Hevy template `type` ("weight_reps", "bodyweight_reps", "duration", "distance_duration"...); nil = weight × reps.
+    var exerciseType: String? = nil
+}
+
+/// A running rest timer, saved with the workout so a relaunch keeps counting down.
+struct LoggedRest: Codable, Equatable, Sendable {
+    var endsAt: Date
+    var total: Int
+    var exercise: String?
+}
+
+/// One "Log set" step, so "Undo last set" can put the set back exactly as it was and stop the rest it started.
+struct LoggedUndo: Codable, Equatable, Sendable {
+    var exerciseId: UUID
+    var before: LoggedSet
+    /// The rest this log started (nil when none), and the one running before it.
+    var startedRest: LoggedRest?
+    var previousRest: LoggedRest?
+    var previousExerciseId: UUID?
+    var previousSelectedSetId: UUID?
 }
 
 struct LoggedWorkout: Codable, Identifiable, Equatable, Sendable {
@@ -62,6 +86,13 @@ struct LoggedWorkout: Codable, Identifiable, Equatable, Sendable {
     /// Unit the weights are typed in (Settings → lb/kg when the workout started).
     var lbs: Bool
     var exercises: [LoggedExercise] = []
+    /// Live screen cursor: the exercise shown and the set the bottom panel edits (nil = first open set).
+    var currentExerciseId: UUID? = nil
+    var selectedSetId: UUID? = nil
+    /// Rest timer, persisted so it survives a relaunch.
+    var rest: LoggedRest? = nil
+    /// Newest last; capped.
+    var undoStack: [LoggedUndo]? = nil
 }
 
 /// A finished workout Hevy didn't accept yet (offline, bad key...). Kept on disk with a Retry button.
@@ -72,6 +103,11 @@ struct PendingHevyWorkout: Codable, Identifiable, Equatable, Sendable {
     var description: String
     var endedAt: Date
     var lastError: String?
+    /// Upload tries so far. After the first one Hevy may already have the workout (app killed mid-request),
+    /// so later tries check Hevy's recent workouts first: saved once, never twice.
+    var attempts: Int? = nil
+    /// "Save without counting": once Hevy returns the id it goes into `UncountedWorkouts`.
+    var uncounted: Bool? = nil
 }
 
 // MARK: - Pure math (unit-tested)
@@ -254,6 +290,8 @@ enum WorkoutLogMath {
                 "type": s.kind.hevyType,
                 "weight_kg": kg(s.weightText, lbs: lbs).map { $0 as Any } ?? NSNull(),
                 "reps": reps(s.repsText).map { $0 as Any } ?? NSNull(),
+                "duration_seconds": s.durationSeconds.map { $0 as Any } ?? NSNull(),
+                "distance_meters": s.distanceMeters.map { $0 as Any } ?? NSNull(),
             ]
             return HevyWriter.setBody(raw, routine: false)
         }
