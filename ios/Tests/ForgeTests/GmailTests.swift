@@ -26,7 +26,7 @@ final class GmailTests: XCTestCase {
 
     func testPKCEChallengeMatchesRFC7636Example() {
         // RFC 7636 appendix B.
-        XCTAssertEqual(GmailCoding.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuIJIOMZTEQ")
+        XCTAssertEqual(GmailCoding.challenge(for: "dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk"), "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
     }
 
     func testVerifierIsValidAndRandom() {

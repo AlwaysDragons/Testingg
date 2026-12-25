@@ -190,7 +190,8 @@ enum GmailCoding {
 
     /// References for a reply: the original's References followed by its Message-ID (no duplicate).
     static func replyReferences(original references: String?, messageId: String) -> String {
-        let prior = (references ?? "").split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" || $0 == "\n" }).map(String.init)
+        // isWhitespace also covers "\r\n", which Swift treats as ONE Character (so == "\r" never matches it).
+        let prior = (references ?? "").split(whereSeparator: { $0.isWhitespace }).map(String.init)
         let chain = prior.contains(messageId) ? prior : prior + [messageId]
         return chain.joined(separator: " ")
     }
