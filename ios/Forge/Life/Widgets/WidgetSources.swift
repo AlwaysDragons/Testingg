@@ -130,6 +130,8 @@ struct WidgetSources {
             return (focus.active == nil && focusMinutesToday == 0) ? .shrink("No focus time today") : .content
         case .inbox:
             return captures.inbox.isEmpty ? .shrink("Nothing to file") : .content
+        case .calendar, .leads, .liftProgress, .health, .custom:
+            return moreChoice(spec) ?? .content   // WidgetSourcesMore.swift
         }
     }
 

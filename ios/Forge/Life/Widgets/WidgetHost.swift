@@ -165,6 +165,47 @@ struct WidgetHost: View {
         case .quickAdd: QuickAddWidgetBody(size: spec.size, accent: accent, send: handle)
         case .assistant: assistant
         case .focus, .inbox: legacy
+        case .calendar: calendarWidget
+        case .leads: leadsWidget
+        case .liftProgress: liftWidget
+        case .health: healthWidget
+        case .custom: customWidget
+        }
+    }
+
+    // Gallery-only kinds (snapshots in WidgetSourcesMore.swift, views in WidgetsMore.swift).
+
+    @ViewBuilder private var calendarWidget: some View {
+        CalendarWidgetBody(snapshot: sources.calendarDay(spec), size: spec.size, accent: accent, actions: shown, now: now, send: handle)
+    }
+
+    @ViewBuilder private var leadsWidget: some View {
+        let lb = LawnBrosStore.shared
+        if !lb.hasData {
+            ForgeWidgetShell(kind: .leads, accent: accent, size: spec.size,
+                             phase: lb.sync == .offline ? .error("Couldn't reach Lawn Bros") : .loading,
+                             retry: { await lb.refresh(force: true) }) { EmptyView() }
+                .task { await lb.refresh() }
+        } else {
+            LeadsWidgetBody(snapshot: sources.leads(), size: spec.size, accent: accent, actions: shown, send: handle)
+                .overlay(alignment: .bottomTrailing) { staleNote(lb.lastSync) }
+        }
+    }
+
+    @ViewBuilder private var liftWidget: some View {
+        if let s = sources.liftProgress(spec) {
+            LiftProgressWidgetBody(snapshot: s, size: spec.size, accent: accent, actions: shown, now: now, send: handle)
+        }
+    }
+
+    @ViewBuilder private var healthWidget: some View {
+        HealthWidgetBody(snapshot: sources.healthSnapshot(), size: spec.size, accent: accent, actions: shown, metric: metric,
+                         isSyncing: model.isSyncing, send: handle)
+    }
+
+    @ViewBuilder private var customWidget: some View {
+        if let s = sources.customMetric(spec) {
+            CustomMetricWidgetBody(snapshot: s, size: spec.size, accent: accent, now: now, send: handle)
         }
     }
 
@@ -280,6 +321,14 @@ struct WidgetHost: View {
         case .assistant: focus.showNextAction = true
         case .focus: focus.showSheet = true
         case .inbox: open(.inbox)
+        case .calendar: selectTab(.today)
+        case .leads:
+            open(.lawnBros)
+            // Straight to the open leads, unless the area is locked (then Lawn Bros asks for Face ID first).
+            if !sources.lawnBrosLocked { LawnBrosStore.shared.openRequest = .openLeads }
+        case .liftProgress: if let g = sources.gymArea { open(.area(g.id)) }
+        case .health: if let h = sources.healthArea { open(.area(h.id)) } else { selectTab(.settings) }
+        case .custom: if let a = sources.customArea(spec) { open(.area(a.id)) } else { menu?.configure() }
         }
     }
 
@@ -304,6 +353,9 @@ struct WidgetHost: View {
             case .paycheck: Button("Switch pay period", systemImage: "arrow.left.arrow.right") { handle(.action(.switchPeriod)) }
             case .assistant: Button("New suggestion", systemImage: "sparkles") { handle(.action(.askMore, target: "refresh")) }
             case .checkin: Button("Open check-in", systemImage: "sun.horizon") { everyday.showCheckin = true }
+            case .calendar: Button("Add event", systemImage: "calendar.badge.plus") { handle(.action(.addEvent)) }
+            case .liftProgress: Button("Switch lift", systemImage: "arrow.left.arrow.right") { handle(.action(.switchLift)) }
+            case .health: Button("Sync Apple Health", systemImage: "arrow.clockwise") { handle(.action(.syncHealth)) }
             default: EmptyView()
             }
             Button("Open", systemImage: "arrow.up.forward.app") { openPage() }
@@ -354,6 +406,8 @@ struct WidgetHost: View {
         case .addPerson: open(.people)
         case .turnOnCheckins: Task { await store.setFeature(.checkins, true) }
         case .turnOnMoney: Task { await store.setFeature(.money, true) }
+        case .connectHealth: Task { await model.refreshAll() }   // asks for Apple Health access, then reads it
+        case .chooseMetric: menu?.configure()
         }
     }
 
@@ -393,6 +447,9 @@ struct WidgetHost: View {
             }
         case .addExpense: captures.open(prefill: "Spent ")
         case .mood, .energy: if let value { saveCheckin(a, Int(value)) }
+        case .addEvent: chat.open(prefill: "Add to my calendar: ")
+        case .switchLift: switchLift()
+        case .syncHealth: Task { await model.refreshAll() }
         case .doIt: doSuggestion()
         case .dismiss: dismissSuggestion()
         case .askMore:
@@ -529,6 +586,18 @@ struct WidgetHost: View {
             back.settings.setOption("swap", previous)
             HomeLayoutStore.shared.edit(undoable: false) { $0.update(back) }
         }
+    }
+
+    // Lift progress: the next lift by sessions, saved on this instance.
+
+    private func switchLift() {
+        let choices = LiftProgressSnapshot.choices(model.analysis.lifts)
+        let current = sources.liftStat(spec)?.title ?? spec.settings.option("lift")
+        guard let next = LiftProgressSnapshot.next(after: current, in: choices) else { return }
+        DS.Haptics.selection()
+        var s = spec
+        s.settings.setOption("lift", next)
+        HomeLayoutStore.shared.edit(undoable: false) { $0.update(s) }
     }
 
     // Nutrition

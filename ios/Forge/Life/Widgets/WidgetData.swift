@@ -8,6 +8,7 @@ import Foundation
 /// Why a widget can't show anything yet, and the one tap that fixes it.
 enum WidgetSetup: String, Equatable, Sendable {
     case signIn, allowCalendar, signInLawnBros, connectHevy, createNutrition, addHabit, addPerson, turnOnCheckins, turnOnMoney
+    case connectHealth, chooseMetric
 
     var title: String {
         switch self {
@@ -20,6 +21,8 @@ enum WidgetSetup: String, Equatable, Sendable {
         case .addPerson: return "No people yet"
         case .turnOnCheckins: return "Check-ins are off"
         case .turnOnMoney: return "Money is off"
+        case .connectHealth: return "Connect Apple Health"
+        case .chooseMetric: return "Pick a number to show"
         }
     }
 
@@ -28,6 +31,8 @@ enum WidgetSetup: String, Equatable, Sendable {
         case .allowCalendar: return "Your events and shifts come from Calendar."
         case .connectHevy: return "Workouts come from Hevy."
         case .createNutrition: return "Goals for water, protein and calories."
+        case .connectHealth: return "Steps, sleep and heart rate come from Apple Health."
+        case .chooseMetric: return "Any metric from one of your areas."
         default: return nil
         }
     }
@@ -42,6 +47,8 @@ enum WidgetSetup: String, Equatable, Sendable {
         case .addHabit: return "Add first habit"
         case .addPerson: return "Add someone"
         case .turnOnCheckins, .turnOnMoney: return "Turn on"
+        case .connectHealth: return "Connect"
+        case .chooseMetric: return "Choose"
         }
     }
 }

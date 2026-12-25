@@ -347,6 +347,8 @@ struct WidgetSettingsSheet: View {
             } footer: { Text("Pinned widgets never move when Smart order is on.") }
             .listRowBackground(DS.Palette.surface)
 
+            WidgetKindSettingsSection(spec: spec, save: save)   // lift, area and metric choices (some kinds only)
+
             if !spec.kind.availableActions.isEmpty {
                 Section {
                     ForEach(spec.kind.availableActions) { a in

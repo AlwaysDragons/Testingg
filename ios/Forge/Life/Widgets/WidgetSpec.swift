@@ -10,6 +10,8 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case checkin, quickAdd = "quick_add", assistant
     /// Kept from the first Home cards so nothing saved disappears.
     case focus, inbox
+    /// Added from the gallery only (never in the default layout).
+    case calendar, leads, liftProgress = "lift_progress", health, custom
 
     var id: String { rawValue }
 
@@ -29,6 +31,11 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .assistant: return "Assistant"
         case .focus: return "Focus"
         case .inbox: return "Inbox"
+        case .calendar: return "Calendar"
+        case .leads: return "Leads"
+        case .liftProgress: return "Lift progress"
+        case .health: return "Health"
+        case .custom: return "Custom"
         }
     }
 
@@ -48,22 +55,28 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .assistant: return "One suggestion from your real data, with the reason"
         case .focus: return "Minutes focused today"
         case .inbox: return "Captures waiting to be filed"
+        case .calendar: return "Today's timeline from your chosen calendars"
+        case .leads: return "Lawn Bros leads waiting for a reply, with text and call"
+        case .liftProgress: return "One lift's latest top set and its trend"
+        case .health: return "Steps, sleep, resting heart rate and readiness"
+        case .custom: return "Any number you track, with its trend"
         }
     }
 
     /// The signature area (color + symbol) of the widget.
     var area: DSArea {
         switch self {
-        case .nowNext: return .calendar
+        case .nowNext, .calendar: return .calendar
         case .tasks, .inbox: return .tasks
-        case .lawnBros: return .lawnBros
+        case .lawnBros, .leads: return .lawnBros
         case .paycheck, .money: return .money
-        case .gym: return .gym
+        case .gym, .liftProgress: return .gym
+        case .health: return .health
         case .nutrition: return .nutrition
         case .habits: return .habits
         case .people: return .people
         case .checkin: return .health
-        case .quickAdd, .assistant, .focus: return .custom
+        case .quickAdd, .assistant, .focus, .custom: return .custom
         }
     }
 
@@ -78,6 +91,10 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .assistant: return "sparkles"
         case .focus: return "timer"
         case .inbox: return "tray"
+        case .calendar: return "calendar.day.timeline.left"
+        case .leads: return "bubble.left.and.bubble.right"
+        case .liftProgress: return "chart.line.uptrend.xyaxis"
+        case .custom: return "chart.xyaxis.line"
         default: return area.symbol
         }
     }
@@ -93,7 +110,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
 
     var defaultSize: ForgeWidgetSize {
         switch self {
-        case .nowNext, .tasks, .lawnBros, .paycheck, .gym, .nutrition: return .wide
+        case .nowNext, .tasks, .lawnBros, .paycheck, .gym, .nutrition, .calendar, .leads: return .wide
         default: return .small
         }
     }
@@ -114,6 +131,11 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .quickAdd: return [.add]
         case .assistant: return [.doIt, .dismiss, .askMore]
         case .focus, .inbox: return []
+        case .calendar: return [.addEvent]
+        case .leads: return [.text, .call, .markContacted]
+        case .liftProgress: return [.switchLift]
+        case .health: return [.syncHealth]
+        case .custom: return []
         }
     }
 
@@ -125,6 +147,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .lawnBros: return [("leads", "Leads waiting"), ("jobs", "Next job"), ("earned", "Earned this month")]
         case .money: return [("net", "Net"), ("income", "Income"), ("expenses", "Expenses")]
         case .gym: return [("next", "Next workout"), ("week", "This week")]
+        case .health: return [("steps", "Steps"), ("readiness", "Readiness"), ("sleep", "Sleep")]
         default: return []
         }
     }
@@ -166,6 +189,7 @@ enum ForgeWidgetAction: String, Codable, CaseIterable, Identifiable, Sendable {
     case addExpense = "add_expense"
     case mood, energy
     case doIt = "do_it", dismiss, askMore = "ask_more"
+    case addEvent = "add_event", switchLift = "switch_lift", syncHealth = "sync_health"
 
     var id: String { rawValue }
 
@@ -195,6 +219,9 @@ enum ForgeWidgetAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .doIt: return "Do it"
         case .dismiss: return "Dismiss"
         case .askMore: return "Ask more"
+        case .addEvent: return "Add event"
+        case .switchLift: return "Switch lift"
+        case .syncHealth: return "Sync now"
         }
     }
 
@@ -224,6 +251,9 @@ enum ForgeWidgetAction: String, Codable, CaseIterable, Identifiable, Sendable {
         case .doIt: return "checkmark"
         case .dismiss: return "xmark"
         case .askMore: return "bubble.left"
+        case .addEvent: return "calendar.badge.plus"
+        case .switchLift: return "arrow.left.arrow.right"
+        case .syncHealth: return "arrow.clockwise"
         }
     }
 }
