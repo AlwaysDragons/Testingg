@@ -61,6 +61,8 @@ final class ChatScreenModel {
     var focusRequest = 0
     /// The last message is on screen (auto-scroll follows new messages; otherwise "Jump to latest").
     var nearBottom = true
+    /// Voice mode is open (the waveform button in the composer).
+    var voiceMode = false
 
     func runUndo(_ chat: ChatStore, _ id: UUID) {
         undoFailed.remove(id)
@@ -157,6 +159,7 @@ struct ChatSheet: View {
                 }
             }
             .sheet(isPresented: $showHistory) { ChatHistoryView().environment(chat) }
+            .fullScreenCover(isPresented: $screen.voiceMode) { VoiceModeView(chat: chat).environment(chat) }
             .confirmationDialog("Undo this?", isPresented: Binding(get: { screen.undoTarget != nil }, set: { if !$0 { screen.undoTarget = nil } }),
                                 titleVisibility: .visible, presenting: screen.undoTarget) { m in
                 Button("Undo", role: .destructive) { screen.runUndo(chat, m.id) }
@@ -711,8 +714,14 @@ private struct ChatComposer: View {
     @FocusState private var focused: Bool
     @State private var dictation = Dictation()
     @State private var photoItem: PhotosPickerItem?
+    /// Hold-to-talk on the mic: the press began (a tap if it ends before the hold delay), recording, and
+    /// whether you've slid far enough to cancel.
+    @State private var pressStart: Date?
+    @State private var holdTask: Task<Void, Never>?
+    @State private var holding = false
+    @State private var holdCancels = false
 
-    private enum Mode: Equatable { case stop, dictating, mic, send }
+    private enum Mode: Equatable { case stop, holding, dictating, mic, send }
 
     private var canSend: Bool {
         !chat.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || chat.attachment != nil
@@ -720,6 +729,7 @@ private struct ChatComposer: View {
 
     private var mode: Mode {
         if chat.isSending { return .stop }
+        if holding { return .holding }
         if dictation.isRecording { return .dictating }
         return canSend ? .send : .mic
     }
@@ -754,7 +764,15 @@ private struct ChatComposer: View {
                 }
                 .transition(.opacity)
             }
-            if let error = dictation.error {
+            if holding {
+                Label(holdCancels ? "Release to cancel" : "Release to send · slide away to cancel",
+                      systemImage: holdCancels ? "xmark.circle" : "waveform")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(holdCancels ? DS.Palette.critical : DS.Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Space.l)
+                    .transition(.opacity)
+            } else if let error = dictation.error {
                 Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DS.Space.l)
@@ -780,6 +798,20 @@ private struct ChatComposer: View {
                         .focused($focused)
                         .padding(.vertical, DS.Space.sm)
                         .accessibilityLabel("Message")
+                    if mode == .mic {
+                        Button { DS.Haptics.tap(); dictation.stop(); screen.voiceMode = true } label: {
+                            Image(systemName: "waveform")
+                                .font(.title3.weight(DS.symbolWeight))
+                                .foregroundStyle(DS.Palette.secondary)
+                                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .fixedSize()
+                        .accessibilityLabel("Voice mode")
+                        .accessibilityHint("Talk with the assistant out loud")
+                        .transition(.opacity)
+                    }
                     actionButton
                         .fixedSize()
                         .layoutPriority(1)   // a long draft can't push the button out of the bar
@@ -792,6 +824,7 @@ private struct ChatComposer: View {
         .padding(.bottom, DS.Space.s)
         .animation(DS.Motion.quick, value: chipList)
         .animation(DS.Motion.quick, value: chat.attachment != nil)
+        .animation(DS.Motion.quick, value: holding)
         .onChange(of: screen.focusRequest) { _, _ in focused = true }
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -804,7 +837,7 @@ private struct ChatComposer: View {
         }
         // Prefilled ("Ask about this"): the cursor is ready. An empty chat keeps the starters in view.
         .onAppear { if !chat.draft.isEmpty { focused = true } }
-        .onDisappear { dictation.stop() }
+        .onDisappear { holdTask?.cancel(); holding = false; pressStart = nil; dictation.stop() }
     }
 
     private func attachmentChip(_ img: UIImage) -> some View {
@@ -835,30 +868,100 @@ private struct ChatComposer: View {
     }
 
     /// One control that morphs: Stop while a reply is pending, stop dictation while listening, the mic
-    /// while the field is empty, Send otherwise.
+    /// while the field is empty, Send otherwise. On the mic, a tap dictates into the field; press and
+    /// hold records while you hold, release sends, and sliding away cancels.
     private var actionButton: some View {
-        let filled = mode == .send || mode == .stop
+        let filled = mode == .send || mode == .stop || mode == .holding
         let symbol: String
         let label: String
         switch mode {
         case .stop: symbol = "stop.fill"; label = "Stop"
+        case .holding: symbol = holdCancels ? "xmark" : "waveform"; label = "Recording. Release to send"
         case .dictating: symbol = "stop.circle"; label = "Stop dictation"
         case .mic: symbol = "mic"; label = "Dictate"
         case .send: symbol = "arrow.up"; label = "Send"
         }
-        return Button { perform() } label: {
-            Image(systemName: symbol)
-                .font(filled ? .body.weight(.semibold) : .title3.weight(DS.symbolWeight))
-                .foregroundStyle(filled ? Color.white : (mode == .dictating ? DS.Palette.accent : DS.Palette.secondary))
-                .contentTransition(.symbolEffect(.replace))
-                .frame(width: 34, height: 34)
-                .background(Circle().fill(filled ? DS.Palette.accent : Color.clear))
-                .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
-                .contentShape(Rectangle())
+        let fill = mode == .holding && holdCancels ? DS.Palette.critical : DS.Palette.accent
+        // Not a Button: one drag gesture tells a tap from a hold, and the view keeps its identity while
+        // the mode changes under your finger.
+        return Image(systemName: symbol)
+            .font(filled ? .body.weight(.semibold) : .title3.weight(DS.symbolWeight))
+            .foregroundStyle(filled ? Color.white : (mode == .dictating ? DS.Palette.accent : DS.Palette.secondary))
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: 34, height: 34)
+            .background(Circle().fill(filled ? fill : Color.clear))
+            .scaleEffect(mode == .holding ? 1.25 : 1)
+            .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+            .contentShape(Rectangle())
+            .gesture(pressGesture)
+            .animation(DS.Motion.quick, value: mode)
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel(label)
+            .accessibilityHint(mode == .mic ? "Double tap to dictate. Press and hold to talk, release to send." : "")
+            .accessibilityAction { perform() }
+    }
+
+    private var pressGesture: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .onChanged { value in
+                if pressStart == nil {
+                    pressStart = Date()
+                    guard mode == .mic else { return }
+                    holdTask = Task { @MainActor in
+                        try? await Task.sleep(for: .seconds(HoldToTalk.holdDelay))
+                        guard !Task.isCancelled, pressStart != nil, mode == .mic else { return }
+                        beginHold()
+                    }
+                }
+                if holding { holdCancels = HoldToTalk.cancels(value.translation) }
+            }
+            .onEnded { value in
+                holdTask?.cancel()
+                holdTask = nil
+                let pressed = pressStart != nil
+                pressStart = nil
+                let away = HoldToTalk.cancels(value.translation)
+                if holding {
+                    endHold(cancel: away)
+                } else if pressed && !away {
+                    perform()   // a tap
+                }
+            }
+    }
+
+    private func beginHold() {
+        holding = true
+        holdCancels = false
+        DS.Haptics.tap()
+        let c = chat
+        Task {
+            let ok = await dictation.start { c.draft = $0 }
+            if !ok { holding = false; return }
+            // Released (or the permission alert took the touch) before the mic was ready.
+            if !holding { dictation.cancel(); c.draft = "" }
         }
-        .buttonStyle(.plain)
-        .animation(DS.Motion.quick, value: mode)
-        .accessibilityLabel(label)
+    }
+
+    private func endHold(cancel: Bool) {
+        holding = false
+        holdCancels = false
+        let c = chat
+        guard !cancel, dictation.isRecording else {
+            dictation.cancel()
+            c.draft = ""
+            DS.Haptics.selection()
+            return
+        }
+        let shown = c.draft
+        Task {
+            let text = await dictation.finish()
+            let final = (text.isEmpty ? shown : text).trimmingCharacters(in: .whitespacesAndNewlines)
+            c.draft = ""
+            guard !final.isEmpty else { return }
+            DS.Haptics.tap()
+            c.submit(final)
+        }
     }
 
     private func perform() {
@@ -866,6 +969,8 @@ private struct ChatComposer: View {
         case .stop:
             DS.Haptics.tap()
             chat.stop()
+        case .holding:
+            endHold(cancel: false)
         case .dictating, .mic:
             let c = chat
             Task { await dictation.toggle { c.draft = $0 } }
