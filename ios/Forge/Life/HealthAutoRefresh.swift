@@ -21,6 +21,7 @@ enum HealthAutoRefresh {
     @MainActor static var lastAttempt: Date?
 }
 
+@MainActor
 private struct HealthAutoRefreshModifier: ViewModifier {
     @Environment(AppModel.self) private var model
     @Environment(\.scenePhase) private var phase
