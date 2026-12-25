@@ -124,6 +124,7 @@ struct NextSessionView: View {
                     Text("All reps hit last time: +\(Progression.format(AutoProgression.step(lbs: lbs))) \(lbs ? "lb" : "kg"). Missed: same weight, add reps. Missed \(AutoProgression.stallSessions) sessions in a row at one weight: about 10% lighter.")
                 }
                 .listRowBackground(DS.Palette.surface)
+                StartFromNextSessionRow(plan: plan, accent: accent)   // start a workout with these targets (WorkoutLogger)
                 Section {
                     Button {
                         Task { await saver.prepare(title: plan.workoutTitle, apiKey: model.hevyKey) }
