@@ -58,7 +58,11 @@ enum GymPlan {
             NextWorkout.categories(of: w, primary: primary).contains(focus) ? focus : .other
         }
         guard let base = WorkoutTargets.plan(focus: focus, subtitle: nil, workouts: workouts.filter { $0.startTime <= now },
-                                             category: trained, primary: primary) else { return nil }
+                                             category: trained, primary: primary) else {
+            // A split you haven't logged yet: name it, no made-up numbers.
+            return RecommendedWorkout(title: focus.display, reason: suggestion?.detail ?? planned.map { "Next training day: \($0.label)" } ?? "",
+                                      exercises: [])
+        }
         // On a mixed day (upper / full body) keep only this split's exercises, when there are any.
         let ofSplit = base.exercises.filter { $0.group.category == focus }
         let exercises = ofSplit.isEmpty ? base.exercises : ofSplit
