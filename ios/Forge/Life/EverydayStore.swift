@@ -67,8 +67,12 @@ final class EverydayStore {
     var lastError: String?
     private var client: SupabaseClient?
 
+    /// The app's store, so readiness (`AppModel.todayCheckIn`) reads the morning check-in's energy from this one record.
+    static weak var active: EverydayStore?
+
     func connect(_ client: SupabaseClient?) async {
         self.client = client
+        Self.active = self
         await reload()
     }
 
