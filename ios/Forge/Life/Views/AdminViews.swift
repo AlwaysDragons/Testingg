@@ -58,7 +58,7 @@ struct PeopleView: View {
                     } header: { SectionHeader(title: "Upcoming birthdays") }
                     .listRowBackground(DS.Palette.surface)
                 }
-                let due = admin.friends.filter(\.due)
+                let due = PeopleScreenDedupe.reachOut(admin.friends, shownInCatchUp: Set(SocialNudgeStore.shared.nudges.prefix(PeopleScreenDedupe.catchUpLimit).map(\.personId)))   // each person once per screen
                 if !due.isEmpty {
                     Section {
                         ForEach(due) { f in friendRow(f) }
