@@ -382,8 +382,11 @@ final class WorkoutSession {
     }
 
     @discardableResult
-    private func upload(_ item: PendingHevyWorkout, model: AppModel) async -> Bool {
-        guard !inFlight.contains(item.id) else { return false }
+    private func upload(_ stale: PendingHevyWorkout, model: AppModel) async -> Bool {
+        guard !inFlight.contains(stale.id) else { return false }
+        // Always work from the copy on disk: if it's gone it was saved (or deleted) meanwhile, and its try count
+        // must be current so a second try checks Hevy first.
+        guard let item = pending.first(where: { $0.id == stale.id }) else { return false }
         inFlight.insert(item.id)
         isSaving = true
         saveError = nil
