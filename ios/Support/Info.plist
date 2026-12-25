@@ -48,6 +48,8 @@
 	<string>Forge shows your events in Today and, only when you approve, adds planned time blocks.</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
 	<string>Forge uses your location only while you plan a Lawn Bros route day, to start the route where you are.</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Forge uses the camera only when you snap a photo of your food to estimate and log a meal.</string>
 	<key>NSRemindersFullAccessUsageDescription</key>
 	<string>Forge syncs the Reminders lists you choose with your dashboard, both ways.</string>
 	<key>NSHealthUpdateUsageDescription</key>

@@ -182,6 +182,7 @@ struct NutritionWidgetBody: View {
                     .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
                 }
             }
+            NutritionSnapButton(accent: accent, style: size == .large ? .widget : .widgetCompact)
             if actions.contains(.logMeal), size == .large {
                 WidgetActionButton(title: "Log meal", symbol: ForgeWidgetAction.logMeal.symbol, accent: accent, compact: true) { send(.action(.logMeal)) }
             }
