@@ -63,4 +63,22 @@ enum HealthSignalAdvice {
                           actions: [.openHealth, .openSettings])
         }
     }
+
+    struct Group: Identifiable, Hashable {
+        var id: String { signals.map(\.metric).joined(separator: ",") }
+        let advice: Advice
+        let signals: [HealthStatus.Signal]
+    }
+
+    /// Missing or stale signals grouped by identical advice (HRV and resting HR share one line), in first-seen order.
+    static func groups(_ signals: [HealthStatus.Signal], now: Date = Date(), calendar: Calendar = .current) -> [Group] {
+        var order: [Advice] = []
+        var bySame: [Advice: [HealthStatus.Signal]] = [:]
+        for s in signals {
+            guard let a = advice(s, now: now, calendar: calendar) else { continue }
+            if bySame[a] == nil { order.append(a) }
+            bySame[a, default: []].append(s)
+        }
+        return order.map { Group(advice: $0, signals: bySame[$0] ?? []) }
+    }
 }

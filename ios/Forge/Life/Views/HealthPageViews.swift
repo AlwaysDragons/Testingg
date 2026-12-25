@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Health → Overview, first section: what Apple Health has now. Steps today with the last 7 days,
 /// then any other signal with a current reading. Hidden when nothing is current.
@@ -6,6 +7,8 @@ struct HealthTodaySection: View {
     @Environment(AppModel.self) private var model
     let signals: [HealthStatus.Signal]
     let accent: Color
+    /// Sleep nights that are time in bed only (see SleepInBed): their row says so.
+    var inBedFallback: [DailyMetric] = []
 
     var body: some View {
         let week = HealthPage.stepsWeek(model.health.steps)
@@ -21,7 +24,8 @@ struct HealthTodaySection: View {
                     .padding(.vertical, DS.Space.s)
                 }
                 ForEach(others) { s in
-                    ListRow(title: s.name, subtitle: s.latestDate.map { Summaries.relative($0, now: Date()).capitalizedFirst }) {
+                    let inBed = SleepInBed.isTimeInBed(s, health: model.health, fallback: inBedFallback)
+                    ListRow(title: inBed ? "\(s.name) \(SleepInBed.label)" : s.name, subtitle: s.latestDate.map { Summaries.relative($0, now: Date()).capitalizedFirst }) {
                         RowValue(text: s.latestValue.map { HealthFormat.value(s.metric, $0, lbs: model.useLbs) } ?? "–")
                     }
                 }
@@ -61,23 +65,36 @@ struct StepsWeekBars: View {
     }
 }
 
-/// Every signal Apple Health has stopped sending (or never sent), in one card with the ways to fix it.
+/// Every signal Apple Health has stopped sending (or never sent), in one card: each with its last value
+/// greyed and dated ("as of Oct 29"), the likely fix, and a button for it.
 struct FixAppleHealthSection: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openURL) private var openURL
     let missing: [HealthStatus.Signal]
+    @State private var showWeighIn = false
+    @State private var photos = PhysiquePhotoStore()
 
     var body: some View {
         if !missing.isEmpty {
             Section {
-                VStack(alignment: .leading, spacing: DS.Space.xs) {
-                    Text(HealthPage.missingTitle(missing)).font(DS.Typo.bodyEmphasis)
-                    ForEach(missing) { s in
-                        Text("\(s.name) · \(HealthPage.lastSeen(s))").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Text(HealthPage.missingTitle(missing)).font(DS.Typo.bodyEmphasis)
+                ForEach(HealthSignalAdvice.groups(missing)) { group in
+                    VStack(alignment: .leading, spacing: DS.Space.xs) {
+                        ForEach(group.signals) { s in
+                            HStack {
+                                Text(s.name).font(DS.Typo.body)
+                                Spacer()
+                                Text(staleValue(s)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            }
+                        }
+                        Text(group.advice.message).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                    .padding(.vertical, DS.Space.xs)
+                    .accessibilityElement(children: .combine)
+                    ForEach(group.advice.actions, id: \.self) { action in
+                        actionButton(action)
                     }
                 }
-                .padding(.vertical, DS.Space.xs)
-                .accessibilityElement(children: .combine)
                 Button {
                     // Each sync asks HealthKit for access first, then reads again.
                     Task { await model.refreshAll() }
@@ -89,13 +106,36 @@ struct FixAppleHealthSection: View {
                     }
                 }
                 .disabled(model.isSyncing)
-                Button("Open the Health app", systemImage: "arrow.up.forward.app") {
-                    if let url = URL(string: "x-apple-health://") { openURL(url) }
-                }
             } header: { SectionHeader(title: "Fix Apple Health") } footer: {
-                Text("iOS asks only once. If nothing changes, open Health → Sharing → Apps → Forge and turn every category on. HRV and resting heart rate need Apple Watch, worn to sleep.")
+                Text("iOS asks only once. If nothing changes, open Health → Sharing → Apps → Forge and turn every category on.")
             }
             .listRowBackground(DS.Palette.surface)
+            .sheet(isPresented: $showWeighIn) {
+                WeighInSheet(lastKg: missing.first { $0.metric == "bodyweight" }?.latestValue, lbs: model.useLbs, photos: photos)
+            }
+        }
+    }
+
+    /// "80.4 kg · as of Jul 27" (old value, greyed), or "No data". Never shown as current.
+    private func staleValue(_ s: HealthStatus.Signal) -> String {
+        let age = HealthSignalAdvice.ageLabel(s) ?? ""
+        guard let v = s.latestValue, s.latestDate != nil else { return age }
+        return HealthFormat.value(s.metric, v, lbs: model.useLbs) + " · " + age
+    }
+
+    @ViewBuilder
+    private func actionButton(_ action: HealthSignalAdvice.Action) -> some View {
+        switch action {
+        case .openHealth:
+            Button("Open the Health app", systemImage: "arrow.up.forward.app") {
+                if let url = URL(string: "x-apple-health://") { openURL(url) }
+            }
+        case .openSettings:
+            Button("Open Settings", systemImage: "gearshape") {
+                if let url = URL(string: UIApplication.openSettingsURLString) { openURL(url) }
+            }
+        case .logWeighIn:
+            Button("Log a weigh-in", systemImage: "scalemass") { showWeighIn = true }
         }
     }
 }

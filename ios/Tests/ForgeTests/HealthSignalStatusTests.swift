@@ -80,6 +80,14 @@ final class HealthSignalStatusTests: XCTestCase {
         XCTAssertNil(HealthSignalAdvice.advice(s, now: now, calendar: cal))
     }
 
+    func testWatchSignalsShareOneGroup() {
+        let groups = HealthSignalAdvice.groups([
+            signal("hrv", "HRV", at: date(2026, 10, 29)), signal("steps", "Steps", at: date(2026, 12, 25, 8)),
+            signal("resting_hr", "Resting HR", at: date(2026, 10, 27)), signal("sleep_hours", "Sleep", at: nil),
+        ], now: now, calendar: cal)
+        XCTAssertEqual(groups.map { $0.signals.map(\.metric) }, [["hrv", "resting_hr"], ["sleep_hours"]])
+    }
+
     // MARK: Sleep fallback selection
 
     private func sample(_ start: Date, _ end: Date, _ kind: SleepInBed.Kind, _ src: String = "com.apple.health") -> SleepInBed.Sample {
