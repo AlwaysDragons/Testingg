@@ -244,6 +244,7 @@ struct AreaDetailView: View {
 
     @ViewBuilder
     private var gymToday: some View {
+        StartWorkoutSection(accent: accent)   // in-app workout logger (WorkoutLogger)
         // Next workout first, with a progression target per exercise.
         NextWorkoutFromPlan(accent: accent)
         // Newest workout with auto progression (save as a Hevy routine), and the physique goal.
