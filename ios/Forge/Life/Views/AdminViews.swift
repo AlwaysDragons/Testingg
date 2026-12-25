@@ -43,6 +43,7 @@ struct PeopleView: View {
             .listRowBackground(DS.Palette.surface)
 
             if trimmed.isEmpty {
+                CatchUpSection()   // friends you're seeing less than usual
                 if !admin.birthdays.isEmpty {
                     Section {
                         ForEach(admin.birthdays, id: \.self) { b in
