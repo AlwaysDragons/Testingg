@@ -44,7 +44,7 @@ struct GymLinksSection: View {
         }
         Section {
             NavigationLink { LiftsView(accent: accent) } label: {
-                ListRow(title: "Lifts", subtitle: a.stalled.isEmpty ? "\(a.lifts.count) exercises" : "\(a.stalled.count) stalled", symbol: "chart.line.uptrend.xyaxis", accent: accent)
+                ListRow(title: "Lifts", subtitle: a.stalled.isEmpty ? SiriSpeech.count(a.lifts.count, "exercise") : "\(a.stalled.count) stalled", symbol: "chart.line.uptrend.xyaxis", accent: accent)
             }
             NavigationLink { WorkoutHistoryView(accent: accent) } label: {
                 ListRow(title: "History", subtitle: historySubtitle, symbol: "clock.arrow.circlepath", accent: accent)
@@ -80,7 +80,7 @@ struct GymLinksSection: View {
     private func lastLine(_ w: HevyWorkout) -> String {
         let vol = model.useLbs ? w.tonnageKg * 2.20462 : w.tonnageKg
         let unit = model.useLbs ? "lb" : "kg"
-        return [w.startTime.formatted(.dateTime.month(.abbreviated).day()), "\(w.workingSetCount) sets",
+        return [w.startTime.formatted(.dateTime.month(.abbreviated).day()), SiriSpeech.count(w.workingSetCount, "set"),
                 "\(Int(w.durationMinutes.rounded())) min", "\(Int(vol.rounded()).formatted()) \(unit)"].joined(separator: " · ")
     }
 
@@ -113,7 +113,7 @@ struct LiftsView: View {
             }
             ForEach(lifts) { lift in
                 NavigationLink { GymLiftDetailView(lift: lift, accent: accent) } label: {
-                    ListRow(title: lift.title, subtitle: "\(lift.group.display) · \(lift.points.count) sessions") {
+                    ListRow(title: lift.title, subtitle: "\(lift.group.display) · " + SiriSpeech.count(lift.points.count, "session")) {
                         VStack(alignment: .trailing, spacing: 2) {
                             RowValue(text: Fmt.weight(lift.bestE1RM, lbs: model.useLbs))
                             if lift.isStalled {
@@ -200,11 +200,8 @@ struct WorkoutHistoryView: View {
             ForEach(months.keys.sorted(by: >), id: \.self) { month in
                 Section {
                     ForEach(months[month] ?? []) { w in
-                        NavigationLink { GymWorkoutDetailView(workout: w) } label: {
-                            ListRow(title: w.title, subtitle: "\(w.startTime.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated))) · \(Int(w.durationMinutes.rounded())) min") {
-                                RowValue(text: "\(w.workingSetCount) sets")
-                            }
-                        }
+                        // Swipe: "Not counted" (kept here with a badge, left out of goal and progress).
+                        GymWorkoutRow(workout: w, dateStyle: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
                     }
                 } header: { SectionHeader(title: month.formatted(.dateTime.month(.wide).year())) }
                 .listRowBackground(DS.Palette.surface)

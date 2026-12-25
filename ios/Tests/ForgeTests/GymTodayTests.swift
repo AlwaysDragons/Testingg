@@ -10,6 +10,8 @@ final class GymTodayTests: XCTestCase {
     private var cal: Calendar {
         var c = Calendar(identifier: .gregorian)
         c.timeZone = TimeZone(identifier: "UTC")!
+        c.locale = Locale(identifier: "en_US_POSIX")
+        c.firstWeekday = 1
         return c
     }
     private func daysAgo(_ n: Int) -> Date { now.addingTimeInterval(-Double(n) * 86_400) }
@@ -154,8 +156,8 @@ final class GymTodayTests: XCTestCase {
 
         let today = [workout("a", 0, [("Bench Press (Barbell)", 100, [5])]), workout("b", 0, [("Lat Pulldown", 50, [8])])]
         let r = MuscleResolver(templates: [:])
-        XCTAssertEqual(Analyzer.analyze(today, resolver: r).workoutsThisWeek, 2)
-        XCTAssertEqual(Analyzer.analyze(UncountedWorkouts.filter(today, uncounted: ["b"]), resolver: r).workoutsThisWeek, 1)
+        XCTAssertEqual(Analyzer.analyze(today, resolver: r, now: now).workoutsThisWeek, 2)
+        XCTAssertEqual(Analyzer.analyze(UncountedWorkouts.filter(today, uncounted: ["b"]), resolver: r, now: now).workoutsThisWeek, 1)
     }
 
     @MainActor
@@ -209,5 +211,19 @@ final class GymTodayTests: XCTestCase {
         XCTAssertEqual(RestDayReadiness.score(i)?.verdict, .rest)
         i.energy = 5
         XCTAssertEqual(RestDayReadiness.score(i)?.verdict, .trainHard)
+    }
+
+    // MARK: Weekly goal card
+
+    func testWeekChipsAndDaysLeft() {
+        // 1_800_000_000 is Friday Jan 15, 2027 (UTC): week Sun Jan 10 – Sat Jan 16.
+        let w = [workout("wed", 2, [("Squat (Barbell)", 100, [5])]), workout("lastFri", 7, [("Squat (Barbell)", 100, [5])])]
+        let days = GymWeek.days(workouts: w, now: now, calendar: cal)
+        XCTAssertEqual(days.map(\.letter), ["S", "M", "T", "W", "T", "F", "S"])
+        XCTAssertEqual(days.filter(\.trained).map(\.index), [3])
+        XCTAssertEqual(days.first { $0.isToday }?.index, 5)
+        XCTAssertEqual(GymWeek.daysLeft(now: now, calendar: cal), 2)
+        XCTAssertEqual(GymWeek.line(done: 0, goal: 4, daysLeft: 2), "0 of 4 this week · 2 days left")
+        XCTAssertEqual(GymWeek.line(done: 3, goal: 4, daysLeft: 1), "3 of 4 this week · last day")
     }
 }
