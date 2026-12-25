@@ -19,6 +19,12 @@ final class WorkoutLoggerTests: XCTestCase {
         LoggedSet(kind: kind, weightText: w, repsText: r, done: done)
     }
 
+    private func set(_ w: String, _ r: String, done: Bool = true) -> LoggedSet {
+        set(.normal, w, r, done: done)
+    }
+
+    private func hevySet(_ kg: Double?, _ reps: Int?) -> HevySet { hevySet("normal", kg, reps) }
+
     // MARK: Totals
 
     func testVolumeAndSetsCountOnlyCheckedSets() {
@@ -101,7 +107,7 @@ final class WorkoutLoggerTests: XCTestCase {
             LoggedExercise(templateId: "T1", title: "Bench", sets: [set("62.5", "8")]),
         ])
         let prs = WorkoutLogMath.prs(heavier, history: history)
-        XCTAssertEqual(Set(prs.map(\.kind)), [.heaviest, .e1rm])   // the warm-up 100 kg doesn't count
+        XCTAssertEqual(Set(prs.map(\.kind)), Set<WorkoutLogMath.PRKind>([.heaviest, .e1rm]))   // the warm-up 100 kg doesn't count
         let same = LoggedWorkout(startedAt: day(10), lbs: false, exercises: [
             LoggedExercise(templateId: "T1", title: "Bench", sets: [set("60", "8"), set("70", "5", done: false)]),
         ])
