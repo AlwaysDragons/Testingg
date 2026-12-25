@@ -120,7 +120,7 @@ enum LawnBrosContext {
         parts.append(money)
 
         // Customers (names; the tools take the name).
-        let customers = LawnBrosLogic.customers(jobs, today: today)
+        let customers = LawnBrosLogic.customers(jobs.filter { $0.status != "cancelled" }, today: today)
         if !customers.isEmpty {
             let names = customers.map { c -> String in
                 var n = c.name.isEmpty ? c.key : c.name
