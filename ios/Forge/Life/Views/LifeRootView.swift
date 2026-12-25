@@ -103,6 +103,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             await money.connect(cloud.supabase)
             await smart.connect(cloud.supabase)
             await admin.connect(cloud.supabase)
+            await SocialNudgeStore.shared.reload(client: cloud.supabase, people: admin.people, settings: store.settings, scheduleNotification: true)
             if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
             await smart.scheduleNudge(settings: store.settings, enabled: store.isEnabled(.nudges))
             await Self.scheduleEveryday(store)
@@ -245,6 +246,7 @@ extension LifeTabs {
             let t = GymTarget.effective(config: gymArea.config, trainingDays: model.trainingDays)
             parts.append("Gym weekly target: \(t.value) workouts, \(model.analysis.workoutsThisWeek) done this week (\(t.source)); Home shows the same")
         }
+        if let r = model.restDayReadiness { parts.append(r.contextLine) }
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
         // Lawn Bros leads, jobs, customers and money (signed in only; left out while the Lawn Bros area is Face ID-locked).
         // It gets what's left of the 4,000-character cap after the parts above and the reminder counts (600-1,800).
