@@ -67,17 +67,45 @@ struct LogHangoutIntent: AppIntent {
     @Parameter(title: "What you did", requestValueDialog: "What did you do?")
     var note: String?
 
+    /// Empty = now. Lets you log yesterday's hangout.
+    @Parameter(title: "When")
+    var date: Date?
+
+    static var parameterSummary: some ParameterSummary {
+        Summary("Log \(\.$kind) with \(\.$person)") {
+            \.$note
+            \.$date
+        }
+    }
+
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let client = CloudSync().supabase else { return .result(dialog: "Sign in to cloud sync in Forge first.") }
         let name = person.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty else { return .result(dialog: "Who was it?") }
-        var p: Row = ["person": .string(name), "kind": .string(kind.rawValue)]
+        // Match the friend list loosely ("Jake" → "Jake Miller"); a name nobody matches adds a new person.
+        var target = name
+        var shown = SiriSpeech.titleCased(name)
+        let people = await SiriData.people()
+        switch SiriNameMatch.pick(name, in: people, name: { $0.name }) {
+        case .use(let e):
+            target = e.id; shown = e.name
+        case .confirm(let e):
+            try await requestConfirmation(result: .result(dialog: IntentDialog(stringLiteral: "Did you mean \(e.name)?")), confirmationActionName: .go)
+            target = e.id; shown = e.name
+        case .ask(let list):
+            return .result(dialog: IntentDialog(stringLiteral: "Which one: \(SiriSpeech.list(list.prefix(4).map(\.name)))? Try again with the full name."))
+        case .new:
+            target = shown
+        }
+        var p: Row = ["person": .string(target), "kind": .string(kind.rawValue)]
         if let n = note?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { p["note"] = .string(n) }
+        if let date { p["happened_at"] = .of(min(date, Date())) }
         do {
-            let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_interaction", ["p": .object(p)])
+            let result: JSONValue = try await LifeRepository(client: client).rpc("ai_log_interaction", ["p": .object(p)])
             IntentEvents.post(.dashboardChanged)
-            return .result(dialog: IntentDialog(stringLiteral: "Logged with \(name)."))
+            let created = result.object["person_created"]?.bool ?? false
+            return .result(dialog: IntentDialog(stringLiteral: created ? "Added \(shown) to People and logged it." : "Logged with \(shown)."))
         } catch {
             return .result(dialog: "Couldn't log that. Try again.")
         }
@@ -147,20 +175,35 @@ struct WhatsNextIntent: AppIntent {
     }
 }
 
+// Only one AppShortcutsProvider per app, at most 10 shortcuts. Every other intent (Remember, Open quick capture,
+// Lawn Bros timer / done / income, to-dos, birthdays, "when did I last see", next workout, gym week, calendar)
+// is still in the Shortcuts app and can be given a phrase there ("Add to Siri"). See Settings → Siri and Shortcuts.
 struct ForgeShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
+        AppShortcut(intent: SiriAddLawnJobIntent(), phrases: [
+            "Add a Lawn Bros job in \(.applicationName)",
+            "Add a \(\.$service) job in \(.applicationName)",
+            "Book a Lawn Bros job in \(.applicationName)",
+            "Add a job in \(.applicationName)",
+        ], shortTitle: "Add Lawn Bros job", systemImageName: "leaf")
+        AppShortcut(intent: SiriLawnRouteIntent(), phrases: [
+            "What's my Lawn Bros route in \(.applicationName)",
+            "Lawn Bros route in \(.applicationName)",
+            "What jobs do I have today in \(.applicationName)",
+        ], shortTitle: "Lawn Bros route", systemImageName: "map")
+        AppShortcut(intent: LogHangoutIntent(), phrases: ["Log a hangout in \(.applicationName)", "Log time with a friend in \(.applicationName)",
+                                                       "I hung out with someone in \(.applicationName)"],
+                    shortTitle: "Log hangout", systemImageName: "person.2")
+        AppShortcut(intent: SiriAddReminderIntent(), phrases: ["Add a reminder in \(.applicationName)", "Remind me in \(.applicationName)"],
+                    shortTitle: "Add reminder", systemImageName: "bell")
         AppShortcut(intent: CaptureIntent(), phrases: ["Capture in \(.applicationName)", "Add to \(.applicationName)"],
                     shortTitle: "Capture", systemImageName: "plus")
-        AppShortcut(intent: OpenCaptureIntent(), phrases: ["Open \(.applicationName) capture"],
-                    shortTitle: "Quick capture", systemImageName: "square.and.pencil")
-        AppShortcut(intent: LogHangoutIntent(), phrases: ["Log a hangout in \(.applicationName)", "Log time with a friend in \(.applicationName)"],
-                    shortTitle: "Log hangout", systemImageName: "person.2")
-        AppShortcut(intent: RememberIntent(), phrases: ["Remember something in \(.applicationName)", "Save to \(.applicationName) memory"],
-                    shortTitle: "Remember", systemImageName: "brain")
         AppShortcut(intent: WhatsNextIntent(), phrases: ["What's next in \(.applicationName)", "What's due in \(.applicationName)"],
                     shortTitle: "What's next", systemImageName: "list.bullet")
         AppShortcut(intent: AskAssistantIntent(), phrases: ["Ask \(.applicationName)", "Tell \(.applicationName)"],
                     shortTitle: "Ask Forge", systemImageName: "sparkle")
+        AppShortcut(intent: SiriLogWeightIntent(), phrases: ["Log my weight in \(.applicationName)", "Log weight in \(.applicationName)"],
+                    shortTitle: "Log weight", systemImageName: "scalemass")
         // Phase 3: quick logs that work without opening the app (queued, synced by WidgetActionSync).
         AppShortcut(intent: AddWaterIntent(), phrases: ["Log water in \(.applicationName)", "Add water in \(.applicationName)"],
                     shortTitle: "Log water", systemImageName: "drop")
