@@ -18,3 +18,4 @@ data/
 alembic/versions/__pycache__/
 .claude/worktrees/
 build-out/
+claude-skills/*.zip
