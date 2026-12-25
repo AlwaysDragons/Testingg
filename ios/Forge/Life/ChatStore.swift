@@ -72,6 +72,8 @@ final class ChatStore {
     /// A new chat isn't saved until its first message (so empty chats don't pile up in history).
     @ObservationIgnored private var unsavedThreadId: UUID?
     @ObservationIgnored private var sendTask: Task<Void, Never>?
+    /// Typed text per chat and what a button pre-filled (see `ChatDrafts`); `draft` is the field itself.
+    @ObservationIgnored private var drafts = ChatDrafts()
     nonisolated static let threadKey = "chat.threadId"
 
     /// Title of the open chat for the sheet's header.
@@ -96,6 +98,7 @@ final class ChatStore {
         self.client = client
         if client == nil {
             messages = []; threads = []; threadsAvailable = false; threadId = nil; unsavedThreadId = nil
+            drafts.reset(); draft = ""
             return
         }
         await loadThreads()
@@ -182,17 +185,31 @@ final class ChatStore {
                 newChat()
                 resumable = previous
             }
-            if draft.isEmpty { draft = prefill }
+            // Fills the field only if it's empty or holds an earlier pre-fill; cleared again if the chat closes unsent.
+            withDrafts { $0.prefill(prefill) }
         }
         isPresented = true
+    }
+
+    /// The chat sheet closed: an unsent pre-fill ("Ask the coach") is dropped; text you typed stays with its chat.
+    func didClose() {
+        withDrafts { $0.close() }
+    }
+
+    private func withDrafts(_ change: (inout ChatDrafts) -> Void) {
+        drafts.current = draft
+        change(&drafts)
+        if draft != drafts.current { draft = drafts.current }
     }
 
     /// Starts an empty chat (saved with its first message).
     func newChat() {
         guard threadsAvailable, !isSending else { return }
         let id = UUID()
+        let old = threadId
         unsavedThreadId = id
         threadId = id
+        withDrafts { $0.switchThread(from: old, to: id) }
         messages = []
         resumable = nil
         UserDefaults.standard.removeObject(forKey: Self.threadKey)
@@ -200,7 +217,14 @@ final class ChatStore {
 
     /// Opens a saved chat (nil = the default chat).
     func select(_ id: UUID?) async {
+        await switchTo(id, carry: false)
+    }
+
+    /// `carry`: keep the field's text (Continue last chat); otherwise each chat gets back what you typed in it.
+    private func switchTo(_ id: UUID?, carry: Bool) async {
         guard !isSending, id != threadId else { return }
+        let old = threadId
+        withDrafts { $0.switchThread(from: old, to: id, carry: carry) }
         threadId = id
         unsavedThreadId = nil
         resumable = nil
@@ -212,9 +236,7 @@ final class ChatStore {
     /// "Continue last chat" after a context open.
     func resume() async {
         guard let r = resumable else { return }
-        let keep = draft
-        await select(r.id)
-        draft = keep
+        await switchTo(r.id, carry: true)   // the question carries over to the chat you continue
     }
 
     /// Renames a saved chat. Returns false when it couldn't be saved.
@@ -318,6 +340,7 @@ final class ChatStore {
         // Same default as the server when a photo is sent alone.
         let message = typed.isEmpty ? "What's in this photo?" : typed
         attachment = nil
+        drafts.sent(thread: threadId)
         var sentPhoto = false
         defer { if photo != nil, attachment == nil, !sentPhoto { attachment = photo } }   // a failed send keeps the photo
         guard let client else {

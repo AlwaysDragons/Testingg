@@ -29,7 +29,9 @@ extension LifeStore {
     /// A repeating reminder moves to its next occurrence (like Apple Reminders); others are marked done.
     func completeReminder(_ r: Reminder) async {
         if let rule = SimpleRRule(r.repeatRule), let at = r.remindAt {
-            await updateReminder(r, ["remind_at": .of(rule.next(after: at)), "completed_at": .null])
+            // After a snooze, back to the series slot (Mon 7 AM), not the snoozed time of day.
+            await updateReminder(r, ["remind_at": .of(ReminderRepeat.nextAfterDone(r, rule: rule, at: at)), "completed_at": .null])
+            ReminderRepeat.didComplete(r)
         } else {
             await updateReminder(r, ["completed_at": .of(Date())])
         }
@@ -39,7 +41,9 @@ extension LifeStore {
         await updateReminder(r, ["completed_at": .null])
     }
 
+    /// Snoozing a repeating reminder moves only this occurrence: its series slot is remembered (see `ReminderRepeat`).
     func snooze(_ r: Reminder, until date: Date) async {
+        ReminderRepeat.rememberBeforeSnooze(r)
         await updateReminder(r, ["remind_at": .of(date), "completed_at": .null])
     }
 

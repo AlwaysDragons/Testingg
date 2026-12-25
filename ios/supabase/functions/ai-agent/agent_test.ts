@@ -481,3 +481,10 @@ Deno.test("weekly review: optional per-area wins, misses and next step; old resu
   assert(schema.includes('"areas"'), "areas in the tool schema");
   assert(TASKS.weekly_review.instructions.includes("grouped by area"));
 });
+
+Deno.test("briefing prompt: the app draws counts and due times; the AI writes wording only", async () => {
+  const { TASKS } = await import("./tasks.ts");
+  const text = TASKS.briefing.instructions;
+  assert(text.includes("Never write counts or due times in line/detail; the app shows them"));
+  assert(!text.includes("Group overdue items into a count"));
+});

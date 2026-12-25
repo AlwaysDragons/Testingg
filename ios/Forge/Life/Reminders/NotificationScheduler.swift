@@ -151,6 +151,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             pendingActions.append((action, id)); return
         }
         guard let r = store.reminders.first(where: { $0.id == id }), let change = Self.change(for: action, reminder: r) else { return }
+        ReminderRepeat.noteAction(action, reminder: r)
         await store.updateReminder(r, change.fields())
     }
 
@@ -171,7 +172,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     static func change(for action: String, reminder r: Reminder, now: Date = Date(), calendar: Calendar = .current) -> ActionChange? {
         switch action {
         case "done":
-            if let rule = SimpleRRule(r.repeatRule), let at = r.remindAt { return .move(rule.next(after: at)) }
+            if let rule = SimpleRRule(r.repeatRule), let at = r.remindAt { return .move(ReminderRepeat.nextAfterDone(r, rule: rule, at: at, now: now, calendar: calendar)) }
             return .complete
         case "snooze10": return .move(now.addingTimeInterval(10 * 60))
         case "snooze60": return .move(now.addingTimeInterval(3600))
@@ -189,6 +190,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
               var r = rows.first else { return false }
         let now = Date()
         guard let change = Self.change(for: action, reminder: r, now: now) else { return true }
+        ReminderRepeat.noteAction(action, reminder: r)
         var f = change.fields(now: now)
         f["sync_status"] = .string("pending_push")   // the next on-device sync writes it to Apple Reminders
         f["source_modified_at"] = .of(now)

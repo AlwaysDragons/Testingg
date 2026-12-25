@@ -133,7 +133,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 }
             }
         }
-        .sheet(isPresented: $chat.isPresented) { ChatSheet().environment(chat).environment(store).environment(reminderSync).environment(areaLock).environment(admin) }
+        .sheet(isPresented: $chat.isPresented, onDismiss: { chat.didClose() }) { ChatSheet().environment(chat).environment(store).environment(reminderSync).environment(areaLock).environment(admin) }
         .sheet(isPresented: $captures.isPresented) { CaptureSheet().environment(captures).environment(store).environment(money).environment(measurements).environment(model) }
         .sheet(isPresented: $everyday.showCheckin) { CheckinSheet().environment(everyday) }
         .sheet(isPresented: $focus.showSheet) { FocusSheet().environment(focus).environment(store) }

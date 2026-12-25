@@ -72,11 +72,11 @@ export const TASKS: Record<string, Task> = {
 - Time: use the user's local time from the "Now:" line. Never mention an event that has already ended, and never say "before" a time that has passed; after the day's last event, talk about the rest of today or tomorrow.
 - Gym: use the phone's "Gym:" line for today's workout exactly (it is picked from Hevy history); never name a different split.
 - line: one calm sentence, at most 90 characters: the single most useful thing about today (what's due, what's behind, or a streak). No greeting.
-  Home already lists the next event, reminders and gym day under it, so don't just restate those counts; give the takeaway (e.g. "Clear the two Lawn Bros quotes before your 3 PM").
-- Reminder counts: use the exact "Dashboard reminders" counts from the phone, never your own count. Times in 12-hour format (3 PM).
+  Home already lists the next event, reminders and gym day under it with live numbers, so give the takeaway in words (e.g. "Clear the Lawn Bros quotes before your shift").
+- Never write counts or due times in line/detail; the app shows them (workouts this week, reminders, overdue, due times are drawn live under the briefing). Give wording only, e.g. "Clear the Lawn Bros quotes first" not "2 quotes due at 3 PM". Times of events are fine in 12-hour format (3 PM).
 - Late at night (the phone's time is between 12 and 5 AM): no workout or productivity push; point to tomorrow's first event or rest.
-- detail: up to 4 short lines, each "- Label: text" with a one-word label (Calendar, Overdue, Reminders, Gym, Lawn Bros, Friends, Yesterday) and at most 60 characters of text, only facts from the tools or the device. Times in 12-hour format ("8-11 AM", not "08:00-11:00"). Group overdue items into a count plus the 2 most important names. Skip empty facts like "nothing logged yesterday". Omit detail if nothing to add.
-- Use only numbers that appear in tool results or the phone context.`,
+- detail: up to 4 short lines, each "- Label: text" with a one-word label (Calendar, Overdue, Reminders, Gym, Lawn Bros, Friends, Yesterday) and at most 60 characters of text, only facts from the tools or the device. Times in 12-hour format ("8-11 AM", not "08:00-11:00"). Name the 2 most important overdue items (no count). Skip empty facts like "nothing logged yesterday". Omit detail if nothing to add.
+- Never write counts or due times in line/detail; the app shows them. Use no other numbers either unless they appear in tool results or the phone context.`,
     prompt: (p) => `Write today's briefing.${typeof p.device_context === "string" ? `\nFrom the phone: ${p.device_context}` : ""}`,
     tools: READ_ONLY_TOOLS,
     finish: finishTool("submit_briefing", "Return the finished briefing.", z.strictObject({

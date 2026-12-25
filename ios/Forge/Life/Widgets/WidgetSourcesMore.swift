@@ -116,7 +116,9 @@ extension WidgetSources {
                 if let chosen = spec.settings.option("lift") { return .shrink("No sessions of \(chosen) yet") }
                 return .shrink("No weighted lifts in Hevy yet")
             }
-            return LiftProgressSnapshot.build(lift: lift, lbs: model.useLbs) == nil ? .shrink("No weighted sets of \(lift.title)") : .content
+            guard let snap = LiftProgressSnapshot.build(lift: lift, lbs: model.useLbs) else { return .shrink("No weighted sets of \(lift.title)") }
+            // Not trained in over 2 weeks: a full chart of old numbers isn't a glance; it collapses (history is in Gym → Progress).
+            return LiftStaleness.choice(title: lift.title, latest: snap.latestDate, now: now, calendar: cal)
         case .health:
             if healthLocked { return .shrink("Locked with Face ID") }
             let s = healthSnapshot()
