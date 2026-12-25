@@ -70,7 +70,7 @@ final class LawnBrosAssistantTests: XCTestCase {
         XCTAssertTrue(s.contains("this month earned $50"), s)
         XCTAssertTrue(s.contains("season \(today.prefix(4)) earned $50 from 1 completed jobs"), s)
         XCTAssertTrue(s.contains("goal $500"), s)
-        XCTAssertTrue(s.contains("Customers (5): Linda Moore; Christie"), s)
+        XCTAssertTrue(s.contains("Customers (4): Linda Moore; Christie"), s)
         XCTAssertTrue(s.contains("[rev_1] Pat 5/5"), s)
     }
 
