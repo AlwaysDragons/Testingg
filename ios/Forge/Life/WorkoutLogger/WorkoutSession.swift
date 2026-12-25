@@ -1,15 +1,19 @@
 import AudioToolbox
 import Foundation
+import Network
 import Observation
+import SwiftUI
 import UserNotifications
 
 /// The one in-progress workout: live screen, mini-bar, rest timer, saving to Hevy.
-/// Saved to disk on every change, so a crash or relaunch brings it back. Finished workouts Hevy didn't take
-/// stay on disk ("pending") with a Retry button.
+/// Saved to disk on every change (rest timer included), so a crash or relaunch brings it back.
+/// Finishing writes the workout to the pending list FIRST, then clears it, then uploads: a force-quit mid-upload
+/// never loses it. Pending workouts retry on launch, when the app comes back and when the network returns,
+/// checking Hevy first so a workout is saved once.
 @MainActor
 @Observable
 final class WorkoutSession {
-    static let shared = WorkoutSession()
+    static let shared = WorkoutSession(folder: WorkoutSession.defaultFolder)
 
     /// The workout being logged (nil when none).
     var workout: LoggedWorkout? { didSet { if workout != oldValue { save() } } }
@@ -18,20 +22,32 @@ final class WorkoutSession {
     /// Finished workouts Hevy didn't accept yet.
     private(set) var pending: [PendingHevyWorkout] = []
 
-    // Rest timer
-    private(set) var restEndsAt: Date?
-    private(set) var restTotal = 0
-    private(set) var restExercise: String?
+    // Rest timer (persisted inside the workout)
+    var restEndsAt: Date? { workout?.rest?.endsAt }
+    var restTotal: Int { workout?.rest?.total ?? 0 }
+    var restExercise: String? { workout?.rest?.exercise }
     @ObservationIgnored private var restTask: Task<Void, Never>?
 
     private(set) var isSaving = false
     var saveError: String?
 
+    @ObservationIgnored private let folder: URL
+    @ObservationIgnored private var inFlight = Set<UUID>()
+    @ObservationIgnored private weak var retryModel: AppModel?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+
     static let restNotificationId = "forge.workout.rest"
 
-    private init() {
-        workout = Self.read(LoggedWorkout.self, Self.currentURL)
-        pending = Self.read([PendingHevyWorkout].self, Self.pendingURL) ?? []
+    /// `folder` is where current.json and pending.json live (tests pass a temporary one).
+    init(folder: URL) {
+        self.folder = folder
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        workout = Self.read(LoggedWorkout.self, folder.appendingPathComponent("current.json"))
+        pending = Self.read([PendingHevyWorkout].self, folder.appendingPathComponent("pending.json")) ?? []
+        // A rest that was running when the app was killed keeps counting; one that ended meanwhile is cleared.
+        if let end = workout?.rest?.endsAt {
+            if end > Date() { armRestEnd() } else { workout?.rest = nil }
+        }
     }
 
     var isActive: Bool { workout != nil }
@@ -51,6 +67,15 @@ final class WorkoutSession {
     }
 
     func startEmpty(lbs: Bool) { start(LoggedWorkout(startedAt: Date(), lbs: lbs)) }
+
+    /// Starts the recommended workout (GymPlan) in the unit from Settings.
+    func start(from rec: RecommendedWorkout) {
+        start(from: rec, lbs: UserDefaults.standard.object(forKey: "useLbs") as? Bool ?? true)
+    }
+
+    func start(from rec: RecommendedWorkout, lbs: Bool) {
+        start(LiveWorkoutEngine.workout(from: rec, lbs: lbs))
+    }
 
     func discard() {
         skipRest()
@@ -83,7 +108,9 @@ final class WorkoutSession {
 
     func addExercises(_ templates: [HevyExerciseTemplate], defaultRest: Int = 90) {
         update { w in
-            w.exercises += templates.map { LoggedExercise(templateId: $0.id, title: $0.title, restSeconds: defaultRest) }
+            w.exercises += templates.map {
+                LoggedExercise(templateId: $0.id, title: $0.title, restSeconds: defaultRest, exerciseType: $0.type)
+            }
         }
     }
 
@@ -91,13 +118,18 @@ final class WorkoutSession {
         updateExercise(id) { e in
             e.templateId = t.id
             e.title = t.title
+            e.exerciseType = t.type
             // Values typed for the old exercise don't carry over.
             e.sets = e.sets.map { LoggedSet(kind: $0.kind) }
         }
     }
 
     func removeExercise(_ id: UUID) {
-        update { $0.exercises.removeAll { $0.id == id } }
+        update { w in
+            w.exercises.removeAll { $0.id == id }
+            if w.currentExerciseId == id { w.currentExerciseId = nil; w.selectedSetId = nil }
+            w.undoStack = w.undoStack?.filter { $0.exerciseId != id }
+        }
         pushLiveActivity()
     }
 
@@ -110,8 +142,13 @@ final class WorkoutSession {
         }
     }
 
+    /// Drag-to-reorder in the exercise list.
+    func moveExercises(from source: IndexSet, to destination: Int) {
+        update { $0.exercises.move(fromOffsets: source, toOffset: destination) }
+    }
+
     func addSet(_ exerciseId: UUID) {
-        updateExercise(exerciseId) { $0.sets.append(WorkoutLogMath.nextSet(after: $0.sets)) }
+        update { LiveWorkoutEngine.addSet(&$0, exerciseId: exerciseId) }
         pushLiveActivity()
     }
 
@@ -120,52 +157,109 @@ final class WorkoutSession {
         pushLiveActivity()
     }
 
-    /// Check / uncheck a set. Checking fills empty fields from last time, gives a haptic and starts the rest timer.
+    // MARK: Live screen cursor
+
+    func select(setId: UUID) {
+        update { LiveWorkoutEngine.select(&$0, setId: setId) }
+        DS.Haptics.selection()
+    }
+
+    func selectExercise(_ id: UUID) {
+        update { LiveWorkoutEngine.selectExercise(&$0, id: id) }
+        pushLiveActivity()
+    }
+
+    func moveCurrentExercise(by offset: Int) {
+        update { LiveWorkoutEngine.moveCurrent(&$0, by: offset) }
+        DS.Haptics.selection()
+        pushLiveActivity()
+    }
+
+    /// The next set to log (current exercise first). Used by the Live Activity buttons.
+    var nextOpenSetId: UUID? { workout.flatMap(LiveWorkoutEngine.nextOpenSetId) }
+
+    /// Fills the open sets of an exercise from last time, so steppers and one-tap logging start from real numbers.
+    func prefill(_ exerciseId: UUID, history: [HevySet]) {
+        guard let w = workout, let e = w.exercises.first(where: { $0.id == exerciseId }) else { return }
+        var filled = e
+        LiveWorkoutEngine.prefill(&filled, history: history, lbs: w.lbs)
+        if filled != e { updateExercise(exerciseId) { $0 = filled } }
+    }
+
+    // MARK: Logging
+
+    /// Logs a set (idempotent: no-op if it's already done), gives a haptic, starts the rest timer and selects
+    /// the next open set.
+    func logSet(id: UUID) {
+        guard var w = workout, let outcome = LiveWorkoutEngine.logSet(&w, setId: id) else { return }
+        workout = w
+        DS.Haptics.success()
+        if outcome.startedRest != nil { armRestEnd() }
+        pushLiveActivity(exercise: outcome.exerciseTitle)
+    }
+
+    /// Logs a set, first filling empty fields from last time.
+    func logSet(id: UUID, previous: HevySet?) {
+        guard let w = workout, let loc = LiveWorkoutEngine.locate(w, setId: id) else { return }
+        let e = w.exercises[loc.exercise]
+        guard !e.sets[loc.set].done else { return }
+        updateSet(e.id, id) { $0 = WorkoutLogMath.filledFromPrevious($0, previous: previous, lbs: w.lbs) }
+        logSet(id: id)
+    }
+
+    /// Puts the last logged set back as it was and stops the rest timer that log started.
+    func undoLast() {
+        guard var w = workout, LiveWorkoutEngine.undoLast(&w) else { return }
+        let hadRest = workout?.rest != nil
+        workout = w
+        if hadRest && w.rest == nil { stopRestTimer() }
+        DS.Haptics.selection()
+        pushLiveActivity()
+    }
+
+    var canUndo: Bool { !(workout?.undoStack ?? []).isEmpty }
+
+    /// Check / uncheck a set (older check-box rows). Checking logs it; unchecking reopens it.
     func toggleSet(_ exerciseId: UUID, _ setId: UUID, previous: HevySet?) {
         guard let w = workout, let e = w.exercises.first(where: { $0.id == exerciseId }),
               let s = e.sets.first(where: { $0.id == setId }) else { return }
         if s.done {
-            updateSet(exerciseId, setId) { $0.done = false }
+            update { LiveWorkoutEngine.unlog(&$0, setId: setId) }
             DS.Haptics.selection()
             pushLiveActivity()
-            return
+        } else {
+            logSet(id: setId, previous: previous)
         }
-        updateSet(exerciseId, setId) { set in
-            set = WorkoutLogMath.filledFromPrevious(set, previous: previous, lbs: w.lbs)
-            set.done = true
-        }
-        DS.Haptics.success()
-        if e.restSeconds > 0 { startRest(seconds: e.restSeconds, exercise: e.title) } else { pushLiveActivity(exercise: e.title) }
     }
 
     // MARK: Rest timer
 
     func startRest(seconds: Int, exercise: String?) {
-        restTotal = seconds
-        restExercise = exercise
-        restEndsAt = Date().addingTimeInterval(TimeInterval(seconds))
+        update { $0.rest = LoggedRest(endsAt: Date().addingTimeInterval(TimeInterval(seconds)), total: seconds, exercise: exercise) }
         armRestEnd()
         pushLiveActivity(exercise: exercise)
     }
 
     /// ±15 s buttons. Never below zero; reaching zero ends the rest.
     func adjustRest(by seconds: Int) {
-        guard let end = restEndsAt else { return }
-        let newEnd = end.addingTimeInterval(TimeInterval(seconds))
-        guard newEnd > Date() else { skipRest(); return }
-        restEndsAt = newEnd
-        restTotal = max(1, restTotal + seconds)
-        armRestEnd()
+        guard workout?.rest != nil else { return }
+        update { LiveWorkoutEngine.adjustRest(&$0, by: seconds) }
+        if workout?.rest == nil { stopRestTimer() } else { armRestEnd() }
         pushLiveActivity(exercise: restExercise)
         DS.Haptics.selection()
     }
 
     func skipRest() {
+        let exercise = restExercise
+        if workout?.rest != nil { update { $0.rest = nil } }
+        stopRestTimer()
+        if workout != nil { pushLiveActivity(exercise: exercise) }
+    }
+
+    private func stopRestTimer() {
         restTask?.cancel()
         restTask = nil
-        restEndsAt = nil
         cancelRestNotification()
-        if workout != nil { pushLiveActivity(exercise: restExercise) }
     }
 
     private func armRestEnd() {
@@ -180,11 +274,12 @@ final class WorkoutSession {
     }
 
     private func restFinished() {
-        restEndsAt = nil
+        let exercise = restExercise
+        update { $0.rest = nil }
         restTask = nil
         DS.Haptics.warning()
         AudioServicesPlaySystemSound(1005)
-        pushLiveActivity(exercise: restExercise)
+        pushLiveActivity(exercise: exercise)
     }
 
     /// Called when the app goes to the background: a local notification when the rest ends.
@@ -202,36 +297,54 @@ final class WorkoutSession {
         UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: [Self.restNotificationId])
     }
 
-    /// Back in the foreground: drop the notification and catch a rest that ended meanwhile.
+    /// Back in the foreground: drop the notification, catch a rest that ended meanwhile, retry pending saves.
     func didBecomeActive() {
         cancelRestNotification()
-        if let end = restEndsAt, end <= Date() { restEndsAt = nil; restTask?.cancel(); restTask = nil }
+        if let end = restEndsAt {
+            if end <= Date() { update { $0.rest = nil }; restTask?.cancel(); restTask = nil } else if restTask == nil { armRestEnd() }
+        }
+        Task { await retryAllPending() }
     }
 
     private func pushLiveActivity(exercise: String? = nil) {
         guard let w = workout else { return }
-        let current = exercise ?? w.exercises.first(where: { $0.sets.contains { !$0.done } })?.title
+        let current = exercise ?? LiveWorkoutEngine.currentExercise(w)?.title
         ForgeLiveActivity.updateWorkout(exercise: current, setsDone: WorkoutLogMath.doneSets(w),
                                         totalSets: WorkoutLogMath.totalSets(w), restEndsAt: restEndsAt)
     }
 
     // MARK: Finish → Hevy
 
-    /// Posts the workout to Hevy. On success the workout is cleared and Forge re-syncs; on failure it stays
-    /// on disk as pending (Retry). Returns true when Hevy accepted it.
+    /// Step 1 of finishing: the workout goes into pending.json BEFORE current.json is removed, so it survives
+    /// a force-quit during the upload. Returns the item to upload.
     @discardableResult
-    func finish(title: String, description: String, model: AppModel) async -> Bool {
-        guard let w = workout else { return false }
-        let item = PendingHevyWorkout(workout: w, title: title, description: description, endedAt: Date(), lastError: nil)
-        skipRest()
+    func handOff(title: String, description: String, uncounted: Bool = false, endedAt: Date = Date()) -> PendingHevyWorkout? {
+        guard var w = workout else { return nil }
+        w.rest = nil
+        w.undoStack = nil
+        let item = PendingHevyWorkout(workout: w, title: title, description: description, endedAt: endedAt, lastError: nil,
+                                      attempts: 0, uncounted: uncounted ? true : nil)
+        pending = WorkoutFinishMath.pendingAfterHandOff(pending, adding: item)
+        savePending()
+        stopRestTimer()
         workout = nil
-        isPresented = false
         ForgeLiveActivity.endWorkout()
+        return item
+    }
+
+    /// Hands the workout off and uploads it. On failure it stays pending (auto-retry + Retry button).
+    /// Returns true when Hevy has it. The live screen stays up so Finish can show the result.
+    @discardableResult
+    func finish(title: String, description: String, uncounted: Bool = false, model: AppModel) async -> Bool {
+        guard let item = handOff(title: title, description: description, uncounted: uncounted) else { return false }
+        retryModel = model
         return await upload(item, model: model)
     }
 
-    func retry(_ item: PendingHevyWorkout, model: AppModel) async {
-        await upload(item, model: model)
+    @discardableResult
+    func retry(_ item: PendingHevyWorkout, model: AppModel) async -> Bool {
+        let current = pending.first(where: { $0.id == item.id }) ?? item
+        return await upload(current, model: model)
     }
 
     func dropPending(_ item: PendingHevyWorkout) {
@@ -239,31 +352,83 @@ final class WorkoutSession {
         savePending()
     }
 
+    /// Retries every pending workout on launch, on return to the app and when the network comes back.
+    func enableAutoRetry(model: AppModel) {
+        retryModel = model
+        if pathMonitor == nil {
+            let monitor = NWPathMonitor()
+            monitor.pathUpdateHandler = { path in
+                guard path.status == .satisfied else { return }
+                Task { @MainActor in await WorkoutSession.shared.retryAllPending() }
+            }
+            monitor.start(queue: DispatchQueue(label: "forge.workout.network"))
+            pathMonitor = monitor
+        }
+        Task { await retryAllPending() }
+    }
+
+    func retryAllPending() async {
+        guard let model = retryModel, model.hasHevy else { return }
+        for item in pending where !inFlight.contains(item.id) {
+            // Workouts Hevy can't take (no checked sets with a library exercise) need the user, not a retry.
+            guard !WorkoutLogMath.hevyExercises(item.workout).isEmpty else { continue }
+            await upload(item, model: model)
+        }
+    }
+
     @discardableResult
     private func upload(_ item: PendingHevyWorkout, model: AppModel) async -> Bool {
+        guard !inFlight.contains(item.id) else { return false }
+        inFlight.insert(item.id)
         isSaving = true
         saveError = nil
-        defer { isSaving = false }
+        defer {
+            inFlight.remove(item.id)
+            isSaving = !inFlight.isEmpty
+        }
+        // Count the try on disk before sending: if the app dies mid-request, the next try checks Hevy first.
+        let earlierTries = item.attempts ?? 0
+        var tried = item
+        tried.attempts = earlierTries + 1
+        replacePending(tried)
         do {
-            let body = WorkoutLogMath.hevyBody(item.workout, title: item.title, description: item.description, endedAt: item.endedAt)
-            guard !WorkoutLogMath.hevyExercises(item.workout).isEmpty else {
-                throw NothingToSave()
+            guard !WorkoutLogMath.hevyExercises(item.workout).isEmpty else { throw NothingToSave() }
+            let key = model.hevyKey.trimmingCharacters(in: .whitespacesAndNewlines)
+            let title = WorkoutFinishMath.sentTitle(item)
+            var hevyId: String?
+            var alreadyInHevy = false
+            if earlierTries > 0 {
+                let recent = try await HevyUploadDedupe.recent(apiKey: key)
+                hevyId = HevyUploadDedupe.matchingId(in: recent, startedAt: item.workout.startedAt, title: title)
+                alreadyInHevy = hevyId != nil
             }
-            let writer = HevyWriter(apiKey: model.hevyKey.trimmingCharacters(in: .whitespacesAndNewlines))
-            _ = try await writer.createWorkout(body: body)
+            if !alreadyInHevy {
+                let body = WorkoutLogMath.hevyBody(item.workout, title: item.title, description: item.description, endedAt: item.endedAt)
+                hevyId = try await HevyWriter(apiKey: key).createWorkout(body: body)
+            }
+            // Saved. From here on nothing may re-send it.
             pending.removeAll { $0.id == item.id }
             savePending()
+            if item.uncounted == true {
+                if hevyId == nil, let recent = try? await HevyUploadDedupe.recent(apiKey: key) {
+                    hevyId = HevyUploadDedupe.matchingId(in: recent, startedAt: item.workout.startedAt, title: title)
+                }
+                if let id = hevyId { UncountedWorkouts.shared.add(hevyId: id) }
+            }
             DS.Haptics.success()
             await model.refreshAll()
             return true
         } catch {
-            var failed = item
-            failed.lastError = error.localizedDescription
-            saveError = failed.lastError
-            if let i = pending.firstIndex(where: { $0.id == item.id }) { pending[i] = failed } else { pending.append(failed) }
-            savePending()
+            tried.lastError = error.localizedDescription
+            saveError = tried.lastError
+            replacePending(tried)
             return false
         }
+    }
+
+    private func replacePending(_ item: PendingHevyWorkout) {
+        pending = WorkoutFinishMath.pendingAfterHandOff(pending, adding: item)
+        savePending()
     }
 
     struct NothingToSave: LocalizedError {
@@ -272,15 +437,13 @@ final class WorkoutSession {
 
     // MARK: Disk
 
-    private static var folder: URL {
+    static var defaultFolder: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
-        let dir = base.appendingPathComponent("WorkoutLogger", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        return dir
+        return base.appendingPathComponent("WorkoutLogger", isDirectory: true)
     }
-    private static var currentURL: URL { folder.appendingPathComponent("current.json") }
-    private static var pendingURL: URL { folder.appendingPathComponent("pending.json") }
+    var currentURL: URL { folder.appendingPathComponent("current.json") }
+    var pendingURL: URL { folder.appendingPathComponent("pending.json") }
 
     private static func read<T: Decodable>(_ type: T.Type, _ url: URL) -> T? {
         guard let data = try? Data(contentsOf: url) else { return nil }
@@ -289,13 +452,13 @@ final class WorkoutSession {
 
     private func save() {
         if let w = workout, let data = try? JSONEncoder().encode(w) {
-            try? data.write(to: Self.currentURL, options: .atomic)
+            try? data.write(to: currentURL, options: .atomic)
         } else if workout == nil {
-            try? FileManager.default.removeItem(at: Self.currentURL)
+            try? FileManager.default.removeItem(at: currentURL)
         }
     }
 
     private func savePending() {
-        if let data = try? JSONEncoder().encode(pending) { try? data.write(to: Self.pendingURL, options: .atomic) }
+        if let data = try? JSONEncoder().encode(pending) { try? data.write(to: pendingURL, options: .atomic) }
     }
 }
