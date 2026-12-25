@@ -13,13 +13,18 @@ struct GmailSettingsView: View {
     @State private var profile: GmailStyleProfile? = GmailStyleStore.load()
     @State private var confirmSignOut = false
 
+    private var statusSubtitle: String? {
+        if auth.isConnected { return auth.email }
+        return auth.clientId.isEmpty ? "Add your client ID below first" : "Tap Connect to sign in with Google"
+    }
+
     private var bundleId: String { Bundle.main.bundleIdentifier ?? "com.raoulreinder.forge" }
 
     var body: some View {
         Form {
             Section {
                 ListRow(title: auth.isConnected ? "Connected" : "Not connected",
-                        subtitle: auth.isConnected ? auth.email : (auth.clientId.isEmpty ? "Add your client ID below first" : "Tap Connect to sign in with Google"),
+                        subtitle: statusSubtitle,
                         symbol: auth.isConnected ? "checkmark.circle" : "envelope") { EmptyView() }
                 if !auth.isConnected {
                     Button {
@@ -75,7 +80,7 @@ struct GmailSettingsView: View {
                         .disabled(draftId.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
                 if !auth.clientId.isEmpty {
-                    ListRow(title: "Client ID", subtitle: "…" + String(auth.clientId.prefix(24)), symbol: "key") { EmptyView() }
+                    ListRow(title: "Client ID", subtitle: String(auth.clientId.prefix(20)) + "…", symbol: "key") { EmptyView() }
                 }
             } header: { Text("Google OAuth client ID") } footer: {
                 Text("Not a secret: an iOS client has no secret. Saved on this phone.")

@@ -73,7 +73,7 @@ enum GmailActions {
     }
 
     /// An array of addresses or one comma-separated string.
-    static func addresses(_ p: ProposedAction, _ key: String) -> [String] {
+    nonisolated static func addresses(_ p: ProposedAction, _ key: String) -> [String] {
         if let list = p.payload[key]?.array { return list.compactMap { $0.string?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty } }
         return (p.string(key) ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
     }
