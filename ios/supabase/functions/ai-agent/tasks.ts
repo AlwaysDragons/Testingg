@@ -69,16 +69,18 @@ function finishTool<S extends z.ZodType>(name: string, description: string, sche
 export const TASKS: Record<string, Task> = {
   briefing: {
     instructions: `Task: write the user's daily briefing. Call get_daily_briefing (and get_dashboard_summary or list_friends if useful), then call submit_briefing.
+- Time: use the user's local time from the "Now:" line. Never mention an event that has already ended, and never say "before" a time that has passed; after the day's last event, talk about the rest of today or tomorrow.
+- Gym: use the phone's "Gym:" line for today's workout exactly (it is picked from Hevy history); never name a different split.
 - line: one calm sentence, at most 90 characters: the single most useful thing about today (what's due, what's behind, or a streak). No greeting.
   Home already lists the next event, reminders and gym day under it, so don't just restate those counts; give the takeaway (e.g. "Clear the two Lawn Bros quotes before your 3 PM").
 - Reminder counts: use the exact "Dashboard reminders" counts from the phone, never your own count. Times in 12-hour format (3 PM).
 - Late at night (the phone's time is between 12 and 5 AM): no workout or productivity push; point to tomorrow's first event or rest.
-- detail: up to 4 short lines, each starting with "- ", only facts from the tools or the device (due items, overdue, reminders, calendar, gym day, one friend who is due for a catch-up, yesterday's wins). Omit if nothing to add.
+- detail: up to 4 short lines, each "- Label: text" with a one-word label (Calendar, Overdue, Reminders, Gym, Lawn Bros, Friends, Yesterday) and at most 60 characters of text, only facts from the tools or the device. Times in 12-hour format ("8-11 AM", not "08:00-11:00"). Group overdue items into a count plus the 2 most important names. Skip empty facts like "nothing logged yesterday". Omit detail if nothing to add.
 - Use only numbers that appear in tool results or the phone context.`,
     prompt: (p) => `Write today's briefing.${typeof p.device_context === "string" ? `\nFrom the phone: ${p.device_context}` : ""}`,
     tools: READ_ONLY_TOOLS,
     finish: finishTool("submit_briefing", "Return the finished briefing.", z.strictObject({
-      line: z.string().trim().min(1).max(200),
+      line: z.string().trim().min(1).max(160),
       detail: z.string().trim().max(1200).optional(),
     })),
     effort: "low",

@@ -107,7 +107,7 @@ struct HomeView: View {
                 await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
                 await store.reloadAll()
                 PaycheckStore.shared.reload()
-                await briefing.refreshIfNeeded(cloud.supabase, force: true)
+                await briefing.refreshIfNeeded(cloud.supabase, deviceContext: LifeTabs.deviceContext(store: store, calendar: calendar, model: model, areaLock: areaLock), force: true)
             }
             .navigationDestination(for: UUID.self) { id in
                 if let area = store.area(id) {
@@ -458,7 +458,8 @@ struct AreaCard: View {
 
 /// Today's AI briefing, cached on device for the day (written in Phase 6).
 enum BriefingCache {
-    struct Entry: Codable { var day: String; var text: String; var detail: String? }
+    /// `createdAt` nil: written by an older build or by the background refresh (no calendar), so Home rewrites it once open.
+    struct Entry: Codable { var day: String; var text: String; var detail: String?; var createdAt: Date? = nil }
     private static let key = "life.briefing"
 
     static func today(now: Date = Date()) -> Entry? {
@@ -468,8 +469,8 @@ enum BriefingCache {
         return e
     }
 
-    static func save(_ text: String, detail: String? = nil, now: Date = Date()) {
-        let e = Entry(day: LifeCoding.dayString(now), text: text, detail: detail)
+    static func save(_ text: String, detail: String? = nil, now: Date = Date(), withPhoneContext: Bool = true) {
+        let e = Entry(day: LifeCoding.dayString(now), text: text, detail: detail, createdAt: withPhoneContext ? now : nil)
         if let data = try? JSONEncoder().encode(e) { UserDefaults.standard.set(data, forKey: key) }
     }
 

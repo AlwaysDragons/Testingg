@@ -19,15 +19,28 @@ struct RightNowCard: View {
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 Text(greeting).font(DS.Typo.title)
                 if let note { Text(note).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
-                Text(briefing)
-                    .font(DS.Typo.body)
-                    .foregroundStyle(DS.Palette.secondary)
-                    .lineLimit(expanded ? nil : 2)
-                    .onTapGesture { withAnimation(DS.Motion.spring) { expanded.toggle() } }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHint(expanded ? "Show less" : "Show more")
-                if expanded, let detail, !detail.isEmpty {
-                    Text(detail).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).transition(.opacity)
+                let rows = BriefingDetailRow.parse(detail)
+                HStack(alignment: .firstTextBaseline, spacing: DS.Space.xs) {
+                    Text(briefing)
+                        .font(DS.Typo.body)
+                        .foregroundStyle(DS.Palette.primary.opacity(0.85))
+                        .lineLimit(expanded ? nil : 3)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if !rows.isEmpty {
+                        Spacer(minLength: 0)
+                        Image(systemName: "chevron.down")
+                            .font(DS.Typo.caption.weight(.semibold))
+                            .foregroundStyle(DS.Palette.tertiary)
+                            .rotationEffect(.degrees(expanded ? 180 : 0))
+                            .accessibilityHidden(true)
+                    }
+                }
+                .contentShape(Rectangle())
+                .onTapGesture { guard !rows.isEmpty else { return }; withAnimation(DS.Motion.spring) { expanded.toggle() } }
+                .accessibilityAddTraits(rows.isEmpty ? [] : .isButton)
+                .accessibilityHint(rows.isEmpty ? "" : (expanded ? "Show less" : "Show details"))
+                if expanded, !rows.isEmpty {
+                    BriefingDetailList(rows: rows, accent: accent).transition(.opacity)
                 }
             }
             Button {

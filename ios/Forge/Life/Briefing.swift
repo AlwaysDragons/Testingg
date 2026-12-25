@@ -23,7 +23,7 @@ final class BriefingService {
         isLoading = true
         defer { isLoading = false }
         if let r = await Self.fetch(client, deviceContext: deviceContext) {
-            BriefingCache.save(r.line, detail: r.detail)
+            BriefingCache.save(r.line, detail: r.detail, withPhoneContext: deviceContext != nil)
             today = BriefingCache.today()
         }
     }
@@ -60,7 +60,7 @@ final class BriefingService {
         let repo = LifeRepository(client: client)
         let settings = try? await repo.settings()
         if BriefingCache.today() == nil, let r = await fetch(client, deviceContext: nil) {
-            BriefingCache.save(r.line, detail: r.detail)
+            BriefingCache.save(r.line, detail: r.detail, withPhoneContext: false)
         }
         await schedule(settings: settings)
     }

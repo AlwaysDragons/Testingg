@@ -46,6 +46,16 @@ enum BriefingFreshness {
         return stored.split(separator: "|").first != current.split(separator: "|").first
     }
 
+    /// A briefing written in an earlier part of the day (morning vs evening), or before one of today's events
+    /// started or ended, talks about the past ("before your 8 AM"). One with no write time counts as outdated.
+    static func isOutdated(createdAt: Date?, now: Date, events: [CalEvent]?, calendar: Calendar = .current) -> Bool {
+        guard let createdAt else { return true }
+        if !calendar.isDate(createdAt, inSameDayAs: now) || bucket(createdAt, calendar: calendar) != bucket(now, calendar: calendar) { return true }
+        return (events ?? []).contains { e in
+            !e.isAllDay && ((e.start > createdAt && e.start <= now) || (e.end > createdAt && e.end <= now))
+        }
+    }
+
     /// Whether enough time passed since the last automatic regeneration.
     static func cooledDown(last: Date?, now: Date) -> Bool {
         guard let last else { return true }
@@ -62,14 +72,14 @@ extension BriefingService {
     /// Regenerates today's briefing when its inputs changed since it was written (see `BriefingFreshness`).
     /// No-op without a briefing for today (the daily `refreshIfNeeded` covers that), while one is loading,
     /// or within the cooldown (the next check after it picks the change up).
-    func refreshIfStale(key: String, client: SupabaseClient?, deviceContext: String?, now: Date = Date()) async {
-        guard client != nil, today != nil, !isLoading else { return }
+    func refreshIfStale(key: String, client: SupabaseClient?, deviceContext: String?, events: [CalEvent]? = nil, now: Date = Date()) async {
+        guard client != nil, let entry = today, !isLoading else { return }
         let stored = BriefingFreshness.storedKey()
-        guard stored != nil, !BriefingFreshness.isFromAnotherDay(stored: stored, current: key) else {
-            BriefingFreshness.setStoredKey(key); return
-        }
-        guard BriefingFreshness.isStale(stored: stored, current: key),
-              BriefingFreshness.cooledDown(last: BriefingFreshness.lastAuto(), now: now) else { return }
+        let outdated = BriefingFreshness.isOutdated(createdAt: entry.createdAt, now: now, events: events)
+        let keyChanged = stored != nil && !BriefingFreshness.isFromAnotherDay(stored: stored, current: key)
+            && BriefingFreshness.isStale(stored: stored, current: key)
+        guard outdated || keyChanged else { BriefingFreshness.setStoredKey(key); return }
+        guard BriefingFreshness.cooledDown(last: BriefingFreshness.lastAuto(), now: now) else { return }
         BriefingFreshness.setLastAuto(now)
         await refreshIfNeeded(client, deviceContext: deviceContext, force: true)
         // Record the key only once a briefing exists for it; a failed fetch is retried after the cooldown.
@@ -108,7 +118,8 @@ struct BriefingAutoRefresh: ViewModifier {
                 try? await Task.sleep(for: .seconds(3))
                 guard !Task.isCancelled, phase == .active else { return }
                 let context = LifeTabs.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock)
-                await briefing.refreshIfStale(key: key, client: cloud.supabase, deviceContext: context)
+                let events = store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil
+                await briefing.refreshIfStale(key: key, client: cloud.supabase, deviceContext: context, events: events)
             }
     }
 }
