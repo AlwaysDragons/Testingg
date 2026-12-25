@@ -2,8 +2,13 @@ import Foundation
 
 /// The Lawn Bros season plan (the `SEASON` array in the web admin's app.js), bundled as data.
 /// Done flags are local to this phone, like the web admin's `lb2_tasks_done`.
+/// A task linked to a reminder takes that reminder's date (`SeasonLinkDates`), so both show one date.
 extension LBSeasonTask {
-    static let all: [LBSeasonTask] = [
+    /// The plan with linked reminders' dates applied, in date order.
+    static var all: [LBSeasonTask] { SeasonLinkDates.applied(plan) }
+
+    /// The plan exactly as written.
+    static let plan: [LBSeasonTask] = [
         LBSeasonTask(date: "2026-11-19", brand: "Lawn Bros", title: "Upload the Lawn Bros site", detail: "One upload covers the Oct 26, Nov 9 and Nov 17 updates. Then flip REQUIRE_ADMIN_LOGIN to true and deploy a new Apps Script version. The live site still shows the old number and $10/mo bins."),
         LBSeasonTask(date: "2026-11-19", brand: "All brands", title: "Get 2 Google Voice numbers", detail: "One for Bin Bros, one for Poo Crew 205, forwarding to your cell. Put them in both brand files and rebuild. All 3 brands share (205) 218-9881 right now."),
         LBSeasonTask(date: "2026-11-20", brand: "All brands", title: "Domains + upload both sites", detail: "binbros205.com and poocrew205.com on IONOS, own folders, free SSL, upload the rebuilt zips."),

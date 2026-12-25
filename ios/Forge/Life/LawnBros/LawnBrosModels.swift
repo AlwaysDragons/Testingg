@@ -227,8 +227,10 @@ struct LBSeasonTask: Identifiable, Hashable, Sendable {
     var brand: String
     var title: String
     var detail: String
-    /// Same key as the web admin's `lb2_tasks_done` (date + title).
-    var key: String { date + title }
+    /// The plan's own date when `date` comes from a linked reminder (nil otherwise). Keeps `key` stable.
+    var planDate: String? = nil
+    /// Same key as the web admin's `lb2_tasks_done` (plan date + title).
+    var key: String { (planDate ?? date) + title }
     var id: String { key }
 }
 

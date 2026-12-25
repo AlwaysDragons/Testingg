@@ -144,6 +144,28 @@ enum DuplicateLinks {
         d.set(Array(s), forKey: syncedKey)
     }
 
+    private static let stateKey = "duplicates.seasonState"
+
+    /// The reminder's done state last time the link was mirrored (nil: never mirrored).
+    static func lastState(_ reminderId: UUID, _ d: UserDefaults = .standard) -> Bool? {
+        (d.dictionary(forKey: stateKey) as? [String: Bool])?[reminderId.uuidString]
+    }
+
+    static func setLastState(_ reminderId: UUID, _ done: Bool, _ d: UserDefaults = .standard) {
+        var raw = d.dictionary(forKey: stateKey) as? [String: Bool] ?? [:]
+        guard raw[reminderId.uuidString] != done else { return }
+        raw[reminderId.uuidString] = done
+        d.set(raw, forKey: stateKey)
+    }
+
+    /// Adds links from another device (the phone's own links win on a clash).
+    static func merge(_ links: [UUID: String], _ d: UserDefaults = .standard) {
+        var raw = d.dictionary(forKey: seasonKey) as? [String: String] ?? [:]
+        var changed = false
+        for (k, v) in links where raw[k.uuidString] == nil { raw[k.uuidString] = v; changed = true }
+        if changed { d.set(raw, forKey: seasonKey) }
+    }
+
     static func dismissed(_ d: UserDefaults = .standard) -> Set<String> { Set(d.stringArray(forKey: dismissedKey) ?? []) }
 
     static func dismiss(_ pair: DuplicateFinder.Pair, _ d: UserDefaults = .standard) {
@@ -154,6 +176,6 @@ enum DuplicateLinks {
 
     /// Drops everything (on sign-out).
     static func clear(_ d: UserDefaults = .standard) {
-        [seasonKey, syncedKey, dismissedKey].forEach { d.removeObject(forKey: $0) }
+        [seasonKey, syncedKey, dismissedKey, stateKey].forEach { d.removeObject(forKey: $0) }
     }
 }
