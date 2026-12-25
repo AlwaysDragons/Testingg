@@ -91,6 +91,7 @@ struct TodayView: View {
             checkinPrompt(now: now)
             if store.isEnabled(.insights) { InsightsSection() }
 
+            ConflictBannerSection(reminders: reminders)   // reminders during a shift / class / event (ConflictViews)
             // 1. Now / Next comes first (timeline on), then a compact Overdue section.
             if useTimeline { nowNextSection(now: now, reminders: reminders) }
 

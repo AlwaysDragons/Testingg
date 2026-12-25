@@ -193,6 +193,7 @@ struct LBJobEditor: View {
                     Stepper("Minutes on site: \(minutes)", value: $minutes, in: 0...720, step: 15)
                     TextField("Costs ($), materials and fees", text: $cost).keyboardType(.decimalPad)
                 }
+                LBJobConflictSection(jobId: job.id, day: date, time: hasTime ? time : nil, minutes: minutes)   // shift / class / event / rain
                 Section("Crew") {
                     ForEach(LBConst.team) { m in
                         Toggle(m.label, isOn: Binding(get: { crew.contains(m.id) }, set: { if $0 { crew.insert(m.id) } else { crew.remove(m.id) } }))
