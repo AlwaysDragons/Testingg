@@ -481,7 +481,8 @@ enum LawnBrosLogic {
     }
 
     /// The text message (app.js `qMessage`). Nothing is sent from here.
-    static func quoteMessage(_ c: LBQuoteCustomer, lines: [LBQuoteLine]) -> String {
+    /// `date`: offer a visit ("I can come out Sat, Jan 9 at 10 AM."); `withTime` adds the time of day.
+    static func quoteMessage(_ c: LBQuoteCustomer, lines: [LBQuoteLine], date: Date? = nil, withTime: Bool = false, calendar: Calendar = .current) -> String {
         let t = quoteTotals(lines)
         let rows = lines.map { l -> String in
             let name = l.name.replacingOccurrences(of: "\\s*\\((each|per [^)]*|add-on)\\)", with: "", options: [.regularExpression, .caseInsensitive])
@@ -493,7 +494,24 @@ enum LawnBrosLogic {
         tot += t.recurring.map { quoteMoney($0.1) + $0.0 }
         return "Hi \(firstName(c.name)), it's Raoul with Lawn Bros. Here's your quote" + (c.address.isEmpty ? "" : " for " + shortAddress(c.address)) + ":\n" +
             rows.joined(separator: "\n") + (rows.count > 1 && !tot.isEmpty ? "\nTotal: " + tot.joined(separator: " + ") : "") +
-            "\n\nWant me to get you on the schedule? Just reply here. – Raoul, Lawn Bros \(LBConst.phone)"
+            (date.map { "\n\nI can come out " + visitText($0, withTime: withTime, calendar: calendar) + ". Does that work? Just reply here." }
+                ?? "\n\nWant me to get you on the schedule? Just reply here.") +
+            " – Raoul, Lawn Bros \(LBConst.phone)"
+    }
+
+    /// "Sat, Jan 9" or "Sat, Jan 9 at 10 AM" / "at 10:30 AM".
+    static func visitText(_ d: Date, withTime: Bool, calendar: Calendar = .current) -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.dateFormat = "EEE, MMM d"
+        var text = f.string(from: d)
+        if withTime {
+            f.dateFormat = calendar.component(.minute, from: d) == 0 ? "h a" : "h:mm a"
+            text += " at " + f.string(from: d)
+        }
+        return text
     }
 
     /// The note saved on the lead after texting a quote.

@@ -11,6 +11,7 @@ struct LawnBrosView: View {
     @State private var confirmSignOut = false
     @State private var showArea = false
     @State private var showJunk = false
+    @State private var showSeasonReview = false
 
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
     private var accent: Color { DS.Palette.area(for: area) }
@@ -30,8 +31,11 @@ struct LawnBrosView: View {
         }
         .navigationTitle(area.name)
         .navigationBarTitleDisplayMode(.inline)
+        .lbPaidPrompt()   // "Paid? Cash / Venmo / Not yet" after a job is marked done
         .navigationDestination(isPresented: $showArea) { AreaDetailView(area: area) }
         .navigationDestination(isPresented: $showJunk) { JunkReviewView() }
+        .navigationDestination(isPresented: $showSeasonReview) { SeasonPlanReviewView() }
+        .duplicateLinkSync()   // linked season tasks follow their reminders' dates and done state
         .alert("Lawn Bros", isPresented: Binding(get: { lb.notice != nil }, set: { if !$0 { lb.notice = nil } })) {
             Button("OK", role: .cancel) { lb.notice = nil }
         } message: { Text(lb.notice ?? "") }
@@ -83,6 +87,7 @@ struct LawnBrosView: View {
                     Button("Availability", systemImage: "person.crop.circle.badge.checkmark") { open(.availability) }
                     Button("Clean up leads", systemImage: "checklist.unchecked") { open(.cleanupLeads) }
                     Button("Review junk and test leads", systemImage: "testtube.2") { showJunk = true }
+                    Button("Season plan vs Reminders", systemImage: "leaf") { showSeasonReview = true }
                     Button("Area items and to-dos", systemImage: "checklist") { showArea = true }
                     Button("Refresh", systemImage: "arrow.clockwise") { Task { await lb.refresh(force: true) } }
                     Toggle(isOn: Binding(get: { lb.alertsOn }, set: { lb.alertsOn = $0 })) { Label("Lead alerts", systemImage: "bell") }

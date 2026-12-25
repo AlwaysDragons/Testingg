@@ -21,6 +21,10 @@ struct LBQuoteBuilder: View {
     @State private var customPrice = ""
     @State private var recorded = false
     @State private var started = false
+    /// Offer a visit date in the text (and book that day with "Book it").
+    @State private var includeDate = false
+    @State private var includeTime = false
+    @State private var visitDate = LBQuoteBuilder.defaultVisit()
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     init(customer: LBQuoteCustomer?, accent: Color) {
@@ -45,7 +49,10 @@ struct LBQuoteBuilder: View {
                 started = true
                 if let c = customer { pick(c) }
             }
-            .onChange(of: lines) { _, _ in if !edited, let c = customer { message = LawnBrosLogic.quoteMessage(c, lines: lines) } }
+            .onChange(of: lines) { _, _ in regenerate() }
+            .onChange(of: includeDate) { _, _ in regenerate() }
+            .onChange(of: includeTime) { _, _ in regenerate() }
+            .onChange(of: visitDate) { _, _ in regenerate() }
             .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
             .alert("Custom item", isPresented: $showCustom) {
                 TextField("Service", text: $customName)
@@ -64,7 +71,23 @@ struct LBQuoteBuilder: View {
         customer = c
         lines = LawnBrosLogic.autoLines(for: c.services)
         edited = false
-        message = LawnBrosLogic.quoteMessage(c, lines: lines)
+        message = composed(c)
+    }
+
+    /// The quote text with the offered visit, if any.
+    private func composed(_ c: LBQuoteCustomer) -> String {
+        LawnBrosLogic.quoteMessage(c, lines: lines, date: includeDate ? visitDate : nil, withTime: includeTime)
+    }
+
+    /// Rewrites the text after a change, unless you've edited it by hand.
+    private func regenerate() {
+        if !edited, let c = customer { message = composed(c) }
+    }
+
+    /// Tomorrow at 10 AM.
+    nonisolated static func defaultVisit(now: Date = Date(), calendar: Calendar = .current) -> Date {
+        let tomorrow = calendar.date(byAdding: .day, value: 1, to: calendar.startOfDay(for: now)) ?? now
+        return calendar.date(bySettingHour: 10, minute: 0, second: 0, of: tomorrow) ?? tomorrow
     }
 
     // MARK: Step 1: who
@@ -160,8 +183,13 @@ struct LBQuoteBuilder: View {
 
         if !lines.isEmpty {
             Section {
+                Toggle("Include a date", isOn: $includeDate.animation(DS.Motion.quick))
+                if includeDate {
+                    DatePicker("Visit", selection: $visitDate, displayedComponents: includeTime ? [.date, .hourAndMinute] : [.date])
+                    Toggle("Include a time", isOn: $includeTime)
+                }
                 TextField("Message", text: Binding(get: { message }, set: { message = $0; edited = true }), axis: .vertical).lineLimit(6...16)
-                if edited { Button("Reset message") { edited = false; message = LawnBrosLogic.quoteMessage(c, lines: lines) } }
+                if edited { Button("Reset message") { edited = false; message = composed(c) } }
                 if !LawnBrosLogic.digits(c.phone).isEmpty {
                     Button {
                         if let u = LawnBrosLogic.smsURL(c.phone, body: message) { openURL(u) }
@@ -175,7 +203,9 @@ struct LBQuoteBuilder: View {
                     let t = LawnBrosLogic.quoteTotals(lines)
                     let total = t.once + t.recurring.reduce(0) { $0 + $1.1 }
                     booking = LBJob.new(customer: c.name, phone: c.phone, address: c.address, service: LawnBrosLogic.matchService(lines.map(\.name).joined(separator: " ")),
-                                        date: LawnBrosLogic.addDays(lb.today, 1), price: String(Int(total.rounded())),
+                                        date: includeDate ? LawnBrosLogic.day(visitDate) : LawnBrosLogic.addDays(lb.today, 1),
+                                        time: includeDate && includeTime ? LBQuoteBuilder.clock(visitDate) : "09:00",
+                                        price: String(Int(total.rounded())),
                                         notes: lines.map { $0.name + ($0.unit.isEmpty ? "" : " ×\($0.qty.formatted())") }.joined(separator: ", "),
                                         assigned: [lb.who.nilIfEmpty ?? "raoul"])
                 }
@@ -185,6 +215,12 @@ struct LBQuoteBuilder: View {
             }
             .listRowBackground(DS.Palette.surface)
         }
+    }
+
+    /// "14:30" for a job's time field.
+    nonisolated static func clock(_ d: Date, calendar: Calendar = .current) -> String {
+        let c = calendar.dateComponents([.hour, .minute], from: d)
+        return String(format: "%02d:%02d", c.hour ?? 9, c.minute ?? 0)
     }
 
     /// After opening Messages: note the quote on the lead (once per quote).

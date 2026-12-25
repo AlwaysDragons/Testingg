@@ -70,6 +70,7 @@ struct LBRouteDaySheet: View {
                 stopsSection(list)
             }
             .lbSheet("Route day")
+            .lbPaidPrompt()   // "Paid?" after Mark done
             .toolbar { ToolbarItem(placement: .topBarLeading) { routeMenu(list) } }
             .task(id: planKey) { await plan() }
             .onAppear { homeDraft = homeAddress }

@@ -10,7 +10,8 @@ enum DuplicateActions {
     static func seasonTasks(_ lb: LawnBrosStore = .shared) -> [DuplicateFinder.SeasonTask] {
         guard lb.isSignedIn else { return [] }
         let from = LawnBrosLogic.addDays(lb.today, -30)
-        return LBSeasonTask.all.filter { $0.date >= from && !lb.tasksDone.contains($0.key) }
+        let linked = Set(DuplicateLinks.seasonLinks().values)   // a linked task already has its reminder
+        return LBSeasonTask.all.filter { $0.date >= from && !lb.tasksDone.contains($0.key) && !linked.contains($0.key) }
             .map { DuplicateFinder.SeasonTask(key: $0.key, title: $0.title, date: LawnBrosLogic.date(fromDay: $0.date)) }
     }
 
@@ -49,23 +50,46 @@ enum DuplicateActions {
         }
     }
 
-    /// Season-task links: when one side is finished, finish the other (once; reopening isn't carried over).
+    /// Season-task links: the reminder is the record. Its date becomes the task's date, and done state is
+    /// mirrored both ways (`SeasonPlanMatcher.mirror`). Links are also copied to user_settings.features.
     static func syncSeasonLinks(store: LifeStore, lb: LawnBrosStore = .shared) async {
-        for (reminderId, key) in DuplicateLinks.seasonLinks() where !DuplicateLinks.isSynced(reminderId) {
-            guard let r = store.reminders.first(where: { $0.id == reminderId }),
-                  let task = LBSeasonTask.all.first(where: { $0.key == key }) else { continue }
+        adoptCloudLinks(store: store)
+        var dates: [String: String] = [:]
+        for (reminderId, key) in DuplicateLinks.seasonLinks() {
+            guard let r = store.reminders.first(where: { $0.id == reminderId }), r.syncStatus != "pending_delete",
+                  let task = LBSeasonTask.plan.first(where: { $0.key == key }) else { continue }
+            if let at = r.remindAt { dates[key] = LawnBrosLogic.day(at) }
             let taskDone = lb.tasksDone.contains(key)
-            switch DuplicateFinder.seasonSync(reminderDone: r.isDone, taskDone: taskDone, alreadySynced: false) {
-            case .completeTask:
+            switch SeasonPlanMatcher.mirror(reminderDone: r.isDone, taskDone: taskDone, last: DuplicateLinks.lastState(reminderId)) {
+            case .completeTask, .reopenTask:
                 lb.toggleTask(task)
-                DuplicateLinks.markSynced(reminderId)
+                DuplicateLinks.setLastState(reminderId, r.isDone)
             case .completeReminder:
                 await store.completeReminder(r)
-                DuplicateLinks.markSynced(reminderId)
+                DuplicateLinks.setLastState(reminderId, true)
+            case .reopenReminder:
+                await store.reopenReminder(r)
+                DuplicateLinks.setLastState(reminderId, false)
             case .none:
-                if r.isDone && taskDone { DuplicateLinks.markSynced(reminderId) }
+                DuplicateLinks.setLastState(reminderId, r.isDone)
             }
         }
+        SeasonLinkDates.set(dates)
+        await pushCloudLinks(store: store)
+    }
+
+    /// Links saved on another device (user_settings.features["season_links"]).
+    static func adoptCloudLinks(store: LifeStore) {
+        let cloud = SeasonPlanMatcher.decode(store.settings?.features[SeasonPlanMatcher.featureKey]?.string)
+        if !cloud.isEmpty { DuplicateLinks.merge(cloud) }
+    }
+
+    /// Copies this phone's links to user_settings.features when they differ (signed out: phone only).
+    static func pushCloudLinks(store: LifeStore) async {
+        guard let s = store.settings else { return }
+        let local = DuplicateLinks.seasonLinks()
+        guard !local.isEmpty, SeasonPlanMatcher.decode(s.features[SeasonPlanMatcher.featureKey]?.string) != local else { return }
+        await store.updateSettings(["features": s.features.setting(SeasonPlanMatcher.featureKey, .string(SeasonPlanMatcher.encode(local)))])
     }
 
     /// "Reminder Dec 20 · season plan task Dec 18".
@@ -119,6 +143,14 @@ struct DuplicateReviewView: View {
     var body: some View {
         let pairs = { _ = refresh; return DuplicateActions.pairs(store: store) }()
         List {
+            if LawnBrosStore.shared.isSignedIn {
+                Section {
+                    NavigationLink { SeasonPlanReviewView() } label: {
+                        ListRow(title: "Season plan vs Reminders", subtitle: "Pick one date per task and link them", symbol: "leaf")
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
             if pairs.isEmpty {
                 Section { EmptyState(symbol: "checkmark.circle", title: "No duplicates", message: "Reminders and to-dos that look like the same work show up here.") }
                     .listRowBackground(DS.Palette.surface)
@@ -173,13 +205,17 @@ struct DuplicateLinkSync: ViewModifier {
     @Environment(LifeStore.self) private var store
 
     private var key: String {
-        let done = store.reminders.filter(\.isDone).count
-        return "\(done)|\(LawnBrosStore.shared.tasksDone.count)|\(store.reminders.count)"
+        let linked = DuplicateLinks.seasonLinks()
+        let state = store.reminders.filter { linked[$0.id] != nil }
+            .map { "\($0.id.uuidString.prefix(6))\($0.isDone ? 1 : 0)\(Int($0.remindAt?.timeIntervalSince1970 ?? 0))" }.sorted().joined()
+        let done = LawnBrosStore.shared.tasksDone.sorted().joined().hashValue
+        return "\(state)|\(done)|\(store.reminders.count)|\(linked.count)"
     }
 
     func body(content: Content) -> some View {
         content.task(id: key) {
-            guard !DuplicateLinks.seasonLinks().isEmpty else { return }
+            guard !DuplicateLinks.seasonLinks().isEmpty
+                    || store.settings?.features[SeasonPlanMatcher.featureKey]?.string != nil else { return }
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             await DuplicateActions.syncSeasonLinks(store: store)

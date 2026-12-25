@@ -488,3 +488,10 @@ Deno.test("briefing prompt: the app draws counts and due times; the AI writes wo
   assert(text.includes("Never write counts or due times in line/detail; the app shows them"));
   assert(!text.includes("Group overdue items into a count"));
 });
+
+Deno.test("prompt: schedule around shifts and plan study blocks before exams", async () => {
+  const { SYSTEM_PROMPT } = await import("./agent.ts");
+  for (const phrase of ["propose the next free time", "back-to-back is fine", "study blocks with calendar_create_event", "How many study sessions"]) {
+    assert(SYSTEM_PROMPT.includes(phrase), phrase);
+  }
+});

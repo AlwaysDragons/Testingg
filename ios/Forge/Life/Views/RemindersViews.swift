@@ -52,6 +52,7 @@ struct RemindersView: View {
             }
             .listRowBackground(DS.Palette.surface)
 
+            ConflictBannerSection(reminders: overdue + today + upcoming)   // reminders during a shift / class / event
             if let offer = currentOffer(overdue + today + upcoming) {
                 Section {
                     Button { prefixOffer = offer } label: {
