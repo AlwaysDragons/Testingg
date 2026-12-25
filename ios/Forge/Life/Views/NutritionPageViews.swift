@@ -27,6 +27,7 @@ struct NutritionPageSections: View {
                 // Sheets on one row: a sheet on the Section is attached to every row of it.
                 .sheet(isPresented: $showLog) { NutritionLogSheet(area: area) }
                 .sheet(isPresented: $showGoals) { NutritionGoalsSheet(area: area) }
+            NutritionSnapButton(area: area, accent: accent)
         } header: {
             SectionHeader(title: "Today", actionTitle: "Edit goals", action: { showGoals = true }, prominent: true)
         }
