@@ -4,32 +4,56 @@ import SwiftUI
 // that wraps long names and addresses to two lines, and the test-lead suggestion and toggle.
 // Calls and texts only open Phone or Messages with the words filled in: you press send.
 
-/// The section tabs as a scrolling row, so "Customers" never shrinks to "Custom…".
+/// The section tabs: one equal-width row when every label fits, otherwise a scrolling row (with a
+/// trailing fade so more tabs read as "scroll") that keeps the selected tab in view. Labels never
+/// shrink or clip ("Customers", "Money").
 struct LBTabRow: View {
     @Binding var tab: LBTab
     let accent: Color
 
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
+        ViewThatFits(in: .horizontal) {
             HStack(spacing: DS.Space.s) {
-                ForEach(LBTab.allCases) { t in
-                    let on = t == tab
-                    Button { withAnimation(DS.Motion.quick) { tab = t } } label: {
-                        Text(t.rawValue)
-                            .font(DS.Typo.caption.weight(on ? .semibold : .regular))
-                            .lineLimit(1)
-                            .fixedSize()
-                            .padding(.horizontal, DS.Space.m)
-                            .padding(.vertical, DS.Space.s)
-                            .foregroundStyle(on ? Color.white : DS.Palette.primary)
-                            .background(on ? accent : DS.Palette.surface, in: Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
-                }
+                ForEach(LBTab.allCases) { t in chip(t, fill: true) }
             }
             .padding(.horizontal, DS.Space.xs)
+
+            ScrollViewReader { proxy in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: DS.Space.s) {
+                        ForEach(LBTab.allCases) { t in chip(t, fill: false).id(t) }
+                    }
+                    .padding(.horizontal, DS.Space.xs)
+                    .padding(.trailing, DS.Space.l)
+                }
+                .mask(
+                    HStack(spacing: 0) {
+                        Color.black
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 24)
+                    }
+                )
+                .onAppear { proxy.scrollTo(tab, anchor: .center) }
+                .onChange(of: tab) { _, t in withAnimation(DS.Motion.quick) { proxy.scrollTo(t, anchor: .center) } }
+            }
         }
+    }
+
+    private func chip(_ t: LBTab, fill: Bool) -> some View {
+        let on = t == tab
+        return Button { withAnimation(DS.Motion.quick) { tab = t } } label: {
+            Text(t.rawValue)
+                .font(DS.Typo.caption.weight(on ? .semibold : .regular))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, DS.Space.m)
+                .padding(.vertical, DS.Space.s)
+                .frame(maxWidth: fill ? .infinity : nil)
+                .foregroundStyle(on ? Color.white : DS.Palette.primary)
+                .background(on ? accent : DS.Palette.surface, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
