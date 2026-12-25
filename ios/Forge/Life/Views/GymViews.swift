@@ -23,7 +23,7 @@ struct GymLinksSection: View {
                     let todayFocus = next?.focus ?? today.focus
                     let title = today.isTraining ? "Today: \(todayFocus?.display ?? "Training") day" : "Today: rest day"
                     if today.completedTitle == nil, today.isTraining, let focus = todayFocus,
-                       let prev = GymToday.lastSession(of: focus, in: model.workouts, category: model.resolver.category(of:)) {
+                       let prev = GymToday.lastSession(of: focus, in: model.countedWorkouts, category: model.resolver.category(of:)) {
                         // Today's split opens your last session of it (what you lifted last time).
                         NavigationLink { GymWorkoutDetailView(workout: prev) } label: {
                             ListRow(title: title, subtitle: next?.detail ?? ("Last \(focus.display.lowercased()) day: " + lastLine(prev)), symbol: "calendar", accent: accent)
@@ -332,9 +332,9 @@ struct RecoveryPlanView: View {
 /// Plain-language gaps in recent training, from the same Hevy analysis the coach reads.
 enum GymGaps {
     @MainActor static func find(_ model: AppModel, now: Date = Date(), calendar: Calendar = .current) -> [String] {
-        guard !model.workouts.isEmpty else { return [] }
+        guard !model.countedWorkouts.isEmpty else { return [] }
         var out: [String] = []
-        if let last = model.workouts.map(\.startTime).max() {
+        if let last = model.countedWorkouts.map(\.startTime).max() {
             let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: last), to: calendar.startOfDay(for: now)).day ?? 0
             if days >= 5 { out.append("No workout logged since \(last.formatted(.dateTime.month(.abbreviated).day())) (\(days) days)") }
         }

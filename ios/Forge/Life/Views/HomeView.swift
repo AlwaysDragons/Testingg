@@ -273,7 +273,7 @@ struct HomeView: View {
         // Face ID-locked Gym or Money areas stay out of the card, like their widgets.
         let gymLocked = store.areas.first(where: { $0.kind == "gym" }).map { !areaLock.isOpen($0) } ?? false
         let moneyLocked = store.areas.first(where: { $0.kind == "finance" }).map { !areaLock.isOpen($0) } ?? false
-        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.workouts.map { (title: $0.title, start: $0.startTime) },
+        let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.countedWorkouts.map { (title: $0.title, start: $0.startTime) },
                                                        suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
                                                        target: nil, swap: nil, now: now, calendar: .current)
         let weekday = Calendar.current.component(.weekday, from: now)
