@@ -46,8 +46,8 @@ targets:
         UIBackgroundModes: [fetch]
         NSSupportsLiveActivities: true
         NSFaceIDUsageDescription: Forge uses Face ID to open areas you've locked.
-        NSSpeechRecognitionUsageDescription: Forge turns what you say into a quick capture.
-        NSMicrophoneUsageDescription: Forge listens only while you dictate a capture.
+        NSSpeechRecognitionUsageDescription: Forge turns what you say into text for quick captures and the assistant chat, on your iPhone when it can.
+        NSMicrophoneUsageDescription: Forge listens only while you dictate a capture or talk to the assistant in the chat or voice mode.
         CFBundleURLTypes:
           - CFBundleURLName: forge
             CFBundleURLSchemes: [forge]

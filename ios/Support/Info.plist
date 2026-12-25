@@ -26,9 +26,9 @@
 		<string>fetch</string>
 	</array>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Forge turns what you say into a quick capture.</string>
+	<string>Forge turns what you say into text for quick captures and the assistant chat, on your iPhone when it can.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Forge listens only while you dictate a capture.</string>
+	<string>Forge listens only while you dictate a capture or talk to the assistant in the chat or voice mode.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>

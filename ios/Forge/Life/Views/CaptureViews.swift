@@ -9,64 +9,67 @@ struct CaptureSheet: View {
 }
 
 /// On-device dictation with the Speech framework. Permission is asked on first use.
+/// Tap to toggle (capture, chat composer), or start / finish / cancel for the chat's hold-to-talk.
+/// The recognizer itself is `SpeechInput`, shared with voice mode.
 @Observable
 @MainActor
 final class Dictation {
     private(set) var isRecording = false
     private(set) var used = false
     private(set) var error: String?
-    @ObservationIgnored private let engine = AVAudioEngine()
-    @ObservationIgnored private var request: SFSpeechAudioBufferRecognitionRequest?
-    @ObservationIgnored private var task: SFSpeechRecognitionTask?
-    @ObservationIgnored private let recognizer = SFSpeechRecognizer()
-    @ObservationIgnored private var tapInstalled = false
+    @ObservationIgnored private let input = SpeechInput()
 
     func toggle(onText: @escaping @MainActor (String) -> Void) async {
         if isRecording { stop(); return }
-        let speech = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
-        let mic = await AVAudioApplication.requestRecordPermission()
-        guard speech == .authorized, mic, let recognizer, recognizer.isAvailable else {
-            error = "Allow speech recognition and the microphone in Settings to dictate."
-            return
+        await start(onText: onText)
+    }
+
+    /// Starts listening; `onText` gets the live transcript. Returns false (with `error` set) when it can't.
+    @discardableResult
+    func start(onText: @escaping @MainActor (String) -> Void) async -> Bool {
+        if isRecording { return true }
+        if let problem = await SpeechInput.permissionProblem() {
+            error = problem
+            return false
+        }
+        guard input.isAvailable else {
+            error = "Dictation isn't available right now."
+            return false
         }
         do {
             try AVAudioSession.sharedInstance().setCategory(.record, mode: .measurement, options: .duckOthers)
             try AVAudioSession.sharedInstance().setActive(true, options: .notifyOthersOnDeactivation)
-            let req = SFSpeechAudioBufferRecognitionRequest()
-            req.shouldReportPartialResults = true
-            if recognizer.supportsOnDeviceRecognition { req.requiresOnDeviceRecognition = true }
-            request = req
-            let input = engine.inputNode
-            input.installTap(onBus: 0, bufferSize: 1024, format: input.outputFormat(forBus: 0)) { buffer, _ in req.append(buffer) }
-            tapInstalled = true
-            engine.prepare()
-            try engine.start()
+            try input.start(onText: onText, onEnd: { [weak self] in self?.ended() })
             isRecording = true
             used = true
             error = nil
-            task = recognizer.recognitionTask(with: req) { [weak self] result, err in
-                let text = result?.bestTranscription.formattedString
-                let final = result?.isFinal ?? false
-                Task { @MainActor in
-                    if let text { onText(text) }
-                    if err != nil || final { self?.stop() }
-                }
-            }
+            return true
         } catch {
             self.error = "Dictation isn't available right now."
-            stop()
+            input.cancel()
+            try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
+            return false
         }
     }
 
+    /// Stops and returns the final transcript (waits a moment for the last words).
+    func finish() async -> String {
+        guard isRecording else { return input.text }
+        let text = await input.finish()
+        ended()
+        return text
+    }
+
+    /// Stops and throws the words away (hold-to-talk slid away).
+    func cancel() { stop() }
+
     func stop() {
-        guard isRecording || task != nil || tapInstalled else { return }
-        engine.stop()
-        // Remove the tap even when start failed, or the next installTap crashes.
-        if tapInstalled { engine.inputNode.removeTap(onBus: 0); tapInstalled = false }
-        request?.endAudio()
-        task?.cancel()
-        request = nil
-        task = nil
+        input.cancel()
+        ended()
+    }
+
+    private func ended() {
+        guard isRecording else { return }
         isRecording = false
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
     }

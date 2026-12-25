@@ -60,6 +60,7 @@ struct LifeSettingsView: View {
                     }
                     NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
                     NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
+                    NavigationLink { VoiceSettingsView() } label: { row("Voice mode", "waveform") }
                     Toggle(isOn: $hevyAutoApply) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Apply Hevy changes right away")
