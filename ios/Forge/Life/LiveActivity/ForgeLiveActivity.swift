@@ -19,6 +19,9 @@ enum ForgeLiveActivity {
     /// Starts the workout activity, ending any earlier one (e.g. left over from a killed app).
     static func startWorkout(title: String, startedAt: Date) {
         revision += 1
+        lastRestStart = nil
+        lastRestEnd = nil
+        lastSetsDone = nil
         let old = Activity<WorkoutActivityAttributes>.activities
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let attrs = WorkoutActivityAttributes(title: name.isEmpty ? "Workout" : name, startedAt: startedAt)
@@ -30,14 +33,37 @@ enum ForgeLiveActivity {
         }
     }
 
+    /// When the rest on screen began, and the state it belonged to (for the rest progress bar).
+    private static var lastRestStart: Date?
+    private static var lastRestEnd: Date?
+    private static var lastSetsDone: Int?
+
     /// Updates exercise, set count and rest timer. Pass `restEndsAt` while resting, nil otherwise.
+    /// Kept for older callers: the Lock Screen then shows no weight × reps and no Log set button.
     static func updateWorkout(exercise: String?, setsDone: Int, totalSets: Int, restEndsAt: Date?) {
+        updateWorkout(exercise: exercise, setsDone: setsDone, totalSets: totalSets, restEndsAt: restEndsAt,
+                      setText: nil, setLabel: nil, nextSetId: nil)
+    }
+
+    /// Full update for the interactive Lock Screen: `setText` ("140 × 10"), `setLabel` ("Set 2 of 3") and
+    /// `nextSetId` (the set the Log set button logs) describe the next open set; nil hides each.
+    static func updateWorkout(exercise: String?, setsDone: Int, totalSets: Int, restEndsAt: Date?,
+                              setText: String?, setLabel: String?, nextSetId: UUID?) {
+        let now = Date()
+        let rest = LiveActivityFormat.isResting(restEndsAt: restEndsAt, now: now) ? restEndsAt : nil
+        let done = max(0, setsDone)
+        let restStart = LiveActivityFormat.restStart(previousStart: lastRestStart, previousEnd: lastRestEnd,
+                                                     previousSetsDone: lastSetsDone, newEnd: rest,
+                                                     newSetsDone: done, now: now)
+        lastRestStart = restStart
+        lastRestEnd = rest
+        lastSetsDone = done
         guard let activity = current else { return }
         revision += 1
         let mine = revision
-        let rest = LiveActivityFormat.isResting(restEndsAt: restEndsAt) ? restEndsAt : nil
         let state = WorkoutActivityAttributes.ContentState(
-            exercise: exercise, setsDone: max(0, setsDone), totalSets: max(0, totalSets), restEndsAt: rest)
+            exercise: exercise, setsDone: done, totalSets: max(0, totalSets), restEndsAt: rest,
+            setLabel: setLabel, setText: setText, nextSetId: nextSetId?.uuidString, restStartedAt: restStart)
         // staleDate = rest end makes the system redraw when the rest is over, even with Forge suspended.
         Task { await activity.update(ActivityContent(state: state, staleDate: rest)) }
         // Best effort: if Forge is still running when the rest ends, clear the countdown.
@@ -48,6 +74,7 @@ enum ForgeLiveActivity {
                 guard revision == mine, let a = current else { return }
                 var cleared = state
                 cleared.restEndsAt = nil
+                cleared.restStartedAt = nil
                 await a.update(ActivityContent(state: cleared, staleDate: nil))
             }
         }
@@ -56,6 +83,9 @@ enum ForgeLiveActivity {
     /// Ends every workout activity (finish or discard).
     static func endWorkout() {
         revision += 1
+        lastRestStart = nil
+        lastRestEnd = nil
+        lastSetsDone = nil
         let all = Activity<WorkoutActivityAttributes>.activities
         Task {
             for a in all { await a.end(nil, dismissalPolicy: .immediate) }

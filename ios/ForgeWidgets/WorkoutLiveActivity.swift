@@ -1,12 +1,15 @@
 import ActivityKit
+import AppIntents
 import SwiftUI
 import WidgetKit
 
-// The in-progress workout on the Lock Screen and in the Dynamic Island: elapsed time, current exercise,
-// sets done / planned, and a big rest countdown while resting. Started by ForgeLiveActivity in the app.
+// The in-progress workout on the Lock Screen and in the Dynamic Island: the next set (exercise,
+// weight × reps, "Set 2 of 3"), a big rest countdown while resting, a progress bar, and buttons to add
+// 15 s of rest or log the set (LogWorkoutSetIntent / AddRestTimeIntent, run in the app).
+// Started by ForgeLiveActivity in the app. Older states without the set fields still draw (no buttons).
 
 struct WorkoutLiveActivity: Widget {
-    private static let tint = Color(.sRGB, red: 0.30, green: 0.56, blue: 1.0, opacity: 1)
+    static let tint = Color(.sRGB, red: 0.30, green: 0.56, blue: 1.0, opacity: 1)
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
@@ -21,43 +24,36 @@ struct WorkoutLiveActivity: Widget {
             let resting = LiveActivityFormat.isResting(restEndsAt: s.restEndsAt, now: now)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label {
-                        Text(a.title).lineLimit(1)
-                    } icon: {
-                        Image(systemName: "dumbbell.fill").foregroundStyle(Self.tint)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(LiveActivityFormat.exerciseLine(s.exercise))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        Text(s.setText ?? LiveActivityFormat.setsLabel(done: s.setsDone, total: s.totalSets))
+                            .font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
+                            .lineLimit(1).minimumScaleFactor(0.6)
+                        if let label = s.setLabel {
+                            Text(label).font(.caption2).foregroundStyle(.secondary)
+                        }
                     }
-                    .font(.caption)
+                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: a.startedAt...Date.distantFuture, countsDown: false)
-                        .font(.caption).monospacedDigit().foregroundStyle(.secondary)
-                        .multilineTextAlignment(.trailing).frame(width: 64)
+                    WorkoutClock(attributes: a, state: s, resting: resting, now: now, tint: Self.tint,
+                                 size: 22, labelColor: .secondary, idleColor: .primary)
+                        .padding(.trailing, 4)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    HStack(alignment: .lastTextBaseline) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(LiveActivityFormat.exerciseLine(s.exercise))
-                                .font(.headline).lineLimit(1)
-                            Text(LiveActivityFormat.setsLabel(done: s.setsDone, total: s.totalSets))
-                                .font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                        }
-                        Spacer()
-                        if resting, let end = s.restEndsAt {
-                            VStack(alignment: .trailing, spacing: 0) {
-                                Text("Rest").font(.caption2).foregroundStyle(.secondary)
-                                Text(timerInterval: LiveActivityFormat.countdownRange(to: end, now: now), countsDown: true)
-                                    .font(.system(size: 28, weight: .bold, design: .rounded)).monospacedDigit()
-                                    .foregroundStyle(Self.tint).multilineTextAlignment(.trailing).frame(width: 90)
-                            }
-                        }
-                    }
+                    WorkoutButtonsRow(state: s, resting: resting, tint: Self.tint, secondary: Color.gray.opacity(0.35))
                 }
             } compactLeading: {
-                Image(systemName: resting ? "timer" : "dumbbell.fill").foregroundStyle(Self.tint)
+                if let short = LiveActivityFormat.compactSetLabel(s.setLabel) {
+                    Text(short).font(.caption.weight(.semibold)).monospacedDigit().lineLimit(1)
+                } else {
+                    Image(systemName: resting ? "timer" : "dumbbell.fill").foregroundStyle(Self.tint)
+                }
             } compactTrailing: {
                 if resting, let end = s.restEndsAt {
                     Text(timerInterval: LiveActivityFormat.countdownRange(to: end, now: now), countsDown: true)
-                        .monospacedDigit().foregroundStyle(Self.tint).frame(width: 48)
+                        .monospacedDigit().foregroundStyle(Self.tint).frame(width: 44)
                 } else {
                     Text(timerInterval: a.startedAt...Date.distantFuture, countsDown: false)
                         .monospacedDigit().frame(width: 48)
@@ -70,7 +66,8 @@ struct WorkoutLiveActivity: Widget {
     }
 }
 
-/// Lock Screen banner: header (title + elapsed), then either the rest countdown or the exercise, then sets.
+/// Lock Screen banner: next set on the left, rest countdown (or elapsed) on the right, a progress bar,
+/// then "+15" and "Log set 2".
 private struct WorkoutLockScreenView: View {
     let attributes: WorkoutActivityAttributes
     let state: WorkoutActivityAttributes.ContentState
@@ -80,43 +77,109 @@ private struct WorkoutLockScreenView: View {
         let now = Date()
         let resting = LiveActivityFormat.isResting(restEndsAt: state.restEndsAt, now: now)
         VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .firstTextBaseline) {
-                Label {
-                    Text(attributes.title).lineLimit(1)
-                } icon: {
-                    Image(systemName: "dumbbell.fill").foregroundStyle(tint)
-                }
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.white)
-                Spacer()
-                Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
-                    .font(.system(.title3, design: .rounded, weight: .bold)).monospacedDigit()
-                    .foregroundStyle(.white).multilineTextAlignment(.trailing).frame(maxWidth: 110)
-            }
-
-            HStack(alignment: .lastTextBaseline) {
+            HStack(alignment: .top) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(LiveActivityFormat.exerciseLine(state.exercise))
-                        .font(.headline).foregroundStyle(.white).lineLimit(1)
-                    Text(LiveActivityFormat.setsLabel(done: state.setsDone, total: state.totalSets))
-                        .font(.caption).foregroundStyle(.white.opacity(0.6)).monospacedDigit()
-                }
-                Spacer()
-                if resting, let end = state.restEndsAt {
-                    VStack(alignment: .trailing, spacing: 0) {
-                        Text("Rest").font(.caption).foregroundStyle(.white.opacity(0.6))
-                        Text(timerInterval: LiveActivityFormat.countdownRange(to: end, now: now), countsDown: true)
-                            .font(.system(size: 40, weight: .bold, design: .rounded)).monospacedDigit()
-                            .foregroundStyle(tint).multilineTextAlignment(.trailing).frame(maxWidth: 130)
+                        .font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
+                    Text(state.setText ?? LiveActivityFormat.setsLabel(done: state.setsDone, total: state.totalSets))
+                        .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
+                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
+                    if let label = state.setLabel {
+                        Text(label).font(.caption).foregroundStyle(.white.opacity(0.6))
                     }
                 }
+                Spacer(minLength: 8)
+                WorkoutClock(attributes: attributes, state: state, resting: resting, now: now, tint: tint,
+                             size: 34, labelColor: .white.opacity(0.6), idleColor: .white)
             }
 
-            if state.totalSets > 0 {
-                ProgressView(value: LiveActivityFormat.setsProgress(done: state.setsDone, total: state.totalSets))
-                    .tint(tint)
-            }
+            WorkoutProgressBar(state: state, resting: resting, tint: tint)
+
+            WorkoutButtonsRow(state: state, resting: resting, tint: tint, secondary: Color.white.opacity(0.18))
         }
         .padding()
+    }
+}
+
+/// "Rest" + accent countdown while resting, else "Elapsed" + the workout clock.
+private struct WorkoutClock: View {
+    let attributes: WorkoutActivityAttributes
+    let state: WorkoutActivityAttributes.ContentState
+    let resting: Bool
+    let now: Date
+    let tint: Color
+    let size: CGFloat
+    let labelColor: Color
+    let idleColor: Color
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 2) {
+            if resting, let end = state.restEndsAt {
+                Text("Rest").font(.caption).foregroundStyle(labelColor)
+                Text(timerInterval: LiveActivityFormat.countdownRange(to: end, now: now), countsDown: true)
+                    .font(.system(size: size, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(tint).multilineTextAlignment(.trailing).frame(maxWidth: size * 3.4, alignment: .trailing)
+            } else {
+                Text("Elapsed").font(.caption).foregroundStyle(labelColor)
+                Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
+                    .font(.system(size: size * 0.7, weight: .bold, design: .rounded)).monospacedDigit()
+                    .foregroundStyle(idleColor).multilineTextAlignment(.trailing).frame(maxWidth: size * 3.4, alignment: .trailing)
+            }
+        }
+    }
+}
+
+/// Rest draining while resting (needs restStartedAt), otherwise sets done / planned.
+private struct WorkoutProgressBar: View {
+    let state: WorkoutActivityAttributes.ContentState
+    let resting: Bool
+    let tint: Color
+
+    var body: some View {
+        if resting, let range = LiveActivityFormat.restRange(start: state.restStartedAt, end: state.restEndsAt) {
+            ProgressView(timerInterval: range, countsDown: true, label: { EmptyView() }, currentValueLabel: { EmptyView() })
+                .tint(tint)
+        } else if state.totalSets > 0 {
+            ProgressView(value: LiveActivityFormat.setsProgress(done: state.setsDone, total: state.totalSets))
+                .tint(tint)
+        }
+    }
+}
+
+/// "+15" (while resting) and the wide "Log set 2" (when there's an open set). Nothing when neither applies.
+private struct WorkoutButtonsRow: View {
+    let state: WorkoutActivityAttributes.ContentState
+    let resting: Bool
+    let tint: Color
+    let secondary: Color
+
+    var body: some View {
+        // "+15" fills the row on its own once every set is done.
+        let plusWidth: CGFloat? = state.nextSetId == nil ? CGFloat.infinity : nil
+        if resting || state.nextSetId != nil {
+            HStack(spacing: 8) {
+                if resting {
+                    Button(intent: AddRestTimeIntent(seconds: 15)) {
+                        Text("+15").font(.subheadline.weight(.semibold)).monospacedDigit()
+                            .foregroundStyle(.white)
+                            .frame(minWidth: 56)
+                            .frame(maxWidth: plusWidth)
+                            .padding(.vertical, 8)
+                            .background(secondary, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+                if let id = state.nextSetId {
+                    Button(intent: LogWorkoutSetIntent(setId: id)) {
+                        Text(LiveActivityFormat.logButtonTitle(state.setLabel))
+                            .font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8)
+                            .background(tint, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
     }
 }
