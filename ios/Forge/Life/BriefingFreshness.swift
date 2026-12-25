@@ -22,7 +22,10 @@ enum BriefingFreshness {
 
     /// What the briefing depends on, as one string: changes exactly when it should be rewritten.
     /// `events` nil = no calendar data (then only time of day and completions count). Pure.
-    static func key(now: Date, events: [CalEvent]?, items: [Item], reminders: [Reminder], calendar: Calendar = .current) -> String {
+    /// `workouts`: how many workouts are logged (a saved workout changes the gym line). Open reminders count by
+    /// id + due time + status, so adding, rescheduling or snoozing one rewrites the briefing too.
+    static func key(now: Date, events: [CalEvent]?, items: [Item], reminders: [Reminder], workouts: Int = 0,
+                    calendar: Calendar = .current) -> String {
         let dayStart = calendar.startOfDay(for: now)
         let dayEnd = calendar.date(byAdding: .day, value: 1, to: dayStart) ?? now.addingTimeInterval(86_400)
         let timed = (events ?? []).filter { !$0.isAllDay && $0.start < dayEnd && $0.end > dayStart }
@@ -31,6 +34,20 @@ enum BriefingFreshness {
         let doneItems = items.filter { item in item.completedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false }.count
         let doneReminders = reminders.filter { r in r.completedAt.map { calendar.isDate($0, inSameDayAs: now) } ?? false }.count
         return "\(LifeCoding.dayString(now, calendar: calendar))|t\(bucket(now, calendar: calendar))|e\(started).\(ended)|d\(doneItems).\(doneReminders)"
+            + "|w\(workouts)|r\(openRemindersHash(reminders))"
+    }
+
+    /// A stable hash (FNV-1a, same on every launch, unlike `Hasher`) of the open reminders' id, due time and status.
+    static func openRemindersHash(_ reminders: [Reminder]) -> String {
+        let parts = reminders.filter { !$0.isDone }
+            .map { r in "\(r.id.uuidString)@\(r.remindAt.map { Int($0.timeIntervalSince1970) } ?? -1)#\(r.syncStatus == "pending_delete" ? "x" : "o")" }
+            .sorted()
+        var h: UInt64 = 0xcbf2_9ce4_8422_2325
+        for byte in parts.joined(separator: ",").utf8 {
+            h ^= UInt64(byte)
+            h = h &* 0x0000_0100_0000_01b3
+        }
+        return String(h, radix: 16)
     }
 
     /// Whether a briefing written at `stored` is out of date now. A missing key (first run of this build)
@@ -101,7 +118,7 @@ struct BriefingAutoRefresh: ViewModifier {
 
     private var key: String {
         let events = store.isEnabled(.calendar) && calendar.authorized ? calendar.today : nil
-        return BriefingFreshness.key(now: tick, events: events, items: store.items, reminders: store.reminders)
+        return BriefingFreshness.key(now: tick, events: events, items: store.items, reminders: store.reminders, workouts: model.workouts.count)
     }
 
     func body(content: Content) -> some View {

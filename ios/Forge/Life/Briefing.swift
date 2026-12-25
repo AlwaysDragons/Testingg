@@ -15,23 +15,63 @@ final class BriefingService {
 
     private(set) var today: BriefingCache.Entry? = BriefingCache.today()
     private(set) var isLoading = false
+    /// When the last fetch failed (cleared by the next success). Home then says "couldn't refresh" next to the
+    /// time the shown briefing was written, so old text is never presented as current.
+    private(set) var lastFailure: Date?
+    /// The load in progress: a manual pull waits for it instead of being dropped.
+    private var inFlight: (token: UUID, task: Task<Void, Never>)?
 
-    /// Fetches today's briefing once per day (no-op if already cached).
+    /// Fetches today's briefing once per day (no-op if already cached). `force` (pull to refresh, a stale
+    /// briefing) always fetches: if a load is already running it waits for that one, then runs its own.
     func refreshIfNeeded(_ client: SupabaseClient?, deviceContext: String? = nil, force: Bool = false) async {
         today = BriefingCache.today()
-        guard let client, force || today == nil, !isLoading else { return }
+        guard let client else { return }
+        if let running = inFlight {
+            guard force else { return }   // an automatic check while loading: that load covers it
+            await running.task.value
+        }
+        guard force || today == nil else { return }
+        let token = UUID()
+        let task = Task { @MainActor in await self.load(client, deviceContext: deviceContext) }
+        inFlight = (token, task)
+        await task.value
+        if inFlight?.token == token { inFlight = nil }
+    }
+
+    private func load(_ client: SupabaseClient, deviceContext: String?) async {
         isLoading = true
         defer { isLoading = false }
-        if let r = await Self.fetch(client, deviceContext: deviceContext) {
+        do {
+            let r = try await Self.fetchOrThrow(client, deviceContext: deviceContext)
             BriefingCache.save(r.line, detail: r.detail, withPhoneContext: deviceContext != nil)
             today = BriefingCache.today()
+            lastFailure = nil
+        } catch {
+            lastFailure = Date()
         }
     }
 
-    nonisolated static func fetch(_ client: SupabaseClient, deviceContext: String?) async -> Result? {
+    nonisolated static func fetchOrThrow(_ client: SupabaseClient, deviceContext: String?) async throws -> Result {
         var params: [String: JSONValue] = [:]
         if let deviceContext { params["device_context"] = .string(deviceContext) }
-        return try? await AgentClient(supabase: client).task("briefing", params: params, as: Result.self).result
+        return try await AgentClient(supabase: client).task("briefing", params: params, as: Result.self).result
+    }
+
+    nonisolated static func fetch(_ client: SupabaseClient, deviceContext: String?) async -> Result? {
+        try? await fetchOrThrow(client, deviceContext: deviceContext)
+    }
+
+    /// "Updated 9:12 AM", or "Updated 9:12 AM · couldn't refresh" after a failed fetch. Nil when the briefing has no
+    /// write time and nothing failed. Pure.
+    nonisolated static func statusLine(createdAt: Date?, failedAt: Date?, calendar: Calendar = .current) -> String? {
+        let failed = failedAt != nil
+        guard let createdAt else { return failed ? "Couldn't refresh" : nil }
+        let f = DateFormatter()
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "h:mm a"
+        return "Updated \(f.string(from: createdAt))" + (failed ? " · couldn't refresh" : "")
     }
 
     /// Schedules the next briefing notification (and a background refresh shortly before it).
