@@ -16,6 +16,7 @@ struct RemindersView: View {
     @State private var reviewIds: OverdueQueue?
     @State private var prefixOffer: PrefixOffer?
     @FocusState private var addFocused: Bool
+    @State private var search = ""
     /// Area ids whose "Bros:"-style offer you dismissed (comma-separated, this device).
     @AppStorage("reminders.prefixOfferDismissed") private var dismissedOffers = ""
 
@@ -25,7 +26,7 @@ struct RemindersView: View {
         let locked = Set(store.areas.filter { !areaLock.isOpen($0) }.map(\.id))
         let hidden = undo.hiddenIds
         let shown: ([Reminder]) -> [Reminder] = { list in
-            list.filter { r in !hidden.contains(r.id) && (r.areaId.map { !locked.contains($0) } ?? true) }
+            list.filter { r in !hidden.contains(r.id) && (r.areaId.map { !locked.contains($0) } ?? true) && ReminderSearch.matches(r, query: search) }
         }
         let overdue = shown(groups.overdue), today = shown(groups.today), upcoming = shown(groups.upcoming), done = shown(groups.done)
         List {
@@ -72,7 +73,9 @@ struct RemindersView: View {
 
             if overdue.isEmpty && today.isEmpty && upcoming.isEmpty && done.isEmpty {
                 Section {
-                    if store.hasLoaded {
+                    if !search.isEmpty {
+                        DSEmptyState(symbol: "magnifyingglass", title: "No matching reminders", compact: true, actionTitle: "Clear search") { search = "" }
+                    } else if store.hasLoaded {
                         DSEmptyState(symbol: "bell", title: "No reminders", message: "Add one, or ask the assistant.",
                                      color: DS.Palette.area(.tasks), actionTitle: "New reminder") { addFocused = true }
                     } else {
@@ -98,6 +101,7 @@ struct RemindersView: View {
         .dsScreen()
         .navigationTitle("Reminders")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search reminders")
         .refreshable {
             await store.reload(["reminders"])
             await sync.sync()
