@@ -310,6 +310,7 @@ struct MeasurementsView: View {
     @State private var showAdd = false
     /// A mistyped entry: long-press the latest value to remove it.
     @State private var deleting: Measurement?
+    @State private var deleteError: String?
 
     var body: some View {
         @Bindable var measurements = measurements
@@ -371,13 +372,15 @@ struct MeasurementsView: View {
                             titleVisibility: .visible, presenting: deleting) { m in
             Button("Delete " + Summaries.number(m.value) + " " + m.unit, role: .destructive) {
                 deleting = nil
-                Task { await measurements.delete(m) }
+                Task {
+                    await measurements.delete(m)
+                    deleteError = measurements.lastError
+                }
             }
         } message: { m in Text("From \(m.recordedAt.formatted(date: .abbreviated, time: .omitted)). Its photo is deleted too.") }
-        // The add sheet shows its own errors; this is for a failed delete from this list.
-        .alert("Measurements", isPresented: Binding(get: { measurements.lastError != nil && !showAdd }, set: { if !$0 { measurements.lastError = nil } })) {
-            Button("OK", role: .cancel) { measurements.lastError = nil }
-        } message: { Text(measurements.lastError ?? "") }
+        .alert("Couldn't delete", isPresented: Binding(get: { deleteError != nil }, set: { if !$0 { deleteError = nil } })) {
+            Button("OK", role: .cancel) { deleteError = nil }
+        } message: { Text(deleteError ?? "") }
     }
 
     /// Change since the previous measurement, in the latest one's unit.
