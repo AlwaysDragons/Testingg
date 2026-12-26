@@ -9,6 +9,8 @@ struct MoneySection: View {
     @State private var showSubscription = false
     @State private var showGoal = false
     @State private var addingTo: Item?
+    @State private var deletingSubscription: Subscription?
+    @State private var deletingGoal: Item?
 
     private var currency: String { money.status?.currency ?? area.config["currency"]?.string ?? "USD" }
     private var accent: Color { DS.Palette.area(for: area) }
@@ -42,7 +44,7 @@ struct MoneySection: View {
                 if let s, let budget = s.monthlyBudget, budget > 0 {
                     DSProgressBar(progress: s.spent / budget, color: s.spent > budget ? DS.Palette.critical : accent,
                                   accessibilityText: "\(Summaries.money(s.spent, currency)) of \(Summaries.money(budget, currency))")
-                    Text("of \(Summaries.money(budget, currency)) · \(s.daysLeft ?? 0) days left")
+                    Text("of \(Summaries.money(budget, currency)) · " + SiriSpeech.count(s.daysLeft ?? 0, "day") + " left")
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
                 }
             }
@@ -130,7 +132,12 @@ struct MoneySection: View {
                     }
                 }
                 .swipeActions(edge: .trailing) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { Task { await money.delete(sub) } }
+                    // Asks first, like deleting an item: a subscription's renewal reminder goes with it.
+                    Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deletingSubscription = sub }
+                }
+                .contextMenu {
+                    Button("Copy amount", systemImage: "doc.on.doc") { UIPasteboard.general.string = Summaries.money(sub.amount, sub.currency) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { deletingSubscription = sub }
                 }
             }
             // One stable row, so its sheets stay attached when the empty state turns into a button.
@@ -145,6 +152,13 @@ struct MoneySection: View {
                 }
             }
             .sheet(isPresented: $showSubscription) { SubscriptionSheet() }
+            .confirmationDialog("Delete this subscription?", isPresented: Binding(get: { deletingSubscription != nil }, set: { if !$0 { deletingSubscription = nil } }),
+                                titleVisibility: .visible, presenting: deletingSubscription) { sub in
+                Button("Delete \u{201C}\(sub.name)\u{201D}", role: .destructive) {
+                    deletingSubscription = nil
+                    Task { await money.delete(sub) }
+                }
+            } message: { _ in Text("Its renewal reminder is removed too.") }
         } header: {
             SectionHeader(title: money.subscriptions.isEmpty ? "Subscriptions" : "Subscriptions · \(Summaries.money(money.subscriptionsMonthly, currency)) a month")
         }
@@ -176,6 +190,9 @@ struct MoneySection: View {
                 .swipeActions(edge: .leading) {
                     Button("Add", systemImage: "plus") { addingTo = g }.tint(DS.Palette.positive)
                 }
+                .swipeActions(edge: .trailing) {
+                    Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deletingGoal = g }
+                }
             }
             // One stable row, so its sheets stay attached when the empty state turns into a button.
             VStack(alignment: .leading, spacing: 0) {
@@ -190,6 +207,13 @@ struct MoneySection: View {
             }
             .sheet(isPresented: $showGoal) { SavingsGoalSheet(area: area) }
             .sheet(item: $addingTo) { AddSavingsSheet(goal: $0, currency: currency) }
+            .confirmationDialog("Delete this savings goal?", isPresented: Binding(get: { deletingGoal != nil }, set: { if !$0 { deletingGoal = nil } }),
+                                titleVisibility: .visible, presenting: deletingGoal) { goal in
+                Button("Delete \u{201C}\(goal.title)\u{201D}", role: .destructive) {
+                    deletingGoal = nil
+                    Task { await store.delete(goal) }
+                }
+            } message: { _ in Text("This can't be undone. The money you logged toward it stays in your history.") }
         } header: { SectionHeader(title: "Savings") }
         .listRowBackground(DS.Palette.surface)
     }
