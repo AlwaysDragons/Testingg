@@ -102,25 +102,24 @@ struct PackagesSummary: Equatable, Sendable {
         return Self.name(n) + " · " + Self.statusLine(n, now: now, calendar: calendar)
     }
 
-    /// "Packages: 2 in transit (Amazon · headphones — out for delivery today; USPS …1234 — shipped, ETA Mon)". Nil with nothing active.
+    /// "Packages: 2 in transit (Amazon · headphones — out for delivery today; USPS …1234 — shipped, ETA Mon); 1 processing (Target)".
+    /// Nil with nothing active and nothing delivered today.
     func contextLine(now: Date = Date(), calendar: Calendar = .current, limit: Int = 4) -> String? {
-        let active = arrivingToday + inTransit + processing
-        guard !active.isEmpty else { return deliveredToday > 0 ? "Packages: \(deliveredToday) delivered today" : nil }
-        let parts = active.prefix(limit).map { o -> String in
-            let status: String
-            switch o.status {
-            case .outForDelivery: status = "out for delivery today"
-            default:
-                var s = o.status.title.lowercased()
-                if let eta = o.eta { s += ", ETA " + Self.dayWord(eta, now: now, calendar: calendar) }
-                status = s
+        let moving = arrivingToday + inTransit
+        func describe(_ list: [TrackedOrder], withStatus: Bool) -> String {
+            var parts = list.prefix(limit).map { o -> String in
+                guard withStatus else { return Self.name(o) }
+                var status = o.status == .outForDelivery ? "out for delivery today" : o.status.title.lowercased()
+                if o.status != .outForDelivery, let eta = o.eta { status += ", ETA " + Self.dayWord(eta, now: now, calendar: calendar) }
+                return Self.name(o) + " — " + status
             }
-            return Self.name(o) + " — " + status
+            if list.count > limit { parts.append("+\(list.count - limit) more") }
+            return "(" + parts.joined(separator: "; ") + ")"
         }
-        var line = "Packages: \(active.count) in transit (" + parts.joined(separator: "; ")
-        if active.count > limit { line += "; +\(active.count - limit) more" }
-        line += ")"
-        if deliveredToday > 0 { line += "; \(deliveredToday) delivered today" }
-        return line
+        var pieces: [String] = []
+        if !moving.isEmpty { pieces.append("\(moving.count) in transit " + describe(moving, withStatus: true)) }
+        if !processing.isEmpty { pieces.append("\(processing.count) processing " + describe(processing, withStatus: false)) }
+        if deliveredToday > 0 { pieces.append("\(deliveredToday) delivered today") }
+        return pieces.isEmpty ? nil : "Packages: " + pieces.joined(separator: "; ")
     }
 }

@@ -90,6 +90,14 @@ final class USPSTracker: CarrierTracker {
         token = nil
     }
 
+    /// Settings → "Test": gets a token, nothing else. A short line for the row.
+    func verify() async -> String {
+        token = nil
+        do { _ = try await accessToken(); return "Connected to USPS" } catch let e as CarrierTrackingError {
+            return e.errorDescription ?? "USPS sign-in failed"
+        } catch { return "Couldn't reach USPS" }
+    }
+
     private func accessToken() async throws -> String {
         if let token, tokenExpiry > Date().addingTimeInterval(60) { return token }
         let key = consumerKey, secret = Keychain.get(Self.secretAccount)

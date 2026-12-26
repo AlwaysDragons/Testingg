@@ -248,9 +248,10 @@ enum OrderAI {
         ClaudeClient.models.first { $0.id.contains("haiku") }?.id ?? fallback
     }
 
-    static func ask(_ e: OrderEmailInput, apiKey: String, model: String) async -> ParsedOrderEmail? {
+    /// `replied` is false when the call failed (no network, bad key): the local result is used then.
+    static func ask(_ e: OrderEmailInput, apiKey: String, model: String) async -> (replied: Bool, parsed: ParsedOrderEmail?) {
         guard let reply = try? await ClaudeClient(apiKey: apiKey, model: model)
-            .send(system: system, messages: [.init(role: "user", content: prompt(e))], maxTokens: 400) else { return nil }
-        return parse(reply, email: e)
+            .send(system: system, messages: [.init(role: "user", content: prompt(e))], maxTokens: 400) else { return (false, nil) }
+        return (true, parse(reply, email: e))
     }
 }
