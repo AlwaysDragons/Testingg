@@ -16,11 +16,27 @@ enum DuplicateActions {
     }
 
     static func pairs(store: LifeStore, lb: LawnBrosStore = .shared) -> [DuplicateFinder.Pair] {
-        DuplicateFinder.pairs(items: store.items, reminders: store.reminders, seasonTasks: seasonTasks(lb),
-                              lawnBrosAreaId: store.areas.first(where: LawnBrosView.handles)?.id,
-                              linkedSeasonReminders: Set(DuplicateLinks.seasonLinks().keys),
-                              dismissed: DuplicateLinks.dismissed())
+        let tasks = seasonTasks(lb)
+        let lawnBrosAreaId = store.areas.first(where: LawnBrosView.handles)?.id
+        let linked = Set(DuplicateLinks.seasonLinks().keys)
+        let dismissed = DuplicateLinks.dismissed()
+        // Today asks on every redraw (each minute, each tap); the match compares every reminder with
+        // every to-do, so it reruns only when one of its inputs changed.
+        var h = Hasher()
+        h.combine(store.items)
+        h.combine(store.reminders)
+        h.combine(tasks)
+        h.combine(lawnBrosAreaId)
+        h.combine(linked)
+        h.combine(dismissed)
+        let key = h.finalize()
+        if let m = memo, m.key == key { return m.pairs }
+        let result = DuplicateFinder.pairs(items: store.items, reminders: store.reminders, seasonTasks: tasks,
+                                           lawnBrosAreaId: lawnBrosAreaId, linkedSeasonReminders: linked, dismissed: dismissed)
+        memo = (key, result)
+        return result
     }
+    private static var memo: (key: Int, pairs: [DuplicateFinder.Pair])?
 
     /// Ties the two together. A to-do link is `reminders.item_id` (finishing either finishes both, in the
     /// database); a season-task link is kept on this device and carried over by `syncSeasonLinks`.

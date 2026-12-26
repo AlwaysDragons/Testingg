@@ -45,21 +45,18 @@ enum ChatTimeline {
     static func dayLabel(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return "Today" }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
         let startNow = calendar.startOfDay(for: now)
         let startDate = calendar.startOfDay(for: date)
         let days = calendar.dateComponents([.day], from: startDate, to: startNow).day ?? 0
+        let format: String
         if days > 1 && days < 7 {
-            f.dateFormat = "EEEE"
+            format = "EEEE"
         } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            f.dateFormat = "MMM d"
+            format = "MMM d"
         } else {
-            f.dateFormat = "MMM d, yyyy"
+            format = "MMM d, yyyy"
         }
-        return f.string(from: date)
+        return FormatterCache.posix(format, calendar: calendar).string(from: date)
     }
 
     // MARK: Suggestion chips
@@ -93,6 +90,29 @@ enum ChatTimeline {
         if hasLawnBros { out.append("What's on for Lawn Bros this week?") }
         if hasPay { out.append("When is my next YMCA paycheck?") }
         if out.count < 3 { out.append("Remind me to call mom tomorrow at 6") }
+        return Array(out.prefix(4))
+    }
+
+    /// What's happening today, for starter chips that fit right now (packages out, a workout due, a shift).
+    struct StarterSignals: Equatable, Sendable {
+        var packagesToday = false
+        /// The split due today ("Legs"), nil when nothing is due or you already trained.
+        var workoutDue: String?
+        var shiftToday = false
+    }
+
+    /// The starters with today's timely questions right after the first one ("Plan my day"), at most four.
+    /// Questions only: the assistant answers with the real data.
+    static func timelyStarters(base: [String], signals: StarterSignals) -> [String] {
+        var timely: [String] = []
+        if signals.packagesToday { timely.append("When do my packages arrive?") }
+        if let split = signals.workoutDue?.trimmingCharacters(in: .whitespaces), !split.isEmpty {
+            timely.append("What's my \(split.lowercased()) workout today?")
+        }
+        if signals.shiftToday { timely.append("When is my shift today?") }
+        guard !timely.isEmpty else { return base }
+        var out = Array(base.prefix(1))
+        for s in timely + base.dropFirst() where !out.contains(s) { out.append(s) }
         return Array(out.prefix(4))
     }
 

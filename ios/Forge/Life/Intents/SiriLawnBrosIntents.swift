@@ -128,7 +128,7 @@ struct SiriAddLawnJobIntent: AppIntent {
             IntentEvents.post(.dashboardChanged)
             return .result(dialog: IntentDialog(stringLiteral: out.message + ": " + line + "."))
         } catch {
-            return .result(dialog: IntentDialog(stringLiteral: error.localizedDescription))
+            return .result(dialog: IntentDialog(stringLiteral: PlainError.message(error)))
         }
     }
 }
@@ -240,7 +240,7 @@ struct SiriMarkLawnJobDoneIntent: AppIntent {
             IntentEvents.post(.dashboardChanged)
             return .result(dialog: IntentDialog(stringLiteral: out.message + "."))
         } catch {
-            return .result(dialog: IntentDialog(stringLiteral: error.localizedDescription))
+            return .result(dialog: IntentDialog(stringLiteral: PlainError.message(error)))
         }
     }
 }

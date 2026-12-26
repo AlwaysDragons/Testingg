@@ -449,3 +449,14 @@ All started and updated by the app only (no push server): on every data reload (
 - **Settings → Notifications → Live Activities**: per-type switches (shift, packages, route day, next event, focus, workouts), saved on this phone; turning one off ends it now. Warns when iOS has Live Activities off for Forge.
 - Tests: `MoreLiveActivityTests` (steps, most urgent package, delivered linger decision, ETA text, route state / "Job 2 of 5" / earned, Done idempotency, event window/pick, shift phase/money, switch defaults).
 - Limits (honest): iOS ends any Live Activity after 8 h; without push, "$ earned" moves only when Forge runs (the bar and timers move on their own).
+
+## Everyday polish (round 3, "polish")
+- Errors: `PlainError.message` (Life/PlainError.swift) turns sync/save failures into one plain sentence (offline, timeout, 401/403/404/429/5xx, bad reply) instead of raw server bodies; used by LifeStore, AdminStore, MoneyStore, MeasurementStore, focus, reminder sync and the Lawn Bros Siri intents. EventKit/HealthKit messages pass through.
+- Search: Settings (`SettingsSearch`, everyday words like "dark mode", "packages", "quiet hours"), Reminders (title + notes), Documents (title, category, where it is, notes), Journal (earlier entries).
+- Deletes ask first where they used to be instant: subscriptions, people, documents, Lawn Bros website reviews. Savings goals can be deleted by swipe (with a confirm). Measurements: long-press the latest value to copy it or delete a mistyped entry.
+- Copy: subscription amount, a person's number (row menu and Call row), a document's location, a measurement value. Person notes are selectable.
+- Pull to refresh: area pages (Gym/Health also refresh Hevy and Apple Health), person page, journal.
+- Chat: empty-chat starters add today's questions when they apply ("When do my packages arrive?", "What's my legs workout today?", "When is my shift today?"). `ChatTimeline.timelyStarters`; ChatSheet now gets `AppModel` from LifeRootView.
+- Performance: fixed-format date formatters are cached (`FormatterCache`) for reminder and chat day labels; Today's "possible duplicates" match reruns only when items/reminders/links change.
+- Plurals: "1 day left" (Money, budget card), Siri "1 reminder today / 1 habit left / of 1 workout", focus notification, widget chart labels, "1 Job today".
+- Tests: PlainErrorTests, FormatterCacheTests, SettingsSearchTests, DocumentSearchTests, ReminderSearchTests, ChatTimelineTests (timely starters).

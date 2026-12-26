@@ -12,6 +12,7 @@ struct PeopleView: View {
     /// Friend tracker quick-add: type a name, press return, say what you did.
     @State private var query = ""
     @State private var logging: LogTarget?
+    @State private var deleting: Person?
 
     private var trimmed: String { query.trimmingCharacters(in: .whitespaces) }
     private var matches: [Friend] {
@@ -89,6 +90,13 @@ struct PeopleView: View {
         .sheet(isPresented: $showNew) { PersonEditor(person: nil) }
         .sheet(item: $logging) { QuickLogSheet(target: $0) { query = "" } }
         .refreshable { await admin.reload() }
+        .confirmationDialog("Delete this person?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { p in
+            Button("Delete \u{201C}\(p.name)\u{201D}", role: .destructive) {
+                deleting = nil
+                Task { await admin.delete(p) }
+            }
+        } message: { _ in Text("This can't be undone.") }
     }
 
     /// Return in the search field: an exact (case-insensitive) match logs for them, otherwise a new name.
@@ -113,7 +121,7 @@ struct PeopleView: View {
             }
             .swipeActions(edge: .trailing) {
                 if let p = admin.people.first(where: { $0.id == f.id }) {
-                    Button("Delete", systemImage: "trash", role: .destructive) { Task { await admin.delete(p) } }
+                    Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deleting = p }
                 }
             }
             .contextMenu {
@@ -125,6 +133,7 @@ struct PeopleView: View {
                     if let digits = p.phone?.filter({ $0.isNumber || $0 == "+" }), !digits.isEmpty {
                         if let url = URL(string: "tel:\(digits)") { Link(destination: url) { Label("Call", systemImage: "phone") } }
                         if let url = URL(string: "sms:\(digits)") { Link(destination: url) { Label("Text", systemImage: "message") } }
+                        Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = p.phone }
                     }
                     Button("Edit", systemImage: "pencil") { editing = p }
                 }
@@ -219,6 +228,8 @@ struct DocumentsView: View {
     @State private var editing: LifeDocument?
     @State private var showNew = false
     @State private var opening: URL?
+    @State private var search = ""
+    @State private var deleting: LifeDocument?
 
     var body: some View {
         List {
@@ -233,7 +244,14 @@ struct DocumentsView: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
-            let byCategory = Dictionary(grouping: admin.documents) { $0.category?.capitalizedFirst ?? "Other" }
+            let shown = DocumentSearch.filter(admin.documents, query: search)
+            if !search.isEmpty && shown.isEmpty && !admin.documents.isEmpty {
+                Section {
+                    DSEmptyState(symbol: "magnifyingglass", title: "No matches", message: "Nothing matches \u{201C}\(search)\u{201D}.", compact: true)
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+            let byCategory = Dictionary(grouping: shown) { $0.category?.capitalizedFirst ?? "Other" }
             ForEach(byCategory.keys.sorted(), id: \.self) { cat in
                 Section {
                     ForEach(byCategory[cat] ?? []) { d in docRow(d) }
@@ -245,10 +263,18 @@ struct DocumentsView: View {
         .dsScreen()
         .navigationTitle("Documents")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search documents")
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showNew = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("Add document") } }
         .sheet(item: $editing) { DocumentEditor(document: $0) }
         .sheet(isPresented: $showNew) { DocumentEditor(document: nil) }
         .refreshable { await admin.reload() }
+        .confirmationDialog("Delete this document?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { d in
+            Button("Delete \u{201C}\(d.title)\u{201D}", role: .destructive) {
+                deleting = nil
+                Task { await admin.delete(d) }
+            }
+        } message: { d in Text(d.filePath != nil ? "Its saved file is deleted too." : "This can't be undone.") }
     }
 
     private func docRow(_ d: LifeDocument) -> some View {
@@ -271,7 +297,7 @@ struct DocumentsView: View {
         .buttonStyle(.plain)
         .accessibilityHint("Edit")
         .swipeActions(edge: .trailing) {
-            Button("Delete", systemImage: "trash", role: .destructive) { Task { await admin.delete(d) } }
+            Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deleting = d }
         }
         .swipeActions(edge: .leading) {
             if d.filePath != nil {
@@ -287,6 +313,10 @@ struct DocumentsView: View {
                     Task { if let url = await admin.fileURL(d) { _ = await UIApplication.shared.open(url) } }
                 }
             }
+            if let place = d.locationNote, !place.isEmpty {
+                Button("Copy where it is", systemImage: "doc.on.doc") { UIPasteboard.general.string = place }
+            }
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = d }
         }
     }
 }

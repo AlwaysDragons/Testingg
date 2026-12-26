@@ -310,7 +310,7 @@ struct LiftProgressWidgetBody: View {
             }
             if snapshot.recent.count > 1 {
                 DSSparkline(values: snapshot.recent, color: accent, height: 32,
-                            accessibilityText: "Top set over the last \(snapshot.recent.count) sessions")
+                            accessibilityText: "Top set over the last " + SiriSpeech.count(snapshot.recent.count, "session"))
             }
             trend
         }
@@ -479,7 +479,7 @@ struct CustomMetricWidgetBody: View {
             Text(when).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
             if snapshot.series.count > 1 {
                 DSSparkline(values: snapshot.series, color: accent, height: 36,
-                            accessibilityText: "\(snapshot.title), last \(snapshot.series.count) readings")
+                            accessibilityText: "\(snapshot.title), last " + SiriSpeech.count(snapshot.series.count, "reading"))
             }
         }
     }

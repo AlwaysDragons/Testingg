@@ -167,8 +167,8 @@ struct WhatsNextIntent: AppIntent {
         var parts: [String] = []
         if s.overdue > 0 { parts.append("\(s.overdue) overdue") }
         if s.dueToday > 0 { parts.append("\(s.dueToday) due today") }
-        if s.remindersDue > 0 { parts.append("\(s.remindersDue) reminders today") }
-        if s.habitsLeft > 0 { parts.append("\(s.habitsLeft) habits left") }
+        if s.remindersDue > 0 { parts.append(SiriSpeech.count(s.remindersDue, "reminder") + " today") }
+        if s.habitsLeft > 0 { parts.append(SiriSpeech.count(s.habitsLeft, "habit") + " left") }
         let counts = parts.isEmpty ? "Nothing due right now." : parts.joined(separator: ", ") + "."
         let age = Date().timeIntervalSince(s.updated) > 3 * 3600 ? " Last updated \(s.updated.formatted(.relative(presentation: .named)))." : ""
         return .result(dialog: "\(s.line) \(counts)\(age)")

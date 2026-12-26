@@ -68,7 +68,7 @@ final class MoneyStore {
             ])
             lastError = nil
             ok = true
-        } catch { lastError = error.localizedDescription }
+        } catch { lastError = PlainError.message(error) }
         await reload()
         return ok
     }
@@ -83,7 +83,7 @@ final class MoneyStore {
             ])])
             lastError = nil
             ok = true
-        } catch { lastError = error.localizedDescription }
+        } catch { lastError = PlainError.message(error) }
         await reload()
         return ok
     }
@@ -93,7 +93,7 @@ final class MoneyStore {
         do {
             let _: JSONValue = try await LifeRepository(client: client).rpc("ai_delete_subscription", ["p_id": .of(s.id)])
             lastError = nil
-        } catch { lastError = error.localizedDescription }   // tell the user instead of silently keeping it
+        } catch { lastError = PlainError.message(error) }   // tell the user instead of silently keeping it
         await reload()
     }
 

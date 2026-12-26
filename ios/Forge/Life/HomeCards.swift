@@ -345,7 +345,7 @@ enum HomeWidget: String, CaseIterable, Identifiable, Codable, Sendable {
             }
             guard let b = i.budget else { return HomeCards.Card(hero: Hero(value: "–", label: "spent this month", secondary: "No spending yet")) }
             let currency = b.currency ?? "USD"
-            let line = b.monthlyBudget.map { "of " + Summaries.money($0, currency) } ?? b.daysLeft.map { "\($0) days left" }
+            let line = b.monthlyBudget.map { "of " + Summaries.money($0, currency) } ?? b.daysLeft.map { SiriSpeech.count($0, "day") + " left" }
             return HomeCards.Card(hero: Hero(value: Summaries.money(b.spent, currency), label: "spent this month", secondary: line,
                                              progress: b.monthlyBudget.map { b.spent / max($0, 1) },
                                              status: b.monthlyBudget.map { b.spent > $0 ? .overdue : .none } ?? .none))
