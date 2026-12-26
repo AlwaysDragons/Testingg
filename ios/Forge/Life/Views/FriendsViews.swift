@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Friend tracker: type a name, press return, say what you did. People sorted by how long it's been.
 
@@ -151,6 +152,9 @@ struct PersonDetailView: View {
                             }
                         }
                         .accessibilityLabel("Call \(person?.name ?? "") at \(phone)")
+                        .contextMenu {
+                            Button("Copy number", systemImage: "doc.on.doc") { UIPasteboard.general.string = phone; DS.Haptics.success() }
+                        }
                     }
                     if let url = URL(string: "sms:\(digits)") {
                         Link(destination: url) {
@@ -182,7 +186,7 @@ struct PersonDetailView: View {
             }
 
             if let notes = person?.notes, !notes.isEmpty {
-                Section { Text(notes).font(DS.Typo.body) } header: { SectionHeader(title: "Notes") }
+                Section { Text(notes).font(DS.Typo.body).textSelection(.enabled) } header: { SectionHeader(title: "Notes") }
                     .listRowBackground(DS.Palette.surface)
             }
 
@@ -197,6 +201,11 @@ struct PersonDetailView: View {
         }
         .sheet(item: $logging) { QuickLogSheet(target: $0) }
         .sheet(item: $editing) { PersonEditor(person: $0) }
+        .refreshable {
+            await admin.reload()
+            history = await admin.history(personId)
+            loaded = true
+        }
         // Reload the timeline whenever the last contact moves (a new log or a deleted newest entry).
         .task(id: friend?.lastContacted) {
             history = await admin.history(personId)
@@ -221,7 +230,7 @@ struct PersonDetailView: View {
     }
 
     @ViewBuilder private var stat: some View {
-        let cadence = (friend?.contactEveryDays).map { "Keep in touch every \($0) days" }
+        let cadence = (friend?.contactEveryDays).map { $0 == 1 ? "Keep in touch every day" : "Keep in touch every \($0) days" }
         switch friend?.daysSince {
         case nil: StatView(value: "New", label: "Nothing logged yet", secondary: cadence)
         case 0?: StatView(value: "Today", label: "Last talked", secondary: cadence)

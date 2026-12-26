@@ -101,6 +101,11 @@ struct AreaDetailView: View {
         .navigationTitle(current.name)
         .navigationBarTitleDisplayMode(.inline)
         .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "Search \(current.name)")
+        .refreshable {
+            // Gym and Health pull Hevy and Apple Health first (same as Home), then every area reloads.
+            if current.kind == "gym" || Summaries.isHealthArea(current) { await model.refreshAll() }
+            await store.reloadAll()
+        }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
