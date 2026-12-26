@@ -32,7 +32,7 @@ struct LBSocialSections: View {
             } else {
                 Grid(alignment: .leading, horizontalSpacing: DS.Space.m, verticalSpacing: DS.Space.xs) {
                     GridRow {
-                        weekStat("Posts", this.posts > 0 || last.posts > 0 ? Double(this.posts) : nil, last: Double(last.posts))
+                        weekStat("Posts", Double(this.posts), last: Double(last.posts))
                         weekStat("Views", this.views, last: last.views)
                         weekStat("Likes", this.likes, last: last.likes)
                         weekStat("Leads", this.leads, last: last.leads)
