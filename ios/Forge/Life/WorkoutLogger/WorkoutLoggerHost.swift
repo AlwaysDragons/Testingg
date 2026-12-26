@@ -47,7 +47,7 @@ struct WorkoutMiniBar: View {
                         VStack(alignment: .leading, spacing: DS.Space.xxs) {
                             Text(WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle))
                                 .font(DS.Typo.bodyEmphasis).dsLineLimit(1)
-                            Text("\(WorkoutLogMath.doneSets(w)) sets")
+                            Text(SiriSpeech.count(WorkoutLogMath.doneSets(w), "set"))
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                         }
                         Spacer(minLength: DS.Space.s)
