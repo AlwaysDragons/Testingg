@@ -1038,10 +1038,10 @@ struct ChatHistoryView: View {
                     }
                     .buttonStyle(.plain)
                     .swipeActions(edge: .trailing) {
-                        Button("Delete", role: .destructive) { deleting = t }
+                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
                     }
                     .swipeActions(edge: .leading) {
-                        Button("Rename") { renameText = t.title; renaming = t }
+                        Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
                     }
                     .contextMenu {
                         Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
