@@ -66,6 +66,7 @@ struct Phase3LockAndLiveBundle: WidgetBundle {
         ShiftLiveActivity()
         LawnJobLiveActivity()
         WorkoutLiveActivity()
+        MoreLiveActivitiesBundle().body   // packages, Lawn Bros route day, next event
         Phase3ControlsBundle().body
     }
 }
