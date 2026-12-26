@@ -14,6 +14,8 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case calendar, leads, liftProgress = "lift_progress", health, custom
     /// Orders and packages (Life/Orders).
     case packages
+    /// Shows Claude Duet found (Life/Concerts). Added to Home once the first show arrives.
+    case concerts
 
     var id: String { rawValue }
 
@@ -39,6 +41,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .health: return "Health"
         case .custom: return "Custom"
         case .packages: return "Packages"
+        case .concerts: return "Concerts"
         }
     }
 
@@ -64,6 +67,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .health: return "Steps, sleep, resting heart rate and readiness"
         case .custom: return "Any number you track, with its trend"
         case .packages: return "Packages arriving today and on the way, from Gmail and USPS"
+        case .concerts: return "Shows near you from Claude Duet, waiting for a yes or no"
         }
     }
 
@@ -80,7 +84,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .habits: return .habits
         case .people: return .people
         case .checkin: return .health
-        case .quickAdd, .assistant, .focus, .custom, .packages: return .custom
+        case .quickAdd, .assistant, .focus, .custom, .packages, .concerts: return .custom
         }
     }
 
@@ -100,6 +104,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .liftProgress: return "chart.line.uptrend.xyaxis"
         case .custom: return "chart.xyaxis.line"
         case .packages: return "shippingbox"
+        case .concerts: return "music.mic"
         default: return area.symbol
         }
     }
@@ -140,7 +145,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .leads: return [.text, .call, .markContacted]
         case .liftProgress: return [.switchLift]
         case .health: return [.syncHealth]
-        case .custom, .packages: return []
+        case .custom, .packages, .concerts: return []
         }
     }
 

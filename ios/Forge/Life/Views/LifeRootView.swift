@@ -220,6 +220,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 if tables.contains("metrics") || tables.contains("areas") { Task { await money.reload() } }
                 if tables.contains("people") || tables.contains("interactions") { Task { await admin.reload() } }
             }]
+            ConcertsStore.shared.attach(store: store)   // Claude Duet's concerts: reload with the app + realtime (after the hooks above)
         }
     }
 }
@@ -255,6 +256,7 @@ extension LifeTabs {
         if let r = model.restDayReadiness { parts.append(r.contextLine) }
         if let g = GmailContext.line(connected: GmailAuth.shared.isConnected, email: GmailAuth.shared.email, style: GmailStyleStore.load()) { parts.append(g) }
         if let p = OrdersStore.contextLine(store: store, areaLock: areaLock) { parts.append(p) }
+        if let c = ConcertsStore.shared.contextLine() { parts.append(c) }   // "Concerts (from Claude Duet): 3 pending (next: …)"
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
         // Lawn Bros leads, jobs, customers and money (signed in only; left out while the Lawn Bros area is Face ID-locked).
         // It gets what's left of the 4,000-character cap after the parts above and the reminder counts (600-1,800).

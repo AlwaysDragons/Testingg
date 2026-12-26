@@ -13,10 +13,11 @@ import SwiftUI
 //   forge://lawnbros/quote/<id>  that website lead
 //   forge://lawnbros/job/<id>    that job (job timer lives there)
 //   forge://packages             Orders and packages (package Live Activity)
+//   forge://concerts             Concerts from Claude Duet
 
 /// Where a link points, parsed without touching any store (tested in WidgetActionTests).
 enum DeepLinkRoute: Equatable {
-    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay, packages
+    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay, packages, concerts
     case lawnBros, lawnBrosLeads, lawnBrosLead(String), lawnBrosQuote(String), lawnBrosJob(String)
 
     init?(_ url: URL) {
@@ -33,6 +34,7 @@ enum DeepLinkRoute: Equatable {
         case "expense", "money": self = .expense
         case "pay", "ymca": self = .pay
         case "packages", "orders": self = .packages
+        case "concerts", "shows": self = .concerts
         case "lawnbros":
             // pathComponents are already percent-decoded; decoding again broke keys with a literal "%".
             let rest = parts.dropFirst().joined(separator: "/")
@@ -68,12 +70,13 @@ enum WidgetDeepLinks {
 }
 
 private enum DeepSheet: Identifiable {
-    case quickAdd, reminders, pay, area(Area), item(Item)
+    case quickAdd, reminders, pay, concerts, area(Area), item(Item)
     var id: String {
         switch self {
         case .quickAdd: return "quickadd"
         case .reminders: return "reminders"
         case .pay: return "pay"
+        case .concerts: return "concerts"
         case .area(let a): return "area:" + a.id.uuidString
         case .item(let i): return "item:" + i.id.uuidString
         }
@@ -144,6 +147,7 @@ private struct WidgetDeepLinkHandler: ViewModifier {
         case .quickAdd: sheet = .quickAdd
         case .reminders: sheet = .reminders
         case .pay: sheet = .pay
+        case .concerts: sheet = .concerts
         case .task(let id):
             if let item = store.items.first(where: { $0.id == id }) {
                 if let a = store.area(item.areaId), !areaLock.isOpen(a) { sheet = .area(a) } else { sheet = .item(item) }
@@ -186,6 +190,7 @@ private struct WidgetDeepLinkHandler: ViewModifier {
         case .quickAdd: QuickAddSheet()
         case .reminders: NavigationStack { RemindersView() }
         case .pay: NavigationStack { PaycheckView() }
+        case .concerts: NavigationStack { ConcertsView() }
         case .item(let item): NavigationStack { ItemDetailView(item: item) }
         case .area(let a):
             NavigationStack {

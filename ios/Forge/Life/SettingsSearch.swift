@@ -4,7 +4,7 @@ import Foundation
 /// "packages" → Orders and packages). Pure; the view maps a destination to its page.
 enum SettingsSearch {
     enum Destination: String, CaseIterable, Sendable {
-        case cloud, areas, features, reminders, calendar, training, apiKeys, memory, connector, voice, siri, gmail, orders, liveActivities, appearance, junk
+        case cloud, areas, features, reminders, calendar, training, apiKeys, memory, connector, voice, siri, gmail, orders, liveActivities, appearance, junk, concerts
     }
 
     struct Entry: Identifiable, Equatable, Sendable {
@@ -36,6 +36,7 @@ enum SettingsSearch {
         Entry(id: .appearance, title: "Appearance", symbol: "paintbrush",
               keywords: ["dark mode", "light mode", "theme", "background", "accent", "color"]),
         Entry(id: .junk, title: "Review junk", symbol: "trash", keywords: ["test", "clean up", "delete", "leads"]),
+        Entry(id: .concerts, title: "Concerts", symbol: "music.mic", keywords: ["shows", "music", "claude duet", "tickets", "bands", "songs"]),
     ]
 
     /// Entries whose title or keywords contain every word typed, title matches first. Calendar only when it's on.
