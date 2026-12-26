@@ -203,9 +203,17 @@ struct WeeklyReviewView: View {
     @State private var confirmRewrite = false
 
     private var week: String { WeeklyReviewArchive.currentWeek }
-    /// Your edited copy wins over the generated one.
-    private var current: WeeklyReview? { archive[week]?.review ?? everyday.review }
-    private var pastWeeks: [String] { archive.keys.filter { $0 < week }.sorted(by: >) }
+    /// Your edited copy wins over the generated one (saved to your account, else this phone's copy).
+    private var current: WeeklyReview? { everyday.savedReviews[week]?.review ?? archive[week]?.review ?? everyday.review }
+    private var currentEdited: Bool { everyday.savedReviews[week]?.edited ?? archive[week]?.edited ?? false }
+    /// The last 8 weeks (saved or not) plus every older saved one, newest first.
+    private var pastWeeks: [String] {
+        WeeklyReviewSaved.pastWeeks(saved: Set(everyday.savedReviews.keys).union(archive.keys), currentWeek: week)
+    }
+    private func pastReview(_ w: String) -> (review: WeeklyReview, edited: Bool)? {
+        if let r = everyday.savedReviews[w] { return (r.review, r.edited) }
+        return archive[w].map { ($0.review, $0.edited) }
+    }
 
     var body: some View {
         List {
@@ -267,19 +275,12 @@ struct WeeklyReviewView: View {
             if !pastWeeks.isEmpty {
                 Section {
                     ForEach(pastWeeks, id: \.self) { w in
-                        if let entry = archive[w] {
-                            NavigationLink {
-                                List { ReviewSections(review: entry.review) }
-                                    .scrollContentBackground(.hidden)
-                                    .dsScreen()
-                                    .navigationTitle(Self.weekTitle(w))
-                                    .navigationBarTitleDisplayMode(.inline)
-                            } label: {
-                                HStack(spacing: DS.Space.sm) {
-                                    DSIconBadge(symbol: "calendar", color: DS.Palette.area(.calendar))
-                                    ListRow(title: Self.weekTitle(w), subtitle: entry.review.summary.nilIfEmpty) {
-                                        if entry.edited { DSChip("Edited") }
-                                    }
+                        let saved = pastReview(w)
+                        NavigationLink { PastWeekReviewView(week: w) } label: {
+                            HStack(spacing: DS.Space.sm) {
+                                DSIconBadge(symbol: "calendar", color: DS.Palette.area(.calendar))
+                                ListRow(title: WeeklyReviewSaved.weekLabel(w), subtitle: saved.map { $0.review.summary.nilIfEmpty ?? "Saved review" } ?? "No review saved") {
+                                    if saved?.edited == true { DSChip("Edited") }
                                 }
                             }
                         }
@@ -298,7 +299,7 @@ struct WeeklyReviewView: View {
                     Menu {
                         Button("Edit", systemImage: "pencil") { editing = true }
                         Button("Generate again", systemImage: "arrow.clockwise") {
-                            if archive[week]?.edited == true { confirmRewrite = true } else { Task { await everyday.generateReview() } }
+                            if currentEdited { confirmRewrite = true } else { Task { await everyday.generateReview() } }
                         }
                         .disabled(everyday.isGenerating)
                     } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight).frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
@@ -315,10 +316,12 @@ struct WeeklyReviewView: View {
                 WeeklyReviewEditor(review: r) { edited in
                     WeeklyReviewArchive.save(edited, week: week, edited: true)
                     archive = WeeklyReviewArchive.all()
+                    Task { await everyday.saveReview(edited, week: week, edited: true) }   // and in your account
                 }
             }
         }
         .onAppear { syncArchive(everyday.review, replace: false) }
+        .task { await everyday.loadSavedReviews(); archive = WeeklyReviewArchive.all() }
         .onChange(of: everyday.review) { _, new in syncArchive(new, replace: true) }
     }
 
@@ -346,6 +349,64 @@ struct WeeklyReviewView: View {
             // Un-tick it if the save failed, so it can be tried again.
             if !(await store.addItem(to: area, title: s.title, due: monday)) { added.remove(s) }
         }
+    }
+}
+
+/// One past week: its saved review, read-only (a snapshot of that week). "Regenerate" asks first; a week with no
+/// saved review offers "Create now", which asks the assistant for that week's review.
+struct PastWeekReviewView: View {
+    @Environment(EverydayStore.self) private var everyday
+    let week: String
+    @State private var confirmRegenerate = false
+
+    private var saved: WeeklyReview? { everyday.savedReviews[week]?.review ?? WeeklyReviewArchive.all()[week]?.review }
+    private var generating: Bool { everyday.generatingWeeks.contains(week) }
+
+    var body: some View {
+        List {
+            if let r = saved {
+                ReviewSections(review: r)
+            } else {
+                Section {
+                    if generating {
+                        VStack(alignment: .leading, spacing: DS.Space.sm) {
+                            DSSkeleton(lines: 4)
+                            Text("Writing the review from that week's items, logs and check-ins.")
+                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        }
+                        .padding(.vertical, DS.Space.s)
+                    } else {
+                        DSEmptyState(symbol: "calendar", title: "No review saved", message: "Nothing was saved for this week. Create one from what you logged then.",
+                                     actionTitle: "Create now") { Task { await everyday.generateReview(week: week) } }
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+            if let e = everyday.lastError, !generating {
+                Section { DSErrorState(title: "Couldn't write the review", message: e, compact: true) }
+                    .listRowBackground(DS.Palette.surface)
+            }
+        }
+        .scrollContentBackground(.hidden)
+        .dsScreen()
+        .navigationTitle(WeeklyReviewSaved.weekLabel(week))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if saved != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Regenerate", systemImage: "arrow.clockwise") { confirmRegenerate = true }
+                            .disabled(generating)
+                    } label: { Image(systemName: "ellipsis").fontWeight(DS.symbolWeight).frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }
+                    .accessibilityLabel("More")
+                }
+            }
+        }
+        .overlay { if generating && saved != nil { ProgressView() } }
+        .confirmationDialog("Regenerate this week's review?", isPresented: $confirmRegenerate, titleVisibility: .visible) {
+            Button("Regenerate", role: .destructive) { Task { await everyday.generateReview(week: week) } }
+        } message: { Text("A new review from that week's data replaces the saved one, including any edits.") }
+        .onAppear { everyday.lastError = nil }
     }
 }
 
