@@ -3,7 +3,8 @@ import Foundation
 import Observation
 
 /// The AI daily briefing: one line on Home (tap for detail), refreshed once a day, and a local
-/// notification at your briefing time. A background refresh tries to prepare it shortly before then.
+/// notification at your briefing time. A background refresh tries to prepare it shortly before then
+/// (the same refresh also writes the nightly journal; see `NightlyJournal`).
 /// (Remote push via APNs needs a paid developer account and a server key; local notifications cover this.)
 @Observable
 @MainActor
@@ -74,23 +75,31 @@ final class BriefingService {
         return "Updated \(f.string(from: createdAt))" + (failed ? " · couldn't refresh" : "")
     }
 
-    /// Schedules the next briefing notification (and a background refresh shortly before it).
+    /// Schedules the next briefing notification, the nightly journal's notifications, and one background refresh.
+    /// iOS keeps one pending request per identifier, so the briefing and the nightly journal share `taskId` and
+    /// this asks for whichever needs to start first (~45 min before the briefing, ~10 min before the journal).
     static func schedule(settings: UserSettings?, now: Date = Date()) async {
         let scheduler = NotificationScheduler.shared
-        guard let s = settings, s.notificationsEnabled, let time = s.briefingTime, let minutes = QuietHours.minutes(time) else {
+        var begin = NightlyJournal.refreshBeginDate(settings: settings, now: now)
+        if let s = settings, s.notificationsEnabled, let time = s.briefingTime, let minutes = QuietHours.minutes(time) {
+            let cal = Calendar.current
+            // Wall-clock time, so a daylight-saving day doesn't move it by an hour.
+            var fire = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now) ?? cal.startOfDay(for: now).addingTimeInterval(Double(minutes) * 60)
+            if fire <= now { fire = cal.date(byAdding: .day, value: 1, to: fire) ?? fire }
+            let cached = BriefingCache.today(now: fire)
+            await scheduler.schedule(id: notificationId, title: "Your day", body: cached?.text ?? "Your briefing is ready.",
+                                     at: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)
+            let briefingBegin = fire.addingTimeInterval(-45 * 60)
+            begin = min(begin ?? briefingBegin, briefingBegin)
+        } else {
             scheduler.cancel(ids: [notificationId])
-            return
         }
-        let cal = Calendar.current
-        // Wall-clock time, so a daylight-saving day doesn't move it by an hour.
-        var fire = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: now) ?? cal.startOfDay(for: now).addingTimeInterval(Double(minutes) * 60)
-        if fire <= now { fire = cal.date(byAdding: .day, value: 1, to: fire) ?? fire }
-        let cached = BriefingCache.today(now: fire)
-        await scheduler.schedule(id: notificationId, title: "Your day", body: cached?.text ?? "Your briefing is ready.",
-                                 at: cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire), repeats: false)
-        let request = BGAppRefreshTaskRequest(identifier: taskId)
-        request.earliestBeginDate = fire.addingTimeInterval(-45 * 60)
-        try? BGTaskScheduler.shared.submit(request)
+        await NightlyJournal.scheduleNotifications(settings: settings, now: now)
+        if let begin {
+            let request = BGAppRefreshTaskRequest(identifier: taskId)
+            request.earliestBeginDate = begin
+            try? BGTaskScheduler.shared.submit(request)
+        }
     }
 
     /// Background app refresh: prepare today's briefing and put it in the notification.
@@ -99,7 +108,9 @@ final class BriefingService {
         guard let client = cloud.supabase else { return }
         let repo = LifeRepository(client: client)
         let settings = try? await repo.settings()
-        if BriefingCache.today() == nil, let r = await fetch(client, deviceContext: nil) {
+        if NightlyJournal.backgroundWakeIsJournal(settings: settings) {
+            await NightlyJournal.backgroundRun(client, settings: settings)   // tonight's journal entry + summary
+        } else if BriefingCache.today() == nil, let r = await fetch(client, deviceContext: nil) {
             BriefingCache.save(r.line, detail: r.detail, withPhoneContext: false)
         }
         await schedule(settings: settings)

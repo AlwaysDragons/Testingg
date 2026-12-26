@@ -114,6 +114,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             await Self.remindersChanged(store, reminderSync)
             await briefing.refreshIfNeeded(cloud.supabase, deviceContext: deviceContext)
             await BriefingService.schedule(settings: store.settings)
+            await NightlyJournal.foregroundCheck(everyday: everyday, settings: store.settings)   // nightly journal catch-up
         }
         .onChange(of: phase) { _, new in
             if new == .active {
@@ -125,6 +126,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                     await focus.restore(store: store)
                     if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
                     await briefing.refreshIfNeeded(cloud.supabase, deviceContext: deviceContext)
+                    await NightlyJournal.foregroundCheck(everyday: everyday, settings: store.settings)
                 }
             }
             if new == .background {
@@ -141,6 +143,9 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
         .sheet(isPresented: $focus.showSheet) { FocusSheet().environment(focus).environment(store) }
         .sheet(isPresented: $focus.showNextAction) {
             NextActionSheet().environment(focus).environment(store).environment(calendar).environment(cloud)
+        }
+        .sheet(isPresented: $everyday.showJournal) {
+            NavigationStack { JournalView() }.environment(everyday).environment(store)   // from the nightly notification
         }
         .sheet(isPresented: $everyday.showReview) {
             NavigationStack { WeeklyReviewView() }.environment(everyday).environment(store)
@@ -170,6 +175,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             NotificationScheduler.shared.tapHandlers = [
                 "checkin.": { _ in everyday.showCheckin = true },
                 "review.": { _ in everyday.showReview = true },
+                "journal.": { id in everyday.openJournal(notificationId: id) },   // nightly journal → today's entry
                 "focus.": { _ in focus.showSheet = true },
                 "lawnbros.": { id in LawnBrosStore.shared.handleNotificationTap(id) },   // lead alerts open that lead
             ]

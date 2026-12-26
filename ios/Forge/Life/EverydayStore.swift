@@ -65,7 +65,15 @@ final class EverydayStore {
     var showCheckin = false
     var showReview = false
     var lastError: String?
-    private var client: SupabaseClient?
+    /// Journal opened from the nightly notification (a sheet over any tab), and the day it was for.
+    var showJournal = false
+    var pendingJournalDay: Date?
+    /// Weekly reviews saved to your account, by week start ("yyyy-MM-dd", Monday). See WeeklyReviewSaved.swift.
+    var savedReviews: [String: SavedWeeklyReview] = [:]
+    /// Weeks being written right now (past weeks generate without touching `isGenerating`).
+    var generatingWeeks: Set<String> = []
+    private(set) var client: SupabaseClient?
+    var isConnected: Bool { client != nil }
 
     /// The app's store, so readiness (`AppModel.todayCheckIn`) reads the morning check-in's energy from this one record.
     static weak var active: EverydayStore?
@@ -79,7 +87,7 @@ final class EverydayStore {
     func reload() async {
         guard let client else {
             // Signed out: the cached weekly review is that account's; don't show it to the next one.
-            checkins = []; journal = []; review = nil
+            checkins = []; journal = []; review = nil; savedReviews = [:]
             UserDefaults.standard.removeObject(forKey: Self.reviewKey)
             UserDefaults.standard.removeObject(forKey: "life.weeklyReview.archive")   // WeeklyReviewArchive (edited past weeks)
             return
@@ -150,6 +158,7 @@ final class EverydayStore {
             review = r
             if let data = try? JSONEncoder().encode(r) { UserDefaults.standard.set(["week": week, "json": data], forKey: Self.reviewKey) }
             lastError = nil
+            await saveReview(r, week: week, edited: false)   // kept in your account too, so past weeks stay browsable
         } catch { lastError = ChatStore.friendly(error) }
     }
 

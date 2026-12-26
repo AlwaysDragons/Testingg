@@ -39,6 +39,7 @@ struct LifeSettingsView: View {
                             row("Reminders and notifications", "bell", detail: remindersDetail, color: DS.Palette.area(.tasks))
                         }
                         NavigationLink { LiveActivitySettingsView() } label: { row("Live Activities", "platter.filled.bottom.iphone", detail: "Shift, packages, route day, focus, workouts") }
+                        NavigationLink { JournalSettingsView() } label: { row("Journal", "book", detail: JournalSettingsView.detail(store.settings)) }
                     } header: { Text("Notifications") }
                     .listRowBackground(DS.Palette.surface)
 
