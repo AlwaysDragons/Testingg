@@ -22,22 +22,32 @@ final class ShiftActivityController {
                 }
             }
         }
-        let current = shifts.first { $0.start <= now && $0.end > now }
         let running = Activity<ShiftActivityAttributes>.activities
             .filter { $0.activityState == .active || $0.activityState == .stale }
-        // Keep one activity for the shift on now; end the rest: shifts that are over (also ones left running
+        // Settings → Live Activities → YMCA shift turned off: nothing on the Lock Screen.
+        guard LiveActivityPrefs.isOn(.shift) else {
+            Task { for a in running { await a.end(nil, dismissalPolicy: .immediate) } }
+            return
+        }
+        // The shift on now, or one starting within the next 30 minutes (the card counts down to it).
+        let current = shifts.first { $0.start.addingTimeInterval(-Self.lead) <= now && $0.end > now }
+        // Keep one activity for that shift; end the rest: shifts that are over (also ones left running
         // when Forge was killed, ended here on the next launch), other shifts, and duplicates of this one.
         let keep = running.first { $0.attributes.shiftId == current?.id && $0.attributes.end > now }
         Task {
             for a in running where a.id != keep?.id {
                 let last = ShiftActivityAttributes.ContentState(earned: a.attributes.pay, asOf: a.attributes.end)
-                await a.end(ActivityContent(state: last, staleDate: nil), dismissalPolicy: .default)
+                // A finished shift shows "Done" for 15 minutes after its end, then goes; anything else goes now.
+                let finished = a.attributes.end <= now
+                let policy: ActivityUIDismissalPolicy = finished ? .after(a.attributes.end.addingTimeInterval(15 * 60)) : .immediate
+                await a.end(ActivityContent(state: last, staleDate: nil), dismissalPolicy: policy)
             }
         }
         guard let shift = current else { return }
         let state = ShiftActivityAttributes.ContentState(
             earned: ShiftEarnings.earned(pay: shift.pay, start: shift.start, end: shift.end, at: now), asOf: now)
-        let content = ActivityContent(state: state, staleDate: shift.end)
+        // Before the start the card redraws at the start (countdown → time left); during it, at the end ("Done").
+        let content = ActivityContent(state: state, staleDate: now < shift.start ? shift.start : shift.end)
         if let existing = keep {
             Task { await existing.update(content) }
         } else if ActivityAuthorizationInfo().areActivitiesEnabled {
@@ -45,6 +55,9 @@ final class ShiftActivityController {
             _ = try? Activity.request(attributes: attrs, content: content)
         }
     }
+
+    /// How long before a shift its card appears.
+    static let lead: TimeInterval = 30 * 60
 }
 
 /// The Lawn Bros job timer: start / stop from the job screen; stop also from the Live Activity.
