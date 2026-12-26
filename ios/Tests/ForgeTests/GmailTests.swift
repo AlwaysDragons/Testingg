@@ -235,6 +235,8 @@ final class GmailTests: XCTestCase {
         XCTAssertLessThanOrEqual(block.count, 1500)
         XCTAssertNil(GmailContext.block([]))
         XCTAssertEqual(GmailContext.decodeEntities("it&#39;s &amp; you"), "it's & you")
+        // An escaped entity is decoded once, whatever order the replacements run in.
+        XCTAssertEqual(GmailContext.decodeEntities("a &amp;lt;b&amp;gt; &amp;quot;"), "a &lt;b&gt; &quot;")
     }
 
     // MARK: Cards

@@ -71,7 +71,9 @@ enum GmailContext {
     /// Gmail snippets come HTML-escaped.
     static func decodeEntities(_ s: String) -> String {
         var t = s
-        for (k, v) in ["&#39;": "'", "&quot;": "\"", "&lt;": "<", "&gt;": ">", "&nbsp;": " ", "&amp;": "&"] { t = t.replacingOccurrences(of: k, with: v) }
+        // An array, not a dictionary: "&amp;" must go last (a dictionary's order is random, so "&amp;lt;" could become "<").
+        let entities: [(String, String)] = [("&#39;", "'"), ("&quot;", "\""), ("&lt;", "<"), ("&gt;", ">"), ("&nbsp;", " "), ("&amp;", "&")]
+        for (k, v) in entities { t = t.replacingOccurrences(of: k, with: v) }
         return t
     }
 }
