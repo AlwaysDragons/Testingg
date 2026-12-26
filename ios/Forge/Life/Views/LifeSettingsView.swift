@@ -70,6 +70,7 @@ struct LifeSettingsView: View {
                         NavigationLink { SiriShortcutsView() } label: { row("Siri and Shortcuts", "mic", detail: "Add Lawn Bros jobs, log hangouts and more by voice") }
                         NavigationLink { GmailSettingsView() } label: { row("Gmail", "envelope", detail: GmailAuth.shared.statusLine) }
                         NavigationLink { OrdersSettingsView() } label: { row("Orders and packages", "shippingbox") }
+                        NavigationLink { ConcertsView() } label: { row("Concerts", "music.mic", detail: "Shows Claude Duet finds near you") }
                         Toggle(isOn: $hevyAutoApply) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Apply Hevy changes right away")
@@ -158,6 +159,7 @@ struct LifeSettingsView: View {
         case .siri: SiriShortcutsView()
         case .gmail: GmailSettingsView()
         case .orders: OrdersSettingsView()
+        case .concerts: ConcertsView()
         case .liveActivities: LiveActivitySettingsView()
         case .appearance:
             Form {

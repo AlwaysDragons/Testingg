@@ -4,6 +4,7 @@
 import { z } from "npm:zod@4.6.7";
 // Lawn Bros social (posting tasks report through the MCP connector): its own file, spread into TOOLS below.
 import { SOCIAL_TOOLS } from "./social_tools.ts";
+import { CONCERT_TOOLS } from "./concerts.ts";
 
 // Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
 // no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
@@ -956,6 +957,9 @@ export const TOOLS = {
       return { type: "gmail.send", summary: who ? `Send email to ${quoted(who)}?` : "Send your saved Gmail draft?", payload: payloadOf(i) };
     },
   }),
+
+  // ---- Concerts (Claude Duet; see concerts.ts) ----
+  ...CONCERT_TOOLS,
 } satisfies Record<string, ToolSpec<any>>;
 
 /** Tools that only make sense with the phone (the app confirms and runs them); the MCP connector leaves them out. */

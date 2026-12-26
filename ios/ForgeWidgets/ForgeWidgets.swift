@@ -16,6 +16,7 @@ struct ForgeWidgetsBundle: WidgetBundle {
         NextPaycheckWidget()
         CaptureWidget()
         FocusLiveActivity()
+        ConcertsWidget()   // ConcertsWidgets.swift
         Phase3WidgetBundle().body   // Tasks, Now/Next, Lawn Bros, Nutrition, YMCA pay, Gym week, Lock Screen, Live Activities, Controls
     }
 }

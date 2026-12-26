@@ -134,6 +134,8 @@ struct WidgetSources {
             return moreChoice(spec) ?? .content   // WidgetSourcesMore.swift
         case .packages:
             return packagesChoice()   // Life/Orders/PackagesWidget.swift
+        case .concerts:
+            return concertsChoice()   // Life/Concerts/ConcertsWidget.swift
         }
     }
 
