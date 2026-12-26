@@ -129,6 +129,7 @@ struct LBReviewsSheet: View {
     let accent: Color
     @State private var editing: LBReview?
     @State private var copied = false
+    @State private var deleting: LBReview?
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     var body: some View {
@@ -145,7 +146,7 @@ struct LBReviewsSheet: View {
                     NavigationLink { LBReviewAskList(accent: accent) } label: {
                         ListRow(title: "Ask a customer", subtitle: "Opens Messages, you press send", symbol: "star", accent: accent)
                     }
-                    Button { UIPasteboard.general.string = LBConst.reviewLink; copied = true } label: {
+                    Button { UIPasteboard.general.string = LBConst.reviewLink; copied = true; DS.Haptics.success() } label: {
                         ListRow(title: copied ? "Copied" : "Copy review link", symbol: "doc.on.doc", accent: accent)
                     }
                     .buttonStyle(.plain)
@@ -160,7 +161,7 @@ struct LBReviewsSheet: View {
                             }
                         }
                         .buttonStyle(.plain)
-                        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { Task { await lb.deleteReview(r.id) } } }
+                        .swipeActions { Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deleting = r } }
                     }
                 } header: { SectionHeader(title: "Reviews") }
                 .listRowBackground(DS.Palette.surface)
@@ -172,6 +173,14 @@ struct LBReviewsSheet: View {
                 }
             }
             .sheet(item: $editing) { LBReviewEditor(review: $0).tint(accent) }
+            // A review shows on the website: ask before taking it down.
+            .confirmationDialog("Delete this review?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                                titleVisibility: .visible, presenting: deleting) { r in
+                Button("Delete review", role: .destructive) {
+                    deleting = nil
+                    Task { await lb.deleteReview(r.id) }
+                }
+            } message: { r in Text("\(r.name.nilIfEmpty ?? "This customer")'s review comes off the website.") }
         }
     }
 }
