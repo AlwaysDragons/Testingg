@@ -308,6 +308,8 @@ extension LifeStore {
 struct MeasurementsView: View {
     @Environment(MeasurementStore.self) private var measurements
     @State private var showAdd = false
+    /// A mistyped entry: long-press the latest value to remove it.
+    @State private var deleting: Measurement?
 
     var body: some View {
         @Bindable var measurements = measurements
@@ -330,6 +332,10 @@ struct MeasurementsView: View {
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
                         }
                         .accessibilityElement(children: .combine)
+                        .contextMenu {
+                            Button("Copy", systemImage: "doc.on.doc") { UIPasteboard.general.string = Summaries.number(last.value) + " " + last.unit }
+                            Button("Delete this entry", systemImage: "trash", role: .destructive) { deleting = last }
+                        }
                     }
                     if series.count > 1 {
                         DSSparkline(values: series.reversed().map(\.value), color: DS.Palette.area(.health))
@@ -361,6 +367,17 @@ struct MeasurementsView: View {
         .toolbar { ToolbarItem(placement: .topBarTrailing) { Button { showAdd = true } label: { Image(systemName: "plus").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch) }.accessibilityLabel("Add measurement") } }
         .sheet(isPresented: $showAdd) { AddMeasurementSheet() }
         .refreshable { await measurements.reload() }
+        .confirmationDialog("Delete this measurement?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { m in
+            Button("Delete " + Summaries.number(m.value) + " " + m.unit, role: .destructive) {
+                deleting = nil
+                Task { await measurements.delete(m) }
+            }
+        } message: { m in Text("From \(m.recordedAt.formatted(date: .abbreviated, time: .omitted)). Its photo is deleted too.") }
+        // The add sheet shows its own errors; this is for a failed delete from this list.
+        .alert("Measurements", isPresented: Binding(get: { measurements.lastError != nil && !showAdd }, set: { if !$0 { measurements.lastError = nil } })) {
+            Button("OK", role: .cancel) { measurements.lastError = nil }
+        } message: { Text(measurements.lastError ?? "") }
     }
 
     /// Change since the previous measurement, in the latest one's unit.
