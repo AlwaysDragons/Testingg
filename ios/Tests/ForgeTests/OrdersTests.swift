@@ -429,4 +429,14 @@ final class OrdersTests: XCTestCase {
         o.events = [.init(date: now.addingTimeInterval(-3600), status: .outForDelivery, text: "Out for delivery")]
         XCTAssertEqual(PackagesSummary.build([o], now: now, calendar: utc).arrivingToday.count, 1)
     }
+    /// An 8 PM Central email is dated that local day in the prompt (UTC would say the next day, so "tomorrow" slips).
+    func testClaudePromptUsesLocalDay() {
+        let chicago = TimeZone(identifier: "America/Chicago")!
+        let evening = Date(timeIntervalSince1970: 1_798_336_800)   // 2026-12-27 02:00 UTC = Dec 26, 8 PM CST
+        let e = OrderEmailInput(id: "m1", from: "Target <orders@target.com>", subject: "Arriving tomorrow", date: evening,
+                                snippet: "", body: "")
+        let p = OrderAI.prompt(e, now: evening, timeZone: chicago)
+        XCTAssertTrue(p.contains("Today is 2026-12-26."), p)
+        XCTAssertTrue(p.contains("Date: 2026-12-26"), p)
+    }
 }

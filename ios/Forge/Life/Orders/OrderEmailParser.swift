@@ -155,9 +155,12 @@ enum OrderEmailParser {
 enum OrderAI {
     static let system = "You extract order and shipping facts from one email. Reply with JSON only. Never guess: use null when the email doesn't say."
 
-    static func prompt(_ e: OrderEmailInput, now: Date = Date()) -> String {
+    /// Dates are written in the phone's time zone: "arriving tomorrow" in an evening email must count from the
+    /// local day, not the UTC one (ISO8601DateFormatter defaults to UTC, which is a day ahead every evening).
+    static func prompt(_ e: OrderEmailInput, now: Date = Date(), timeZone: TimeZone = .current) -> String {
         let df = ISO8601DateFormatter()
         df.formatOptions = [.withFullDate]
+        df.timeZone = timeZone
         let body = String(e.body.prefix(4000))
         return """
         Today is \(df.string(from: now)). Read this email and reply with one JSON object, no prose:
