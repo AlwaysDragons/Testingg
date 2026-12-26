@@ -88,6 +88,10 @@ final class ProgressionTests: XCTestCase {
         XCTAssertEqual(Progression.nextWeight(from: 5, decision: .deload, region: .upper, lbs: true), 5)       // never below one step
         XCTAssertEqual(Progression.format(137.5), "137.5")
         XCTAssertEqual(Progression.format(140), "140")
+        // kg weights are cleaned to 0.25 kg: a quarter must not be shown rounded to one decimal.
+        XCTAssertEqual(Progression.format(61.25), "61.25")
+        XCTAssertEqual(Progression.format(62.75), "62.75")
+        XCTAssertEqual(Progression.format(60.5), "60.5")
     }
 
     // MARK: No data

@@ -108,9 +108,13 @@ enum Progression {
 
     static func round(_ v: Double, to step: Double) -> Double { (v / step).rounded() * step }
 
-    /// "135" or "137.5".
+    /// "135", "137.5" or "61.25" (kg is cleaned to 0.25, so two decimals can matter).
     static func format(_ v: Double) -> String {
-        v.rounded() == v ? String(Int(v)) : String(format: "%.1f", v)
+        let r = (v * 100).rounded() / 100
+        if r.rounded() == r { return String(Int(r)) }
+        var s = String(format: "%.2f", r)
+        while s.hasSuffix("0") { s.removeLast() }
+        return s
     }
 
     // MARK: Classification
