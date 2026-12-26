@@ -205,3 +205,10 @@ extension MoreLiveActivityTests {
         XCTAssertNil(PackageActivityLogic.mostUrgent([stale], now: date(10), calendar: cal))
     }
 }
+
+extension MoreLiveActivityTests {
+    func testPackagesDeepLink() {
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://packages")!), .packages)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://orders")!), .packages)
+    }
+}
