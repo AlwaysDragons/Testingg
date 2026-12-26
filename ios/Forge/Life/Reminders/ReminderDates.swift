@@ -80,12 +80,7 @@ enum ReminderDates {
 
     /// "4 PM", "4:30 PM". Always 12-hour, whatever the device's region setting.
     static func clock(_ date: Date, calendar: Calendar = .current) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateFormat = calendar.component(.minute, from: date) == 0 ? "h a" : "h:mm a"
-        return f.string(from: date)
+        FormatterCache.posix(calendar.component(.minute, from: date) == 0 ? "h a" : "h:mm a", calendar: calendar).string(from: date)
     }
 
     /// Short, one-line due label: "3 days late", "Yesterday", "Today 4 PM", "Today", "Tomorrow 9 AM",
@@ -98,18 +93,15 @@ enum ReminderDates {
         if days == 1 { return "Yesterday" }
         if days == 0 { return with("Today") }
         if days == -1 { return with("Tomorrow") }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
+        let format: String
         if days >= -6 {
-            f.dateFormat = "EEE"
+            format = "EEE"
         } else if calendar.component(.year, from: at) == calendar.component(.year, from: now) {
-            f.dateFormat = "MMM d"
+            format = "MMM d"
         } else {
-            f.dateFormat = "MMM d, yyyy"
+            format = "MMM d, yyyy"
         }
-        return with(f.string(from: at))
+        return with(FormatterCache.posix(format, calendar: calendar).string(from: at))
     }
 
     /// Spoken form for VoiceOver: "Overdue, 3 days late" / "Due today 4 PM".

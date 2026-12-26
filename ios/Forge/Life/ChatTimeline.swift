@@ -45,21 +45,18 @@ enum ChatTimeline {
     static func dayLabel(_ date: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
         if calendar.isDate(date, inSameDayAs: now) { return "Today" }
         if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(date, inSameDayAs: y) { return "Yesterday" }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
         let startNow = calendar.startOfDay(for: now)
         let startDate = calendar.startOfDay(for: date)
         let days = calendar.dateComponents([.day], from: startDate, to: startNow).day ?? 0
+        let format: String
         if days > 1 && days < 7 {
-            f.dateFormat = "EEEE"
+            format = "EEEE"
         } else if calendar.component(.year, from: date) == calendar.component(.year, from: now) {
-            f.dateFormat = "MMM d"
+            format = "MMM d"
         } else {
-            f.dateFormat = "MMM d, yyyy"
+            format = "MMM d, yyyy"
         }
-        return f.string(from: date)
+        return FormatterCache.posix(format, calendar: calendar).string(from: date)
     }
 
     // MARK: Suggestion chips
