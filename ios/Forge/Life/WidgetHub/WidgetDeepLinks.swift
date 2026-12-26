@@ -12,10 +12,11 @@ import SwiftUI
 //   forge://lawnbros/lead/<key>  that Nextdoor lead
 //   forge://lawnbros/quote/<id>  that website lead
 //   forge://lawnbros/job/<id>    that job (job timer lives there)
+//   forge://packages             Orders and packages (package Live Activity)
 
 /// Where a link points, parsed without touching any store (tested in WidgetActionTests).
 enum DeepLinkRoute: Equatable {
-    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay
+    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay, packages
     case lawnBros, lawnBrosLeads, lawnBrosLead(String), lawnBrosQuote(String), lawnBrosJob(String)
 
     init?(_ url: URL) {
@@ -31,6 +32,7 @@ enum DeepLinkRoute: Equatable {
         case "gym": self = .gym
         case "expense", "money": self = .expense
         case "pay", "ymca": self = .pay
+        case "packages", "orders": self = .packages
         case "lawnbros":
             // pathComponents are already percent-decoded; decoding again broke keys with a literal "%".
             let rest = parts.dropFirst().joined(separator: "/")
@@ -157,6 +159,11 @@ private struct WidgetDeepLinkHandler: ViewModifier {
             if let a = store.areas.first(where: { $0.kind == "finance" }) { sheet = .area(a) } else { sheet = .quickAdd }
         case .lawnBros:
             if let a = store.areas.first(where: LawnBrosView.handles) { sheet = .area(a) } else { found = false }
+        case .packages:
+            // Orders can be Face ID-locked: ask first (the package Live Activity hides while it's locked).
+            if let a = OrdersStore.shared.area(store) {
+                if areaLock.isOpen(a) { sheet = .area(a) } else { Task { if await areaLock.unlock(a) { sheet = .area(a) } } }
+            } else { found = false }
         case .lawnBrosLeads, .lawnBrosLead, .lawnBrosQuote, .lawnBrosJob:
             // Locked Lawn Bros area: open the area (it asks for Face ID) rather than a customer's lead or job.
             if let a = store.areas.first(where: LawnBrosView.handles), !areaLock.isOpen(a) { sheet = .area(a); break }

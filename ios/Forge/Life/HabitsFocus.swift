@@ -160,7 +160,7 @@ final class FocusStore {
     }
 
     private func startActivity(_ s: Session, accentHex: String) {
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        guard ActivityAuthorizationInfo().areActivitiesEnabled, LiveActivityPrefs.isOn(.focus) else { return }
         let attributes = FocusActivityAttributes(areaName: s.areaName, accentHex: accentHex, minutes: s.minutes)
         let state = FocusActivityAttributes.ContentState(endsAt: s.endsAt, paused: false)
         activity = try? Activity.request(attributes: attributes, content: ActivityContent(state: state, staleDate: s.endsAt.addingTimeInterval(60)))

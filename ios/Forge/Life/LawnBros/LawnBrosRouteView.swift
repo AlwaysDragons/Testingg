@@ -56,6 +56,11 @@ struct LBRouteDaySheet: View {
         return planned + all.filter { !plannedSet.contains($0.id) }
     }
 
+    /// Booked jobs on the route, in driving order (customers without a job aren't on the Lock Screen route).
+    private func routeJobIds(_ list: [LBRouteStop]) -> [String] {
+        list.filter { $0.status != "cancelled" }.compactMap(\.jobId)
+    }
+
     private var planKey: String {
         stops.map { $0.id + "|" + $0.address }.joined(separator: ";") + "#" + startMode + "#" + homeAddress + "#\(returnToStart)"
     }
@@ -117,6 +122,7 @@ struct LBRouteDaySheet: View {
                 .buttonStyle(PrimaryButtonStyle(accent: accent))
                 .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.m, bottom: DS.Space.s, trailing: DS.Space.m))
             }
+            LBRouteLiveActivityButton(day: dayKey, jobIds: routeJobIds(list), accent: accent)   // Lock Screen route (Life/LiveActivity)
         } footer: {
             if planning { Text("Planning the route…") }
         }

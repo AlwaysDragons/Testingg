@@ -492,30 +492,56 @@ struct HabitsWidgetView: View {
 struct FocusLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: FocusActivityAttributes.self) { context in
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Focus").font(.caption).foregroundStyle(.secondary)
-                    Text(context.attributes.areaName).font(.headline)
+            let a = context.attributes, s = context.state
+            let tint = accent(a.accentHex)
+            let now = Date()
+            let start = s.endsAt.addingTimeInterval(-Double(max(1, a.minutes)) * 60)
+            LACard(title: a.areaName,
+                   subtitle: s.paused ? "Focus · paused" : "Focus · \(a.minutes) min",
+                   caption: now < s.endsAt ? "Ends " + LiveActivityText.time(s.endsAt) : "Done at " + LiveActivityText.time(s.endsAt)) {
+                if s.paused {
+                    LAValue(text: "Paused", tint: tint)
+                } else if now < s.endsAt {
+                    LATimer(range: now...s.endsAt, countsDown: true, tint: tint)
+                } else {
+                    LAValue(text: "Done", tint: tint)
                 }
-                Spacer()
-                Text(timerInterval: Date()...max(Date(), context.state.endsAt), countsDown: true)
-                    .font(.system(.title, design: .rounded, weight: .semibold)).monospacedDigit()
-                    .multilineTextAlignment(.trailing)
-                    .foregroundStyle(accent(context.attributes.accentHex))
+            } bar: {
+                LATimeBar(range: start...max(start.addingTimeInterval(1), s.endsAt), tint: tint)
+            } footer: {
+                EmptyView()
             }
-            .padding()
         } dynamicIsland: { context in
-            DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label(context.attributes.areaName, systemImage: "timer").font(.caption) }
+            let a = context.attributes, s = context.state
+            let tint = accent(a.accentHex)
+            let now = Date()
+            let start = s.endsAt.addingTimeInterval(-Double(max(1, a.minutes)) * 60)
+            return DynamicIsland {
+                DynamicIslandExpandedRegion(.leading) { Label(a.areaName, systemImage: "timer").font(.caption).lineLimit(1) }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: Date()...max(Date(), context.state.endsAt), countsDown: true).monospacedDigit().frame(width: 64)
+                    if s.paused {
+                        Text("Paused").font(.caption.weight(.semibold)).foregroundStyle(tint)
+                    } else {
+                        Text(timerInterval: now...max(now, s.endsAt), countsDown: true).monospacedDigit().frame(width: 64)
+                    }
+                }
+                DynamicIslandExpandedRegion(.bottom) {
+                    VStack(alignment: .leading, spacing: 4) {
+                        LATimeBar(range: start...max(start.addingTimeInterval(1), s.endsAt), tint: tint)
+                        Text("\(a.minutes) min focus · ends " + LiveActivityText.time(s.endsAt))
+                            .font(.caption2).foregroundStyle(.secondary)
+                    }
                 }
             } compactLeading: {
-                Image(systemName: "timer").foregroundStyle(accent(context.attributes.accentHex))
+                Image(systemName: "timer").foregroundStyle(tint)
             } compactTrailing: {
-                Text(timerInterval: Date()...max(Date(), context.state.endsAt), countsDown: true).monospacedDigit().frame(width: 44)
+                if s.paused {
+                    Image(systemName: "pause.fill").foregroundStyle(tint)
+                } else {
+                    Text(timerInterval: now...max(now, s.endsAt), countsDown: true).monospacedDigit().frame(width: 44)
+                }
             } minimal: {
-                Image(systemName: "timer")
+                Image(systemName: s.paused ? "pause.fill" : "timer").foregroundStyle(tint)
             }
         }
     }

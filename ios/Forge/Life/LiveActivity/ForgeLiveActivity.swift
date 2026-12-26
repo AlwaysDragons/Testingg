@@ -28,7 +28,7 @@ enum ForgeLiveActivity {
         let state = WorkoutActivityAttributes.ContentState(exercise: nil, setsDone: 0, totalSets: 0, restEndsAt: nil)
         Task { @MainActor in
             for a in old { await a.end(nil, dismissalPolicy: .immediate) }
-            guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+            guard ActivityAuthorizationInfo().areActivitiesEnabled, LiveActivityPrefs.isOn(.workout) else { return }
             _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
         }
     }

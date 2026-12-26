@@ -103,5 +103,6 @@ final class BriefingService {
             BriefingCache.save(r.line, detail: r.detail, withPhoneContext: false)
         }
         await schedule(settings: settings)
+        LiveActivityHub.backgroundTick()   // shift pay so far, route day, next event
     }
 }

@@ -7,51 +7,96 @@ import WidgetKit
 // Pay and customer names are privacySensitive (hidden on the Lock Screen while locked).
 
 struct ShiftLiveActivity: Widget {
-    private static let tint = Color(.sRGB, red: 0.25, green: 0.55, blue: 0.95, opacity: 1)
+    private static let tint = LAStyle.shiftTint
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ShiftActivityAttributes.self) { context in
-            let a = context.attributes
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(a.jobName).font(.headline)
-                        Text("\(money3(context.state.earned)) of \(money3(a.pay)) · as of \(context.state.asOf.formatted(date: .omitted, time: .shortened))")
-                            .font(.caption).foregroundStyle(.secondary).privacySensitive()
-                    }
-                    Spacer()
-                    Text(timerInterval: Date()...max(Date(), a.end), countsDown: true)
-                        .font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit()
-                        .multilineTextAlignment(.trailing).frame(maxWidth: 110)
-                }
-                ProgressView(timerInterval: a.start...max(a.start.addingTimeInterval(1), a.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                    .tint(Self.tint)
-            }
-            .padding()
-            .widgetURL(URL(string: "forge://pay"))
+            ShiftLockScreenView(attributes: context.attributes, state: context.state, tint: Self.tint)
+                .widgetURL(URL(string: "forge://pay"))
         } dynamicIsland: { context in
             let a = context.attributes
+            let now = Date()
+            let phase = LiveActivityText.shiftPhase(start: a.start, end: a.end, now: now)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { Label(a.jobName, systemImage: "figure.pool.swim").font(.caption).lineLimit(1) }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(timerInterval: Date()...max(Date(), a.end), countsDown: true).monospacedDigit().frame(width: 72)
+                    switch phase {
+                    case .upcoming: Text(timerInterval: now...a.start, countsDown: true).monospacedDigit().frame(width: 72)
+                    case .running: Text(timerInterval: now...max(now, a.end), countsDown: true).monospacedDigit().frame(width: 72)
+                    case .over: Text("Done").font(.caption.weight(.semibold)).foregroundStyle(Self.tint)
+                    }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 4) {
                         ProgressView(timerInterval: a.start...max(a.start.addingTimeInterval(1), a.end), countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
                             .tint(Self.tint)
-                        Text("\(money3(context.state.earned)) earned of \(money3(a.pay)) est. · ends \(a.end.formatted(date: .omitted, time: .shortened))")
+                        Text(ShiftLockScreenView.islandLine(a, context.state, phase: phase))
                             .font(.caption2).foregroundStyle(.secondary).privacySensitive()
                     }
                 }
             } compactLeading: {
                 Image(systemName: "figure.pool.swim").foregroundStyle(Self.tint)
             } compactTrailing: {
-                Text(timerInterval: Date()...max(Date(), a.end), countsDown: true).monospacedDigit().frame(width: 48)
+                switch phase {
+                case .upcoming: Text(timerInterval: now...a.start, countsDown: true).monospacedDigit().frame(width: 48)
+                case .running: Text(timerInterval: now...max(now, a.end), countsDown: true).monospacedDigit().frame(width: 48)
+                case .over: Image(systemName: "checkmark").foregroundStyle(Self.tint)
+                }
             } minimal: {
                 Image(systemName: "figure.pool.swim").foregroundStyle(Self.tint)
             }
             .widgetURL(URL(string: "forge://pay"))
+        }
+    }
+}
+
+/// The shift card: job, "$33.23 of $47.40 · as of 10:48 AM", "Ends 12:00 PM", time left on the right and a
+/// bar that fills by itself through the shift. Before the shift: a countdown to the start. After: "Done".
+struct ShiftLockScreenView: View {
+    let attributes: ShiftActivityAttributes
+    let state: ShiftActivityAttributes.ContentState
+    let tint: Color
+
+    var body: some View {
+        let a = attributes
+        let now = Date()
+        let phase = LiveActivityText.shiftPhase(start: a.start, end: a.end, now: now)
+        LACard(title: a.jobName, subtitle: Self.payLine(a, state, phase: phase), caption: Self.timeLine(a, phase: phase), isPrivate: true) {
+            switch phase {
+            case .upcoming: LATimer(range: now...a.start, countsDown: true, label: "Starts in")
+            case .running: LATimer(range: now...max(now, a.end), countsDown: true)
+            case .over: LAValue(text: "Done", tint: tint)
+            }
+        } bar: {
+            LATimeBar(range: a.start...max(a.start.addingTimeInterval(1), a.end), tint: tint)
+        } footer: {
+            EmptyView()
+        }
+    }
+
+    /// "$33.23 of $47.40 · as of 10:48 AM"; once over, the whole estimate.
+    static func payLine(_ a: ShiftActivityAttributes, _ s: ShiftActivityAttributes.ContentState, phase: LiveActivityText.ShiftPhase) -> String {
+        switch phase {
+        case .upcoming: return String(format: "$%.2f est.", max(0, a.pay))
+        case .running: return LiveActivityText.shiftMoney(earned: s.earned, pay: a.pay) + " · as of " + LiveActivityText.time(s.asOf)
+        case .over: return String(format: "$%.2f earned (est.)", max(0, a.pay))
+        }
+    }
+
+    /// "Starts 10:00 AM" / "Ends 12:00 PM" / "Ended 12:00 PM".
+    static func timeLine(_ a: ShiftActivityAttributes, phase: LiveActivityText.ShiftPhase) -> String {
+        switch phase {
+        case .upcoming: return "Starts " + LiveActivityText.time(a.start) + " · ends " + LiveActivityText.time(a.end)
+        case .running: return "Ends " + LiveActivityText.time(a.end)
+        case .over: return "Ended " + LiveActivityText.time(a.end)
+        }
+    }
+
+    static func islandLine(_ a: ShiftActivityAttributes, _ s: ShiftActivityAttributes.ContentState, phase: LiveActivityText.ShiftPhase) -> String {
+        switch phase {
+        case .upcoming: return timeLine(a, phase: phase)
+        case .running: return LiveActivityText.shiftMoney(earned: s.earned, pay: a.pay) + " · ends " + LiveActivityText.time(a.end)
+        case .over: return payLine(a, s, phase: phase)
         }
     }
 }

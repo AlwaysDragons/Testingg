@@ -426,6 +426,7 @@ final class LawnBrosStore {
         if status == "completed" { DS.Haptics.success() }
         if askPaid && LBPaidLogic.shouldAsk(from: j.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
         await enqueue(.upsertJob(n))
+        RouteDayActivityController.shared.refresh()   // route day Live Activity moves to the next stop
     }
     func markPastDone() async {
         let ids = LawnBrosLogic.overdueOpen(jobs, today: today).map(\.id)
