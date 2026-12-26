@@ -100,7 +100,8 @@ extension BriefingService {
         BriefingFreshness.setLastAuto(now)
         await refreshIfNeeded(client, deviceContext: deviceContext, force: true)
         // Record the key only once a briefing exists for it; a failed fetch is retried after the cooldown.
-        if today != nil { BriefingFreshness.setStoredKey(key) }
+        // (`today` still holds the older briefing after a failure, so check the failure, not just `today`.)
+        if today != nil, lastFailure == nil { BriefingFreshness.setStoredKey(key) }
     }
 }
 
