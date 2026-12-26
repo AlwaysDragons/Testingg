@@ -182,7 +182,7 @@ private struct WidgetDeepLinkHandler: ViewModifier {
         case .item(let item): NavigationStack { ItemDetailView(item: item) }
         case .area(let a):
             NavigationStack {
-                if LawnBrosView.handles(a) { LawnBrosView(area: a) } else { AreaDetailView(area: a) }
+                if LawnBrosView.handles(a) { LawnBrosView(area: a) } else if OrdersView.handles(a) { OrdersView() } else { AreaDetailView(area: a) }
             }
         }
     }

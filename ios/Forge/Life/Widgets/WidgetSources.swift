@@ -132,6 +132,8 @@ struct WidgetSources {
             return captures.inbox.isEmpty ? .shrink("Nothing to file") : .content
         case .calendar, .leads, .liftProgress, .health, .custom:
             return moreChoice(spec) ?? .content   // WidgetSourcesMore.swift
+        case .packages:
+            return packagesChoice()   // Life/Orders/PackagesWidget.swift
         }
     }
 

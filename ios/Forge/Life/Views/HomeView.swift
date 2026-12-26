@@ -114,7 +114,7 @@ struct HomeView: View {
             }
             .navigationDestination(for: UUID.self) { id in
                 if let area = store.area(id) {
-                    if LawnBrosView.handles(area) { LawnBrosView(area: area) } else { AreaDetailView(area: area) }   // Lawn Bros admin
+                    if LawnBrosView.handles(area) { LawnBrosView(area: area) } else if OrdersView.handles(area) { OrdersView() } else { AreaDetailView(area: area) }   // Lawn Bros admin, Packages
                 }
             }
             .navigationDestination(isPresented: $showSearch) { SearchView() }

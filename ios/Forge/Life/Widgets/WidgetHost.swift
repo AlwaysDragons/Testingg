@@ -170,6 +170,7 @@ struct WidgetHost: View {
         case .liftProgress: liftWidget
         case .health: healthWidget
         case .custom: customWidget
+        case .packages: PackagesWidgetBody(summary: sources.packagesSummary(), size: spec.size, accent: accent, now: now)
         }
     }
 
@@ -329,6 +330,7 @@ struct WidgetHost: View {
         case .liftProgress: if let g = sources.gymArea { open(.area(g.id)) }
         case .health: if let h = sources.healthArea { open(.area(h.id)) } else { selectTab(.settings) }
         case .custom: if let a = sources.customArea(spec) { open(.area(a.id)) } else { menu?.configure() }
+        case .packages: Task { if let a = await OrdersStore.shared.ensureArea(store) { open(.area(a.id)) } }
         }
     }
 

@@ -93,6 +93,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
         .lawnBrosRefresh()   // Lawn Bros data + lead alerts (only when signed in)
         .widgetDeepLinks()   // forge:// links from widgets, Live Activities, Controls, Shortcuts (WidgetHub)
         .workoutLoggerHost()   // live workout screen + minimized bar (WorkoutLogger)
+        .ordersRefresh()   // Gmail order scan + USPS tracking on open (Orders)
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {
             await store.connect(cloud.supabase)
@@ -253,6 +254,7 @@ extension LifeTabs {
         }
         if let r = model.restDayReadiness { parts.append(r.contextLine) }
         if let g = GmailContext.line(connected: GmailAuth.shared.isConnected, email: GmailAuth.shared.email, style: GmailStyleStore.load()) { parts.append(g) }
+        if let p = OrdersStore.contextLine(store: store, areaLock: areaLock) { parts.append(p) }
         parts.append(model.useLbs ? "Units: lb, inches, 12-hour time (Hevy stores kg; show lb only)" : "Units: kg, cm, 12-hour time")
         // Lawn Bros leads, jobs, customers and money (signed in only; left out while the Lawn Bros area is Face ID-locked).
         // It gets what's left of the 4,000-character cap after the parts above and the reminder counts (600-1,800).

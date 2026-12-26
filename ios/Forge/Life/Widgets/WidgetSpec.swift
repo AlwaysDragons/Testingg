@@ -12,6 +12,8 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
     case focus, inbox
     /// Added from the gallery only (never in the default layout).
     case calendar, leads, liftProgress = "lift_progress", health, custom
+    /// Orders and packages (Life/Orders).
+    case packages
 
     var id: String { rawValue }
 
@@ -36,6 +38,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .liftProgress: return "Lift progress"
         case .health: return "Health"
         case .custom: return "Custom"
+        case .packages: return "Packages"
         }
     }
 
@@ -60,6 +63,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .liftProgress: return "One lift's latest top set and its trend"
         case .health: return "Steps, sleep, resting heart rate and readiness"
         case .custom: return "Any number you track, with its trend"
+        case .packages: return "Packages arriving today and on the way, from Gmail and USPS"
         }
     }
 
@@ -76,7 +80,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .habits: return .habits
         case .people: return .people
         case .checkin: return .health
-        case .quickAdd, .assistant, .focus, .custom: return .custom
+        case .quickAdd, .assistant, .focus, .custom, .packages: return .custom
         }
     }
 
@@ -95,6 +99,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .leads: return "bubble.left.and.bubble.right"
         case .liftProgress: return "chart.line.uptrend.xyaxis"
         case .custom: return "chart.xyaxis.line"
+        case .packages: return "shippingbox"
         default: return area.symbol
         }
     }
@@ -135,7 +140,7 @@ enum ForgeWidgetKind: String, Codable, CaseIterable, Identifiable, Sendable {
         case .leads: return [.text, .call, .markContacted]
         case .liftProgress: return [.switchLift]
         case .health: return [.syncHealth]
-        case .custom: return []
+        case .custom, .packages: return []
         }
     }
 
