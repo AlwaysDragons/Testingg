@@ -326,7 +326,7 @@ struct PaycheckCard: View {
                     Text("\(PaycheckLogic.money(e.gross))\(split.isFinal ? "" : " projected") on \(e.payday.formatted(.dateTime.month(.abbreviated).day()))")
                         .font(DS.Typo.hero)
                         .foregroundStyle(DS.Palette.primary)
-                        .lineLimit(1)
+                        .dsLineLimit(2)   // wraps at large text sizes instead of shrinking the date away
                         .minimumScaleFactor(0.6)
                         .contentTransition(.numericText())
                     Text(PaycheckLogic.earnedVsProjected(split) ?? PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours))
