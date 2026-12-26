@@ -42,7 +42,6 @@ struct OrdersView: View {
     @Environment(LifeStore.self) private var store
     @Environment(AppModel.self) private var model
     @Environment(AreaLock.self) private var areaLock
-    @Environment(\.openURL) private var openURL
 
     @State private var showAdd = false
     @State private var showSettings = false

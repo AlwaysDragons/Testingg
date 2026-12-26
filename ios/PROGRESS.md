@@ -430,3 +430,10 @@ Today / History / Progress control → "Next workout" card (accent label, big ti
 | Classic training view | Progress → More footer, and the toolbar "…" menu |
 | Gaps | Progress → Gaps |
 | Habits, to-dos, reminders | Today, below the fold (unchanged) |
+
+## Orders and packages (Life/Orders)
+- One order = one item in an "Orders" area (created unpinned on first use), whole order in `items.data` (kind "order", snake_case keys). No migration; other devices and the assistant (query_area "Orders") see it.
+- Gmail scan (read-only): Settings → Orders and packages → Scan Gmail now, Orders page pull-to-refresh, and on app open at most every 30 min when Gmail is connected. First scan: last 45 days, then since the last scan. Local parser first (tracking numbers, order numbers, status words); with your Claude key, one Haiku call per order-like email (max 30 per scan), validated against the email text.
+- USPS live tracking (optional): your own consumer key + secret from developer.usps.com in Settings → Orders and packages (Keychain only). UPS/FedEx/DHL/Amazon: status from emails + "Track on <carrier>" link. `CarrierTracker` protocol for more carriers.
+- Home: "Packages" widget in the widget gallery (Edit Home → add widget). Alerts for out for delivery / delivered respect the notification switch and quiet hours.
+- Manual steps: none required. Optional: Gmail connected (existing), Claude key (existing), USPS keys.
