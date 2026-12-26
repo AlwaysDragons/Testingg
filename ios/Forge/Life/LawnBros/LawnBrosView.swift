@@ -63,6 +63,7 @@ struct LawnBrosView: View {
                 case .jobs: LBJobsSections(query: query, accent: accent, open: open)
                 case .customers: LBCustomersSections(query: query, accent: accent, open: open)
                 case .money: LBMoneySections(accent: accent)
+                case .social: LBSocialSections(query: query, accent: accent, open: open)   // LawnBrosSocialViews
                 }
             }
         }
@@ -78,6 +79,7 @@ struct LawnBrosView: View {
                     Button("Add lead", systemImage: "person.badge.plus") { open(.addLead) }
                     Button("Send a quote", systemImage: "dollarsign") { open(.sendQuote(nil)) }
                     Button("Route day", systemImage: "map") { open(.routeDay) }
+                    Button("Log social post", systemImage: "megaphone") { open(.addSocialPost) }
                 } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
                 .accessibilityLabel("Add")
             }
@@ -108,7 +110,7 @@ struct LawnBrosView: View {
 }
 
 enum LBTab: String, CaseIterable, Identifiable {
-    case today = "Today", leads = "Leads", jobs = "Jobs", customers = "Customers", money = "Money"
+    case today = "Today", leads = "Leads", jobs = "Jobs", customers = "Customers", money = "Money", social = "Social"
     var id: String { rawValue }
 }
 
@@ -128,6 +130,9 @@ enum LBSheet: Identifiable {
     case openLeads
     /// A day's jobs in driving order (Route day).
     case routeDay
+    /// Lawn Bros → Social: one logged post, or log a new one (LawnBrosSocialViews).
+    case socialPost(UUID)
+    case addSocialPost
 
     var id: String {
         switch self {
@@ -143,6 +148,8 @@ enum LBSheet: Identifiable {
         case .cleanupLeads: return "cleanupLeads"
         case .openLeads: return "openLeads"
         case .routeDay: return "routeDay"
+        case .socialPost(let i): return "social:" + i.uuidString
+        case .addSocialPost: return "addSocialPost"
         }
     }
 }
@@ -165,6 +172,8 @@ struct LBSheetView: View {
         case .cleanupLeads: LBCleanupLeadsSheet()
         case .openLeads: LBOpenLeadsSheet(accent: accent)
         case .routeDay: LBRouteDaySheet(accent: accent)
+        case .socialPost(let i): LBSocialPostSheet(postId: i, accent: accent)
+        case .addSocialPost: LBSocialAddSheet()
         }
     }
 }

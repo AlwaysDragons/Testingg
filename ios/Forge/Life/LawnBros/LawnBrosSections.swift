@@ -90,6 +90,7 @@ struct LBTodaySections: View {
         .listRowBackground(DS.Palette.surface)
 
         LBWeatherSection(day: t, accent: accent, showUpcoming: true)   // weather check (LawnBrosWeatherViews)
+        LBSocialTodayRow(tab: $tab)   // this week's social posts, when any (LawnBrosSocialViews)
 
         if health.level == "bad" {
             Section {
