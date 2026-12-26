@@ -47,7 +47,7 @@ final class ReminderSync {
             authorized = try await eventStore.requestFullAccessToReminders()
         } catch {
             authorized = false
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
         }
         refreshLists()
         return authorized
@@ -102,7 +102,7 @@ final class ReminderSync {
         let plan = ReminderMerge.plan(rows: store.reminders, apple: apple)
         guard !plan.isEmpty else { lastSynced = Date(); return }
         for action in plan {
-            do { try await execute(action, repo: repo) } catch { lastError = error.localizedDescription }
+            do { try await execute(action, repo: repo) } catch { lastError = PlainError.message(error) }
         }
         lastSynced = Date()
         await store.reload(["reminders"])

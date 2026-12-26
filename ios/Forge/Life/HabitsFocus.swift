@@ -139,7 +139,7 @@ final class FocusStore {
             await NotificationScheduler.shared.schedule(id: Self.notificationId, title: "Focus done", body: SiriSpeech.count(minutes, "minute") + " on \(area.name).", at: end, repeats: false)
             await store.reload(["logs"])
         } catch {
-            store.lastError = error.localizedDescription
+            store.lastError = PlainError.message(error)
         }
     }
 

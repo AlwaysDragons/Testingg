@@ -160,7 +160,7 @@ final class AdminStore {
     func delete(_ i: Interaction) async {
         guard let client else { return }
         do { try await LifeRepository(client: client).delete("interactions", id: i.id); lastError = nil }
-        catch { lastError = error.localizedDescription }
+        catch { lastError = PlainError.message(error) }
         await reload()
     }
 
@@ -214,7 +214,7 @@ final class AdminStore {
             let _: JSONValue = try await LifeRepository(client: client).rpc(fn, args)
             lastError = nil
             ok = true
-        } catch { lastError = error.localizedDescription }
+        } catch { lastError = PlainError.message(error) }
         await reload()
         return ok
     }

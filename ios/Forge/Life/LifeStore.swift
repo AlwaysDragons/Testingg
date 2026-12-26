@@ -104,7 +104,7 @@ final class LifeStore {
         } catch where ChatStore.isCancellation(error) {
             // A refresh cut short (pull-to-refresh released, view left) is not a sync failure.
         } catch {
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
         }
     }
 
@@ -141,7 +141,7 @@ final class LifeStore {
             onTableChange.forEach { $0(tables) }
         } catch where ChatStore.isCancellation(error) {
         } catch {
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
         }
     }
 
@@ -216,7 +216,7 @@ final class LifeStore {
             lastError = nil
             return true
         } catch {
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
             return false
         }
     }
@@ -271,7 +271,7 @@ final class LifeStore {
             await reload(["areas"])
             return a
         } catch {
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
             return nil
         }
     }

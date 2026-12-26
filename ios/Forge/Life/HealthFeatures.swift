@@ -145,7 +145,7 @@ final class MeasurementStore {
             lastError = nil
             ok = true
         } catch {
-            lastError = error.localizedDescription
+            lastError = PlainError.message(error)
             // Don't leave an orphaned photo behind.
             if let path { try? await client.removeObject(bucket: "photos", path: path) }
             if let localName { try? FileManager.default.removeItem(at: Self.localURL(localName)) }
