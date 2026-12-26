@@ -135,6 +135,21 @@ final class WorkoutLiveActivityTests: XCTestCase {
         XCTAssertEqual(c.setsDone, 5)
     }
 
+    /// The Lock Screen shows (and "Log set" logs) the set of the exercise you're on, like the app's big button,
+    /// not an open set left behind in an earlier exercise.
+    func testNextOpenSetFollowsTheCurrentExercise() {
+        var w = workout()
+        w.exercises[0].sets[1].done = false          // bench still has an open set
+        w.currentExerciseId = w.exercises[1].id       // but you moved on to lat pulldown
+        let c = WorkoutLiveActivityContent.next(in: w)
+        XCTAssertEqual(c.exercise, "Lat Pulldown")
+        XCTAssertEqual(c.nextSetId, w.exercises[1].sets[1].id)
+        XCTAssertEqual(c.setLabel, "Set 2 of 3")
+        // Lat done too: back to the bench set left open.
+        w.exercises[1].sets[1].done = true; w.exercises[1].sets[2].done = true
+        XCTAssertEqual(WorkoutLiveActivityContent.next(in: w).nextSetId, w.exercises[0].sets[1].id)
+    }
+
     func testIsOpenSetMakesLoggingIdempotent() {
         let w = workout()
         XCTAssertTrue(WorkoutLiveActivityContent.isOpenSet(w.exercises[1].sets[1].id, in: w))

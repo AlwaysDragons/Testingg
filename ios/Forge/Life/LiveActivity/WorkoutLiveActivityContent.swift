@@ -13,12 +13,14 @@ struct WorkoutLiveActivityContent: Equatable {
     var setsDone: Int
     var totalSets: Int
 
-    /// The first set not yet checked, in exercise order.
+    /// The next set to log, the same one the app's big button would log: the current exercise's first open set,
+    /// then the exercises after it, then before it (`LiveWorkoutEngine.nextOpenSetId`).
     static func next(in w: LoggedWorkout) -> WorkoutLiveActivityContent {
         let done = WorkoutLogMath.doneSets(w)
         let total = WorkoutLogMath.totalSets(w)
-        for e in w.exercises {
-            guard let i = e.sets.firstIndex(where: { !$0.done }) else { continue }
+        if let id = LiveWorkoutEngine.nextOpenSetId(w), let loc = LiveWorkoutEngine.locate(w, setId: id) {
+            let e = w.exercises[loc.exercise]
+            let i = loc.set
             let s = e.sets[i]
             return WorkoutLiveActivityContent(
                 exercise: e.title,
