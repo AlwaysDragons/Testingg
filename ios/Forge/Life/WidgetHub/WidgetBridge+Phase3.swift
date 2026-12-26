@@ -17,6 +17,7 @@ extension WidgetBridge {
         WidgetActionSync.shared.start()
         ShiftActivityController.shared.refresh(s.shifts ?? [], now: now)
         Task { await LawnJobTimer.shared.endOrphanedActivities() }
+        LiveActivityHub.refresh(store: store, shifts: s.shifts ?? [], now: now)   // packages, route day, next event
         return PendingActions.load().overlay(s, now: now)
     }
 
