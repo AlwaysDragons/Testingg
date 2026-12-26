@@ -136,7 +136,7 @@ final class FocusStore {
             active = session
             startActivity(session, accentHex: area.accentHex)
             let end = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute, .second], from: session.endsAt)
-            await NotificationScheduler.shared.schedule(id: Self.notificationId, title: "Focus done", body: "\(minutes) minutes on \(area.name).", at: end, repeats: false)
+            await NotificationScheduler.shared.schedule(id: Self.notificationId, title: "Focus done", body: SiriSpeech.count(minutes, "minute") + " on \(area.name).", at: end, repeats: false)
             await store.reload(["logs"])
         } catch {
             store.lastError = error.localizedDescription
