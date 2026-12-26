@@ -531,6 +531,15 @@ struct JournalView: View {
         .searchable(text: $search, prompt: "Search journal")
         .refreshable { await everyday.reload() }
         .task { await everyday.backfillYesterday() }
+        .task(id: everyday.isConnected) { await everyday.handlePendingJournal() }   // opened from the nightly notification
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { JournalSettingsView() } label: {
+                    Image(systemName: "gearshape").fontWeight(DS.symbolWeight).frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                }
+                .accessibilityLabel("Journal settings")
+            }
+        }
         .sheet(item: Binding(get: { editing.map(IdentifiedDate.init) }, set: { editing = $0?.date })) { d in
             JournalEditor(day: d.date)
         }
