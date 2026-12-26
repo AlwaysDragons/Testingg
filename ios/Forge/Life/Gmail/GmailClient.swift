@@ -100,7 +100,7 @@ struct GmailClient {
 
     private struct Empty: Decodable {}
 
-    static func pathSafe(_ id: String) -> String {
+    nonisolated static func pathSafe(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
     }
 
