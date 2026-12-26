@@ -96,6 +96,7 @@ struct ChatSheet: View {
 
     @Environment(ChatStore.self) private var chat
     @Environment(LifeStore.self) private var store
+    @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var screen = ChatScreenModel()
     @State private var showHistory = false
@@ -114,8 +115,24 @@ struct ChatSheet: View {
         let hasLawnBros = store.areas.contains { DSArea.match(name: $0.name, kind: $0.kind) == .lawnBros }
         let hasPay = store.areas.contains { $0.name.lowercased().contains("ymca") || $0.name.lowercased().contains("pay") }
             || !(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "").isEmpty
-        return ChatTimeline.starterPrompts(hasGym: hasGym, hasLawnBros: hasLawnBros, hasPay: hasPay,
-                                           overdue: store.today.allOverdue, hour: hour)
+        let base = ChatTimeline.starterPrompts(hasGym: hasGym, hasLawnBros: hasLawnBros, hasPay: hasPay,
+                                               overdue: store.today.allOverdue, hour: hour)
+        return ChatTimeline.timelyStarters(base: base, signals: starterSignals)
+    }
+
+    /// Packages arriving, a workout due, a shift today: the chips ask about what's happening now.
+    private var starterSignals: ChatTimeline.StarterSignals {
+        let now = Date()
+        let cal = Calendar.current
+        let orders = OrdersStore.shared
+        let packages = orders.area(store) != nil && !PackagesSummary.build(orders.orders(store), now: now, calendar: cal).arrivingToday.isEmpty
+        let trained = model.countedWorkouts.contains { cal.isDateInToday($0.startTime) }
+        let trainingDay = model.trainingDays.contains(cal.component(.weekday, from: now))
+        let due = hasGym && !trained && trainingDay ? model.nextWorkout?.focus.display : nil
+        let pay = PaycheckStore.shared
+        let shifts = (pay.next?.shifts ?? []) + (pay.following?.shifts ?? [])
+        let shift = shifts.contains { cal.isDate($0.start, inSameDayAs: now) && $0.end > now }
+        return ChatTimeline.StarterSignals(packagesToday: packages, workoutDue: due, shiftToday: shift)
     }
 
     var body: some View {
@@ -1304,6 +1321,7 @@ extension ChatMessage {
 
 #Preview("Empty chat light") {
     ChatSheet()
+        .environment(AppModel())
         .environment(ChatStore())
         .environment(LifeStore())
         .preferredColorScheme(.light)
@@ -1311,6 +1329,7 @@ extension ChatMessage {
 
 #Preview("Empty chat dark") {
     ChatSheet()
+        .environment(AppModel())
         .environment(ChatStore())
         .environment(LifeStore())
         .preferredColorScheme(.dark)

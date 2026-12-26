@@ -93,6 +93,29 @@ enum ChatTimeline {
         return Array(out.prefix(4))
     }
 
+    /// What's happening today, for starter chips that fit right now (packages out, a workout due, a shift).
+    struct StarterSignals: Equatable, Sendable {
+        var packagesToday = false
+        /// The split due today ("Legs"), nil when nothing is due or you already trained.
+        var workoutDue: String?
+        var shiftToday = false
+    }
+
+    /// The starters with today's timely questions right after the first one ("Plan my day"), at most four.
+    /// Questions only: the assistant answers with the real data.
+    static func timelyStarters(base: [String], signals: StarterSignals) -> [String] {
+        var timely: [String] = []
+        if signals.packagesToday { timely.append("When do my packages arrive?") }
+        if let split = signals.workoutDue?.trimmingCharacters(in: .whitespaces), !split.isEmpty {
+            timely.append("What's my \(split.lowercased()) workout today?")
+        }
+        if signals.shiftToday { timely.append("When is my shift today?") }
+        guard !timely.isEmpty else { return base }
+        var out = Array(base.prefix(1))
+        for s in timely + base.dropFirst() where !out.contains(s) { out.append(s) }
+        return Array(out.prefix(4))
+    }
+
     /// "Good morning" before noon, "Good afternoon" until 6 PM, then "Good evening".
     static func greeting(hour: Int) -> String {
         hour < 12 ? "Good morning" : (hour < 18 ? "Good afternoon" : "Good evening")

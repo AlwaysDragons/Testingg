@@ -95,6 +95,18 @@ final class ChatTimelineTests: XCTestCase {
         }
     }
 
+    func testTimelyStartersFollowToday() {
+        let base = ["Plan my day", "Clear my overdue", "How was my week at the gym?", "When is my next YMCA paycheck?"]
+        XCTAssertEqual(ChatTimeline.timelyStarters(base: base, signals: .init()), base)
+        let all = ChatTimeline.timelyStarters(base: base, signals: .init(packagesToday: true, workoutDue: "Legs", shiftToday: true))
+        XCTAssertEqual(all, ["Plan my day", "When do my packages arrive?", "What's my legs workout today?", "When is my shift today?"])
+        let one = ChatTimeline.timelyStarters(base: base, signals: .init(packagesToday: true))
+        XCTAssertEqual(one, ["Plan my day", "When do my packages arrive?", "Clear my overdue", "How was my week at the gym?"])
+        // A blank split adds nothing; nothing states a number.
+        XCTAssertEqual(ChatTimeline.timelyStarters(base: base, signals: .init(workoutDue: " ")), base)
+        for s in all { XCTAssertNil(s.rangeOfCharacter(from: .decimalDigits), s) }
+    }
+
     func testGreeting() {
         XCTAssertEqual(ChatTimeline.greeting(hour: 7), "Good morning")
         XCTAssertEqual(ChatTimeline.greeting(hour: 13), "Good afternoon")
