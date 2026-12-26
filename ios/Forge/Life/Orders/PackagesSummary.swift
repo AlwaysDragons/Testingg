@@ -28,7 +28,9 @@ struct PackagesSummary: Equatable, Sendable {
             case .cancelled:
                 if o.lastUpdated >= recentCutoff { s.deliveredRecently.append(o) }
             case .outForDelivery:
-                s.arrivingToday.append(o)
+                // Only today's "out for delivery" counts; an old one whose delivery news never came waits in transit.
+                let news = o.events.filter { $0.status == .outForDelivery }.map(\.date).max() ?? o.lastUpdated
+                if calendar.isDate(news, inSameDayAs: now) { s.arrivingToday.append(o) } else { s.inTransit.append(o) }
             case .shipped, .exception:
                 if let eta = o.eta, calendar.isDate(eta, inSameDayAs: now) { s.arrivingToday.append(o) } else { s.inTransit.append(o) }
             case .ordered, .processing:
@@ -106,10 +108,12 @@ struct PackagesSummary: Equatable, Sendable {
     /// Nil with nothing active and nothing delivered today.
     func contextLine(now: Date = Date(), calendar: Calendar = .current, limit: Int = 4) -> String? {
         let moving = arrivingToday + inTransit
+        let today = Set(arrivingToday.map(\.id))
         func describe(_ list: [TrackedOrder], withStatus: Bool) -> String {
             var parts = list.prefix(limit).map { o -> String in
                 guard withStatus else { return Self.name(o) }
-                var status = o.status == .outForDelivery ? "out for delivery today" : o.status.title.lowercased()
+                var status = o.status == .outForDelivery ? (today.contains(o.id) ? "out for delivery today" : "out for delivery")
+                    : o.status.title.lowercased()
                 if o.status != .outForDelivery, let eta = o.eta { status += ", ETA " + Self.dayWord(eta, now: now, calendar: calendar) }
                 return Self.name(o) + " — " + status
             }

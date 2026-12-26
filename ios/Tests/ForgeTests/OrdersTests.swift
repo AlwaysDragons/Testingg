@@ -413,4 +413,16 @@ final class OrdersTests: XCTestCase {
         XCTAssertEqual(line, "Packages: 2 in transit (Amazon · headphones — out for delivery today; USPS …8490 — shipped, ETA Mon); 1 processing (Target); 1 delivered today")
         XCTAssertNil(PackagesSummary.build([], now: now).contextLine(now: now))
     }
+    /// A package marked out for delivery days ago (the delivered email/scan never came) isn't "arriving today" forever.
+    func testStaleOutForDeliveryIsNotArrivingToday() {
+        var o = TrackedOrder(id: UUID(), merchant: "Target", status: .outForDelivery, lastUpdated: now.addingTimeInterval(-3 * 86_400))
+        o.events = [.init(date: now.addingTimeInterval(-3 * 86_400), status: .outForDelivery, text: "Out for delivery")]
+        let s = PackagesSummary.build([o], now: now, calendar: utc)
+        XCTAssertTrue(s.arrivingToday.isEmpty)
+        XCTAssertEqual(s.inTransit.map(\.merchant), ["Target"])
+        XCTAssertEqual(s.contextLine(now: now, calendar: utc), "Packages: 1 in transit (Target — out for delivery)")
+        // Same order with today's news still leads.
+        o.events = [.init(date: now.addingTimeInterval(-3600), status: .outForDelivery, text: "Out for delivery")]
+        XCTAssertEqual(PackagesSummary.build([o], now: now, calendar: utc).arrivingToday.count, 1)
+    }
 }
