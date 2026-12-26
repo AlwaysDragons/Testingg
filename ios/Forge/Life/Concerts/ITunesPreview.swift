@@ -15,7 +15,8 @@ enum ITunesPreview {
             URLQueryItem(name: "limit", value: "1"),
         ]
         // URLComponents leaves "+" alone, and the search API reads it as a space ("Florence + the Machine").
-        c?.percentEncodedQuery = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let encoded = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        c?.percentEncodedQuery = encoded
         return c?.url
     }
 
