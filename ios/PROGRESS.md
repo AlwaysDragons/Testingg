@@ -437,3 +437,14 @@ Today / History / Progress control → "Next workout" card (accent label, big ti
 - USPS live tracking (optional): your own consumer key + secret from developer.usps.com in Settings → Orders and packages (Keychain only). UPS/FedEx/DHL/Amazon: status from emails + "Track on <carrier>" link. `CarrierTracker` protocol for more carriers.
 - Home: "Packages" widget in the widget gallery (Edit Home → add widget). Alerts for out for delivery / delivered respect the notification switch and quiet hours.
 - Manual steps: none required. Optional: Gmail connected (existing), Claude key (existing), USPS keys.
+
+## Everyday polish (round 3, "polish")
+- Errors: `PlainError.message` (Life/PlainError.swift) turns sync/save failures into one plain sentence (offline, timeout, 401/403/404/429/5xx, bad reply) instead of raw server bodies; used by LifeStore, AdminStore, MoneyStore, MeasurementStore, focus, reminder sync and the Lawn Bros Siri intents. EventKit/HealthKit messages pass through.
+- Search: Settings (`SettingsSearch`, everyday words like "dark mode", "packages", "quiet hours"), Reminders (title + notes), Documents (title, category, where it is, notes), Journal (earlier entries).
+- Deletes ask first where they used to be instant: subscriptions, people, documents, Lawn Bros website reviews. Savings goals can be deleted by swipe (with a confirm). Measurements: long-press the latest value to copy it or delete a mistyped entry.
+- Copy: subscription amount, a person's number (row menu and Call row), a document's location, a measurement value. Person notes are selectable.
+- Pull to refresh: area pages (Gym/Health also refresh Hevy and Apple Health), person page, journal.
+- Chat: empty-chat starters add today's questions when they apply ("When do my packages arrive?", "What's my legs workout today?", "When is my shift today?"). `ChatTimeline.timelyStarters`; ChatSheet now gets `AppModel` from LifeRootView.
+- Performance: fixed-format date formatters are cached (`FormatterCache`) for reminder and chat day labels; Today's "possible duplicates" match reruns only when items/reminders/links change.
+- Plurals: "1 day left" (Money, budget card), Siri "1 reminder today / 1 habit left / of 1 workout", focus notification, widget chart labels, "1 Job today".
+- Tests: PlainErrorTests, FormatterCacheTests, SettingsSearchTests, DocumentSearchTests, ReminderSearchTests, ChatTimelineTests (timely starters).
