@@ -61,6 +61,10 @@ enum OrderEmailParser {
     /// phrasing ("will be delivered", "estimated delivery") never counts as delivered.
     static func status(in raw: String) -> PackageStatus? {
         var t = raw.lowercased().replacingOccurrences(of: "’", with: "'")
+        // "was delivered by USPS" is past tense: keep it before the future "delivered by 8 PM" is removed.
+        for past in ["was delivered by", "were delivered by", "been delivered by"] {
+            t = t.replacingOccurrences(of: past, with: past.replacingOccurrences(of: " by", with: " ·"))
+        }
         for future in ["will be delivered", "to be delivered", "should be delivered", "expected to be delivered", "once delivered",
                        "when delivered", "delivered by", "be delivered", "get delivered", "delivered to you by", "not delivered yet"] {
             t = t.replacingOccurrences(of: future, with: " ")

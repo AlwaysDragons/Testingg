@@ -89,6 +89,10 @@ final class OrdersTests: XCTestCase {
         XCTAssertNotEqual(OrderEmailParser.status(in: "It will be delivered by 8 pm Monday"), .delivered)
         XCTAssertEqual(OrderEmailParser.status(in: "Estimated delivery Friday. Your order has shipped"), .shipped)
         XCTAssertNil(OrderEmailParser.status(in: "Meeting notes from Tuesday"))
+        // Past tense with "by" is still delivered; only the future "delivered by" phrasing is ignored.
+        XCTAssertEqual(OrderEmailParser.status(in: "Your package was delivered by USPS at 2:14 PM"), .delivered)
+        XCTAssertEqual(OrderEmailParser.status(in: "Your item has been delivered by the carrier"), .delivered)
+        XCTAssertNotEqual(OrderEmailParser.status(in: "Arriving Tuesday. Delivered by 8 PM"), .delivered)
     }
 
     private func email(from: String, subject: String, body: String = "", labels: [String] = [], date: Date? = nil, id: String = "m1") -> OrderEmailInput {
