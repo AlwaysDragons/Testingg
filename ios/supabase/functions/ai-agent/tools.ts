@@ -2,6 +2,8 @@
 // One zod schema per tool is the single source of truth: it produces the JSON Schema Claude sees
 // and validates Claude's arguments before anything touches the database.
 import { z } from "npm:zod@4.6.7";
+// Lawn Bros social (posting tasks report through the MCP connector): its own file, spread into TOOLS below.
+import { SOCIAL_TOOLS } from "./social_tools.ts";
 
 // Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
 // no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
@@ -652,6 +654,9 @@ export const TOOLS = {
     schema: z.strictObject({ id: uuid }),
     toRpc: (i) => ({ fn: "ai_delete_log", args: { p_id: i.id } }),
   }),
+
+  // ---- Lawn Bros social: log_social_posts, update_social_metrics, list_social_posts, get_social_summary (social_tools.ts) ----
+  ...SOCIAL_TOOLS,
 
   // ---- Hevy and Calendar (device-only: proposed in chat, applied on the phone after the user taps Confirm) ----
   hevy_update_workout: tool({
