@@ -473,6 +473,7 @@ private struct WeeklyReviewEditor: View {
 struct JournalView: View {
     @Environment(EverydayStore.self) private var everyday
     @State private var editing: Date?
+    @State private var search = ""
 
     var body: some View {
         List {
@@ -491,7 +492,14 @@ struct JournalView: View {
                 }
             } header: { SectionHeader(title: "Today") }
             .listRowBackground(DS.Palette.surface)
-            let past = everyday.journal.filter { $0.date != LifeCoding.dayString(Date()) }
+            let todayKey = LifeCoding.dayString(Date())
+            let past = everyday.journal.filter { $0.date != todayKey && (search.isEmpty || $0.content.localizedCaseInsensitiveContains(search)) }
+            if !search.isEmpty && past.isEmpty {
+                Section {
+                    DSEmptyState(symbol: "magnifyingglass", title: "No entries match", message: "Nothing earlier mentions \u{201C}\(search)\u{201D}.", compact: true)
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
             if !past.isEmpty {
                 Section {
                     ForEach(past) { e in
@@ -520,6 +528,8 @@ struct JournalView: View {
         .dsScreen()
         .navigationTitle("Journal")
         .navigationBarTitleDisplayMode(.inline)
+        .searchable(text: $search, prompt: "Search journal")
+        .refreshable { await everyday.reload() }
         .task { await everyday.backfillYesterday() }
         .sheet(item: Binding(get: { editing.map(IdentifiedDate.init) }, set: { editing = $0?.date })) { d in
             JournalEditor(day: d.date)
