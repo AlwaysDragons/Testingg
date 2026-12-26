@@ -13,109 +13,163 @@ struct LifeSettingsView: View {
     @State private var exportURL: URL?
     @State private var exportFailed = false
     @State private var lockError: String?
+    @State private var search = ""
 
     var body: some View {
         NavigationStack {
             Form {
-                Section {
-                    NavigationLink { CloudSettingsView() } label: {
-                        row("Cloud sync", "icloud", detail: cloudDetail)
-                    }
-                } header: { Text("Account and sync") }
-                .listRowBackground(DS.Palette.surface)
-
-                Section {
-                    NavigationLink { AreasSettingsView() } label: { row("Areas", "square.grid.2x2") }
-                    NavigationLink { FeaturesSettingsView() } label: { row("Features", "switch.2") }
-                } header: { Text("Home") }
-                .listRowBackground(DS.Palette.surface)
-
-                Section {
-                    NavigationLink { RemindersSettingsView() } label: {
-                        row("Reminders and notifications", "bell", detail: remindersDetail, color: DS.Palette.area(.tasks))
-                    }
-                } header: { Text("Notifications") }
-                .listRowBackground(DS.Palette.surface)
-
-                if store.isEnabled(.calendar) {
+                if !search.trimmingCharacters(in: .whitespaces).isEmpty {
+                    searchResults
+                } else {
                     Section {
-                        NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail, color: DS.Palette.area(.calendar)) }
-                    } header: { Text("Calendars") }
+                        NavigationLink { CloudSettingsView() } label: {
+                            row("Cloud sync", "icloud", detail: cloudDetail)
+                        }
+                    } header: { Text("Account and sync") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    Section {
+                        NavigationLink { AreasSettingsView() } label: { row("Areas", "square.grid.2x2") }
+                        NavigationLink { FeaturesSettingsView() } label: { row("Features", "switch.2") }
+                    } header: { Text("Home") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    Section {
+                        NavigationLink { RemindersSettingsView() } label: {
+                            row("Reminders and notifications", "bell", detail: remindersDetail, color: DS.Palette.area(.tasks))
+                        }
+                    } header: { Text("Notifications") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    if store.isEnabled(.calendar) {
+                        Section {
+                            NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail, color: DS.Palette.area(.calendar)) }
+                        } header: { Text("Calendars") }
+                        .listRowBackground(DS.Palette.surface)
+                    }
+
+                    Section {
+                        NavigationLink { TrainingSettingsView() } label: {
+                            row("Hevy", DSArea.gym.symbol, detail: hevyDetail, color: DS.Palette.area(.gym))
+                        }
+                        NavigationLink { TrainingSettingsView() } label: {
+                            row("Apple Health", DSArea.health.symbol, detail: healthDetail, color: DS.Palette.area(.health))
+                        }
+                    } header: { Text("Health and Hevy") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    Section {
+                        NavigationLink { APIKeysSettingsView() } label: {
+                            row("API keys", "key", detail: model.hasClaude ? nil : "Add your Claude key")
+                        }
+                        NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
+                        NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
+                        NavigationLink { VoiceSettingsView() } label: { row("Voice mode", "waveform") }
+                        NavigationLink { SiriShortcutsView() } label: { row("Siri and Shortcuts", "mic", detail: "Add Lawn Bros jobs, log hangouts and more by voice") }
+                        NavigationLink { GmailSettingsView() } label: { row("Gmail", "envelope", detail: GmailAuth.shared.statusLine) }
+                        NavigationLink { OrdersSettingsView() } label: { row("Orders and packages", "shippingbox") }
+                        Toggle(isOn: $hevyAutoApply) {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Apply Hevy changes right away")
+                                Text("Skips Confirm for workouts and routines. Calendar and Lawn Bros still ask.")
+                                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            }
+                        }
+                    } header: { Text("Assistant") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    Section {
+                        DSAppearancePicker()
+                        DSBackgroundStylePicker()
+                        DSBackgroundAccentPicker()
+                        Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
+                            row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
+                        }
+                    } header: { Text("Appearance") }
+                    .listRowBackground(DS.Palette.surface)
+
+                    Section {
+                        if let url = exportURL {
+                            ShareLink(item: url) { row("Share export", "square.and.arrow.up", detail: url.lastPathComponent) }
+                        } else {
+                            Button {
+                                exportURL = DataExport.write(store: store, everyday: everyday, admin: admin)
+                                exportFailed = exportURL == nil
+                            } label: {
+                                row("Export my data", "square.and.arrow.down",
+                                    detail: exportFailed ? "Needs attention · Couldn't write the export file. Try again."
+                                        : "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
+                            }
+                            .buttonStyle(.plain)
+                        }
+                        NavigationLink { JunkReviewView() } label: {
+                            row("Review junk", "trash", detail: "Stray test to-dos and test leads, deleted only after you pick them", color: DS.Palette.secondary)
+                        }
+                        Toggle(isOn: Binding(get: { AppLock.shared.enabled }, set: { on in
+                            Task { lockError = await AppLock.shared.setEnabled(on) ? nil : "Face ID or your passcode is needed to change this." }
+                        })) {
+                            row("Lock Forge with Face ID", "faceid", detail: lockError ?? (AppLock.shared.enabled ? "On · asks when you come back to the app" : "Off · saved on this device only"))
+                        }
+                    } header: { Text("Data") } footer: {
+                        // Which build is installed, so a sideloaded copy can be told apart from an older one.
+                        Text("Forge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                    }
                     .listRowBackground(DS.Palette.surface)
                 }
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Settings")
+            .searchable(text: $search, prompt: "Search settings")
+            .onDisappear { exportURL = nil }   // the next export is fresh, never a stale file from earlier
+        }
+    }
 
-                Section {
-                    NavigationLink { TrainingSettingsView() } label: {
-                        row("Hevy", DSArea.gym.symbol, detail: hevyDetail, color: DS.Palette.area(.gym))
-                    }
-                    NavigationLink { TrainingSettingsView() } label: {
-                        row("Apple Health", DSArea.health.symbol, detail: healthDetail, color: DS.Palette.area(.health))
-                    }
-                } header: { Text("Health and Hevy") }
-                .listRowBackground(DS.Palette.surface)
+    /// Settings pages matching the search, each opening its page.
+    @ViewBuilder
+    private var searchResults: some View {
+        let hits = SettingsSearch.matches(search, calendarOn: store.isEnabled(.calendar))
+        Section {
+            if hits.isEmpty {
+                DSEmptyState(symbol: "magnifyingglass", title: "No settings match", message: "Try a word like notifications, Gmail or theme.", compact: true)
+            }
+            ForEach(hits) { e in
+                NavigationLink { destination(e.id) } label: { row(e.title, e.symbol) }
+            }
+        }
+        .listRowBackground(DS.Palette.surface)
+    }
 
-                Section {
-                    NavigationLink { APIKeysSettingsView() } label: {
-                        row("API keys", "key", detail: model.hasClaude ? nil : "Add your Claude key")
-                    }
-                    NavigationLink { MemorySettingsView() } label: { row("Memory", "brain") }
-                    NavigationLink { ConnectorSettingsView() } label: { row("Use Forge in Claude", "link") }
-                    NavigationLink { VoiceSettingsView() } label: { row("Voice mode", "waveform") }
-                    NavigationLink { SiriShortcutsView() } label: { row("Siri and Shortcuts", "mic", detail: "Add Lawn Bros jobs, log hangouts and more by voice") }
-                    NavigationLink { GmailSettingsView() } label: { row("Gmail", "envelope", detail: GmailAuth.shared.statusLine) }
-                    NavigationLink { OrdersSettingsView() } label: { row("Orders and packages", "shippingbox") }
-                    Toggle(isOn: $hevyAutoApply) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Apply Hevy changes right away")
-                            Text("Skips Confirm for workouts and routines. Calendar and Lawn Bros still ask.")
-                                .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        }
-                    }
-                } header: { Text("Assistant") }
-                .listRowBackground(DS.Palette.surface)
-
+    @ViewBuilder
+    private func destination(_ d: SettingsSearch.Destination) -> some View {
+        switch d {
+        case .cloud: CloudSettingsView()
+        case .areas: AreasSettingsView()
+        case .features: FeaturesSettingsView()
+        case .reminders: RemindersSettingsView()
+        case .calendar: CalendarSettingsView()
+        case .training: TrainingSettingsView()
+        case .apiKeys: APIKeysSettingsView()
+        case .memory: MemorySettingsView()
+        case .connector: ConnectorSettingsView()
+        case .voice: VoiceSettingsView()
+        case .siri: SiriShortcutsView()
+        case .gmail: GmailSettingsView()
+        case .orders: OrdersSettingsView()
+        case .appearance:
+            Form {
                 Section {
                     DSAppearancePicker()
                     DSBackgroundStylePicker()
                     DSBackgroundAccentPicker()
-                    Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
-                        row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
-                    }
-                } header: { Text("Appearance") }
-                .listRowBackground(DS.Palette.surface)
-
-                Section {
-                    if let url = exportURL {
-                        ShareLink(item: url) { row("Share export", "square.and.arrow.up", detail: url.lastPathComponent) }
-                    } else {
-                        Button {
-                            exportURL = DataExport.write(store: store, everyday: everyday, admin: admin)
-                            exportFailed = exportURL == nil
-                        } label: {
-                            row("Export my data", "square.and.arrow.down",
-                                detail: exportFailed ? "Needs attention · Couldn't write the export file. Try again."
-                                    : "Areas, items, logs, metrics, reminders, check-ins and people as JSON")
-                        }
-                        .buttonStyle(.plain)
-                    }
-                    NavigationLink { JunkReviewView() } label: {
-                        row("Review junk", "trash", detail: "Stray test to-dos and test leads, deleted only after you pick them", color: DS.Palette.secondary)
-                    }
-                    Toggle(isOn: Binding(get: { AppLock.shared.enabled }, set: { on in
-                        Task { lockError = await AppLock.shared.setEnabled(on) ? nil : "Face ID or your passcode is needed to change this." }
-                    })) {
-                        row("Lock Forge with Face ID", "faceid", detail: lockError ?? (AppLock.shared.enabled ? "On · asks when you come back to the app" : "Off · saved on this device only"))
-                    }
-                } header: { Text("Data") } footer: {
-                    // Which build is installed, so a sideloaded copy can be told apart from an older one.
-                    Text("Forge \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
                 }
                 .listRowBackground(DS.Palette.surface)
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
-            .navigationTitle("Settings")
-            .onDisappear { exportURL = nil }   // the next export is fresh, never a stale file from earlier
+            .navigationTitle("Appearance")
+            .navigationBarTitleDisplayMode(.inline)
+        case .junk: JunkReviewView()
         }
     }
 
