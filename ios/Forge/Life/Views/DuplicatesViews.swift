@@ -30,7 +30,7 @@ enum DuplicateActions {
         h.combine(linked)
         h.combine(dismissed)
         let key = h.finalize()
-        if let memo, memo.key == key { return memo.pairs }
+        if let m = memo, m.key == key { return m.pairs }
         let result = DuplicateFinder.pairs(items: store.items, reminders: store.reminders, seasonTasks: tasks,
                                            lawnBrosAreaId: lawnBrosAreaId, linkedSeasonReminders: linked, dismissed: dismissed)
         memo = (key, result)
