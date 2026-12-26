@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 /// Money overview inside the finance area: this month, budget rings, subscriptions, savings goals.
 struct MoneySection: View {
