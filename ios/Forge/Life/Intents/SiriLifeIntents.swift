@@ -272,7 +272,7 @@ enum SiriGymText {
             return "Open Forge once so it can count this week's workouts."
         }
         let done = SiriSpeech.count(gym.thisWeek, "workout")
-        let head = gym.target.map { "\(gym.thisWeek) of \($0) workouts this week." } ?? "\(done) this week."
+        let head = gym.target.map { "\(gym.thisWeek) of " + SiriSpeech.count($0, "workout") + " this week." } ?? "\(done) this week."
         return head + last(gym, now: now)
     }
 

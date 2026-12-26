@@ -79,7 +79,7 @@ struct LBTodaySections: View {
 
         Section {
             HStack(alignment: .top, spacing: DS.Space.m) {
-                StatView(value: "\(todays.count)", label: "Jobs today", secondary: "\(week.count) this week")
+                StatView(value: "\(todays.count)", label: todays.count == 1 ? "Job today" : "Jobs today", secondary: "\(week.count) this week")
                     .frame(maxWidth: .infinity, alignment: .leading)
                 StatView(value: LawnBrosLogic.money(earned), label: "Earned in " + Date().formatted(.dateTime.month(.abbreviated)),
                          secondary: booked > 0 ? LawnBrosLogic.money(booked) + " more booked" : nil)
