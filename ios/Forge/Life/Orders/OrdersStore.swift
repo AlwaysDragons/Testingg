@@ -250,7 +250,9 @@ final class OrdersStore {
                 }
                 if let p = OrderAI.combine(local: local, ai: ai) { parsed.append(p) }
             }
-            let result = OrderMerge.merge(parsed, into: existing, now: now)
+            // Merge into the list as it is now: the Gmail and Claude calls above take a while, and an order
+            // edited meanwhile (archived, marked delivered) must not be overwritten by the copy read at the start.
+            let result = OrderMerge.merge(parsed, into: orders(store), now: now)
             let changed = result.orders.filter { result.changed.contains($0.id) }
             let saved = await save(changed, store: store)
             if saved {
@@ -283,10 +285,12 @@ final class OrdersStore {
         var changed: [TrackedOrder] = []
         var arrivals: [UUID: PackageStatus] = [:]
         var firstError: String?
-        for var o in candidates.prefix(15) {
-            guard let tracker = CarrierTrackers.tracker(for: o.carrier), let number = o.trackingNumber else { continue }
+        for candidate in candidates.prefix(15) {
+            guard let tracker = CarrierTrackers.tracker(for: candidate.carrier), let number = candidate.trackingNumber else { continue }
             do {
                 let update = try await tracker.track(number)
+                // Apply to the order as it is after the network call (it may have been edited or deleted meanwhile).
+                guard var o = orders(store).first(where: { $0.id == candidate.id }), o.isActive else { continue }
                 let before = o.status
                 if OrderMerge.apply(update, to: &o) {
                     o.lastUpdated = now
