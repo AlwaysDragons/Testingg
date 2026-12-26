@@ -3,6 +3,7 @@ import Foundation
 import Network
 import Observation
 import SwiftUI
+import UIKit
 import UserNotifications
 
 /// The one in-progress workout: live screen, mini-bar, rest timer, saving to Hevy.
@@ -198,7 +199,7 @@ final class WorkoutSession {
         guard var w = workout, let outcome = LiveWorkoutEngine.logSet(&w, setId: id) else { return }
         workout = w
         DS.Haptics.success()
-        if outcome.startedRest != nil { armRestEnd() }
+        if outcome.startedRest != nil { armRestEnd(); syncRestNotificationInBackground() }
         pushLiveActivity(exercise: outcome.exerciseTitle)
     }
 
@@ -241,6 +242,7 @@ final class WorkoutSession {
     func startRest(seconds: Int, exercise: String?) {
         update { $0.rest = LoggedRest(endsAt: Date().addingTimeInterval(TimeInterval(seconds)), total: seconds, exercise: exercise) }
         armRestEnd()
+        syncRestNotificationInBackground()
         pushLiveActivity(exercise: exercise)
     }
 
@@ -248,7 +250,7 @@ final class WorkoutSession {
     func adjustRest(by seconds: Int) {
         guard workout?.rest != nil else { return }
         update { LiveWorkoutEngine.adjustRest(&$0, by: seconds) }
-        if workout?.rest == nil { stopRestTimer() } else { armRestEnd() }
+        if workout?.rest == nil { stopRestTimer() } else { armRestEnd(); syncRestNotificationInBackground() }
         pushLiveActivity(exercise: restExercise)
         DS.Haptics.selection()
     }
@@ -295,6 +297,14 @@ final class WorkoutSession {
         content.sound = .default
         let trigger = UNTimeIntervalNotificationTrigger(timeInterval: end.timeIntervalSinceNow, repeats: false)
         UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: Self.restNotificationId, content: content, trigger: trigger), withCompletionHandler: nil)
+    }
+
+    /// Lock Screen buttons (log a set, +15 s) run while the app is in the background, where the in-app timer
+    /// can't sound: move the "Rest over" alert to the new end (it was scheduled for the old one, or not at all).
+    private func syncRestNotificationInBackground() {
+        guard Self.isAppProcess, UIApplication.shared.applicationState == .background else { return }
+        cancelRestNotification()
+        scheduleRestNotification()
     }
 
     func cancelRestNotification() {
