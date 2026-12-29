@@ -16,4 +16,12 @@ final class PeopleScreenDedupeTests: XCTestCase {
         let jake = friend("Jake", due: true), sam = friend("Sam", due: true)
         XCTAssertEqual(PeopleScreenDedupe.reachOut([jake, sam], shownInCatchUp: []).count, 2)
     }
+
+    func testTypedNameFindsExistingPersonDespiteCaseAccentsAndSpaces() {
+        let jake = friend("Jake Miller", due: false), jose = friend("José", due: false)
+        XCTAssertEqual(PeopleScreenDedupe.existing("jake  miller.", in: [jake, jose])?.id, jake.id)
+        XCTAssertEqual(PeopleScreenDedupe.existing("jose", in: [jake, jose])?.id, jose.id)
+        XCTAssertNil(PeopleScreenDedupe.existing("Jake", in: [jake, jose]))   // a different (shorter) name still asks
+        XCTAssertFalse(PeopleScreenDedupe.sameName(" . ", ""))
+    }
 }
