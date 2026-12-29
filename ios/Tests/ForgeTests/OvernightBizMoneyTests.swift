@@ -178,4 +178,14 @@ final class OvernightBizMoneyTests: XCTestCase {
         XCTAssertEqual(MoneyRing.percentText(spent: 300, budget: 200), "150%")
         XCTAssertEqual(MoneyRing.percentText(spent: 5, budget: 0), "—")
     }
+
+    // MARK: Gmail
+
+    func testGmailRetriesOnlyReadsOnce() {
+        XCTAssertTrue(GmailClient.shouldRetry(status: 429, method: "GET", alreadyRetried: false))
+        XCTAssertTrue(GmailClient.shouldRetry(status: 503, method: nil, alreadyRetried: false))
+        XCTAssertFalse(GmailClient.shouldRetry(status: 503, method: "GET", alreadyRetried: true))
+        XCTAssertFalse(GmailClient.shouldRetry(status: 429, method: "POST", alreadyRetried: false), "a send is never repeated")
+        XCTAssertFalse(GmailClient.shouldRetry(status: 404, method: "GET", alreadyRetried: false))
+    }
 }
