@@ -238,9 +238,11 @@ private struct ExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let categories: [String]
     @State private var amount = ""
-    @State private var category = "food"
+    /// Starts on the category used last time (most expenses repeat), so logging is amount → Save.
+    @State private var category = UserDefaults.standard.string(forKey: "money.lastCategory") ?? "food"
     @State private var note = ""
     @State private var saving = false
+    @FocusState private var amountFocused: Bool
 
     private var parsed: Double? { amount.positiveNumber }
 
@@ -249,6 +251,7 @@ private struct ExpenseSheet: View {
             Form {
                 Section {
                     TextField("Amount", text: $amount, prompt: Text.dsPrompt("Amount")).keyboardType(.decimalPad).font(DS.Typo.title)
+                        .focused($amountFocused)
                     Picker("Category", selection: $category) {
                         ForEach(categories, id: \.self) { c in Text(c.capitalizedFirst).tag(c) }
                     }
@@ -262,7 +265,11 @@ private struct ExpenseSheet: View {
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Expense")
-            .onAppear { money.lastError = nil }
+            .onAppear {
+                money.lastError = nil
+                if !categories.contains(category) { category = categories.contains("food") ? "food" : (categories.first ?? "other") }
+                amountFocused = true   // keyboard up right away
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -274,6 +281,7 @@ private struct ExpenseSheet: View {
                         Task {
                             defer { saving = false }
                             guard await money.addExpense(amount: v, category: c, note: n) else { return }   // keep the sheet; error shows
+                            UserDefaults.standard.set(c, forKey: "money.lastCategory")
                             await store.reload(["metrics"])
                             DS.Haptics.success()
                             dismiss()
