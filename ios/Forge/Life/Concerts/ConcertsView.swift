@@ -1,19 +1,24 @@
 import SwiftUI
 
-// The Concerts page: shows Claude Duet found near Birmingham/Hoover, with 30-second song previews and a yes or no
-// for each. Swipe right for yes, left for no; every decision can be undone for a few seconds (and changed later
-// from the long-press menu). Nothing here buys tickets or touches Duet's own fields.
+// The Concerts page: shows Claude Duet found near Birmingham/Hoover, grouped by month, with artist photos,
+// 30-second song previews and a yes or no for each. Tap an artist for their page (top 10 songs, Open in Spotify /
+// YouTube Music / Apple Music). Swipe right for yes, left for no; every decision can be undone for a few seconds
+// (and changed later from the long-press menu). Nothing here buys tickets or touches Duet's own fields.
 
 @MainActor
 struct ConcertsView: View {
     @State private var filter: ConcertFilter = .pending
-    @State private var player = ConcertPreviewPlayer()
+    @State private var search = ""
     @State private var undo = WidgetUndo()
+    @State private var openArtist: ConcertArtistRoute?
     private var concerts: ConcertsStore { ConcertsStore.shared }
+    private var player: ConcertPreviewPlayer { ConcertPreviewPlayer.shared }
     private let accent = DS.Palette.accent
 
     var body: some View {
-        let rows = concerts.list(filter)
+        let all = concerts.list(filter)
+        let rows = ConcertSections.search(all, search)
+        let sections = ConcertSections.byMonth(rows)
         List {
             Section {
                 Picker("Show", selection: $filter) {
@@ -24,31 +29,36 @@ struct ConcertsView: View {
                 .listRowInsets(EdgeInsets())
             }
 
-            if rows.isEmpty {
-                Section { emptyState }
+            if let error = concerts.lastError, !concerts.concerts.isEmpty {
+                Section {
+                    DSErrorState(title: concerts.lastErrorOffline ? "You're offline" : "Couldn't refresh", message: error, compact: true) {
+                        await concerts.refresh()
+                    }
+                }
+            }
+
+            if !concerts.hasLoaded && concerts.isLoading && concerts.concerts.isEmpty {
+                Section {
+                    ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 2) }
+                }
+            } else if rows.isEmpty {
+                Section { emptyState(searching: !all.isEmpty) }
                     .listRowBackground(Color.clear)
             } else {
-                Section {
-                    ForEach(rows) { c in
-                        ConcertRow(concert: c, accent: accent, player: player,
-                                   decide: { decide(c, $0) }, play: { play(c, $0) })
-                            .listRowBackground(c.recommended && c.decision == .pending
-                                               ? AnyView(DS.Palette.surface.overlay(accent.opacity(0.08)))
-                                               : AnyView(DS.Palette.surface))
-                            .swipeActions(edge: .leading, allowsFullSwipe: true) {
-                                if c.decision != .yes {
-                                    Button { decide(c, .yes) } label: { Label("Yes", systemImage: "checkmark") }.tint(DS.Palette.positive)
-                                }
-                            }
-                            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
-                                if c.decision != .no {
-                                    Button { decide(c, .no) } label: { Label("No", systemImage: "xmark") }.tint(DS.Palette.secondary)
-                                }
-                            }
-                            .contextMenu { menu(c) }
+                ForEach(sections) { section in
+                    Section {
+                        ForEach(section.concerts) { c in row(c) }
+                    } header: {
+                        Text(section.title)
+                            .font(DS.Typo.bodyEmphasis)
+                            .foregroundStyle(DS.Palette.primary)
+                            .textCase(nil)
+                            .accessibilityAddTraits(.isHeader)
                     }
+                }
+                Section {
                 } footer: {
-                    Text("From Claude Duet, which looks for shows every afternoon.")
+                    Text("From Claude Duet, which looks for shows every afternoon. Previews from Deezer and Apple Music.")
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                 }
             }
@@ -57,20 +67,54 @@ struct ConcertsView: View {
         .dsScreen()
         .navigationTitle("Concerts")
         .navigationBarTitleDisplayMode(.inline)
-        .refreshable { await concerts.reload() }
+        .searchable(text: $search, prompt: "Search artists or venues")
+        .refreshable { await concerts.refresh() }
         .task { await concerts.reload() }
-        .onChange(of: filter) { player.stop() }
-        .onDisappear { player.stop() }
-        .dsBottomDock(isPresented: undo.pending != nil) { WidgetUndoBar(undo: undo) }
+        .navigationDestination(item: $openArtist) { route in
+            ConcertArtistView(artist: route.artist, undo: undo)
+        }
+        .concertsScreen()
+        .dsBottomDock(isPresented: undo.pending != nil || player.nowPlaying != nil) {
+            VStack(spacing: 0) {
+                WidgetUndoBar(undo: undo)
+                ConcertNowPlayingBar(accent: accent)
+            }
+        }
         .animation(DS.Motion.spring, value: undo.pending?.id)
+        .animation(DS.Motion.spring, value: player.nowPlaying)
         .animation(DS.Motion.spring, value: rows.map(\.id))
     }
 
-    // MARK: Empty and error
+    private func row(_ c: Concert) -> some View {
+        ConcertRow(concert: c, accent: accent,
+                   decide: { ConcertDecisions.decide(c, $0, undo: undo) },
+                   openArtist: { openArtist = ConcertArtistRoute(artist: c.artist) })
+            .listRowBackground(c.recommended && c.decision == .pending
+                               ? AnyView(DS.Palette.surface.overlay(accent.opacity(0.08)))
+                               : AnyView(DS.Palette.surface))
+            .swipeActions(edge: .leading, allowsFullSwipe: true) {
+                if c.decision != .yes {
+                    Button { ConcertDecisions.decide(c, .yes, undo: undo) } label: { Label("Yes", systemImage: "checkmark") }.tint(DS.Palette.positive)
+                }
+            }
+            .swipeActions(edge: .trailing, allowsFullSwipe: true) {
+                if c.decision != .no {
+                    Button { ConcertDecisions.decide(c, .no, undo: undo) } label: { Label("No", systemImage: "xmark") }.tint(DS.Palette.secondary)
+                }
+            }
+            .contextMenu { menu(c) }
+    }
 
-    @ViewBuilder private var emptyState: some View {
+    // MARK: Empty, loading and error
+
+    @ViewBuilder private func emptyState(searching: Bool) -> some View {
         if let error = concerts.lastError, concerts.concerts.isEmpty {
-            DSErrorState(title: "Couldn't load concerts", message: error) { await concerts.reload() }
+            DSErrorState(title: concerts.lastErrorOffline ? "You're offline" : "Couldn't load concerts",
+                         message: concerts.lastErrorOffline ? "Connect to the internet, then try again." : error) { await concerts.refresh() }
+        } else if searching {
+            EmptyState(symbol: "magnifyingglass", title: "No matches",
+                       message: "No \(filter.title.lowercased()) shows match \u{201C}\(search)\u{201D}.",
+                       actionTitle: "Clear search") { search = "" }
         } else if concerts.concerts.isEmpty {
             EmptyState(symbol: "music.mic", title: "No shows yet",
                        message: "Claude Duet looks for concerts near Birmingham and Hoover every afternoon and sends them here. Say yes or no to each one.")
@@ -87,35 +131,10 @@ struct ConcertsView: View {
     // MARK: Actions
 
     @ViewBuilder private func menu(_ c: Concert) -> some View {
-        if c.decision != .yes { Button("Yes", systemImage: "checkmark") { decide(c, .yes) } }
-        if c.decision != .no { Button("No", systemImage: "xmark") { decide(c, .no) } }
-        if c.decision != .pending { Button("Back to pending", systemImage: "arrow.uturn.backward") { decide(c, .pending) } }
-    }
-
-    private func decide(_ c: Concert, _ d: ConcertDecision) {
-        DS.Haptics.tap()
-        Task {
-            guard let old = await concerts.decide(c, d) else { return }
-            let message: String
-            switch d {
-            case .yes: message = "Yes to \(c.artist)"
-            case .no: message = "No to \(c.artist)"
-            case .pending: message = "\(c.artist) back to pending"
-            }
-            undo.show(message) { await concerts.restore(c, decision: old.decision, at: old.at) }
-        }
-    }
-
-    private func play(_ c: Concert, _ index: Int) {
-        let key = ConcertPreviewPlayer.key(c, index)
-        Task {
-            if !player.isCurrent(key) { player.markLoading(key) }
-            if let url = await concerts.previewURL(for: c, songIndex: index) {
-                player.toggle(key: key, url: url)
-            } else {
-                player.markMissing(key)
-            }
-        }
+        Button("Open artist", systemImage: "music.mic") { openArtist = ConcertArtistRoute(artist: c.artist) }
+        if c.decision != .yes { Button("Yes", systemImage: "checkmark") { ConcertDecisions.decide(c, .yes, undo: undo) } }
+        if c.decision != .no { Button("No", systemImage: "xmark") { ConcertDecisions.decide(c, .no, undo: undo) } }
+        if c.decision != .pending { Button("Back to pending", systemImage: "arrow.uturn.backward") { ConcertDecisions.decide(c, .pending, undo: undo) } }
     }
 }
 
@@ -125,112 +144,97 @@ struct ConcertsView: View {
 private struct ConcertRow: View {
     let concert: Concert
     let accent: Color
-    let player: ConcertPreviewPlayer
     let decide: (ConcertDecision) -> Void
-    let play: (Int) -> Void
+    let openArtist: () -> Void
+
+    @ScaledMetric(relativeTo: .title2) private var photo: CGFloat = 52
+    private var store: ConcertsStore { ConcertsStore.shared }
 
     var body: some View {
+        let profile = store.artists.profile(concert.artist)
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
-                Text(concert.artist).font(DS.Typo.title).dsLineLimit(2)
-                Spacer(minLength: DS.Space.s)
-                status
+            Button(action: openArtist) {
+                HStack(spacing: DS.Space.sm) {
+                    ConcertArtwork(url: profile?.thumbURL, size: photo, circle: true, symbol: "music.mic")
+                    VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                        Text(concert.artist).font(DS.Typo.title).foregroundStyle(DS.Palette.primary)
+                            .multilineTextAlignment(.leading).dsLineLimit(2)
+                        Text(ConcertFormat.whereWhen(concert)).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary)
+                            .multilineTextAlignment(.leading).dsLineLimit(2)
+                    }
+                    Spacer(minLength: DS.Space.xs)
+                    Image(systemName: "chevron.right")
+                        .font(DS.Typo.caption.weight(.semibold))
+                        .foregroundStyle(DS.Palette.tertiary)
+                }
+                .contentShape(Rectangle())
             }
-            Text(ConcertFormat.whereWhen(concert)).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
-            if let about = about {
-                Text(about).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(3)
-            }
-            if !concert.songs.isEmpty {
-                ConcertChipFlow(spacing: DS.Space.s) {
-                    ForEach(Array(concert.songs.prefix(3).enumerated()), id: \.offset) { i, song in
-                        SongChip(title: song.title, key: ConcertPreviewPlayer.key(concert, i), accent: accent, player: player) { play(i) }
+            .buttonStyle(.borderless)
+            .accessibilityLabel("\(concert.artist), \(ConcertFormat.whereWhen(concert))")
+            .accessibilityHint("Opens the artist with their top songs")
+
+            if status != nil || about(profile) != nil {
+                HStack(spacing: DS.Space.s) {
+                    if let status { status }
+                    if let about = about(profile) {
+                        Text(about).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                     }
                 }
             }
-            if concert.decision == .pending {
-                HStack(spacing: DS.Space.s) {
-                    decisionButton("No", "xmark", filled: false) { decide(.no) }
-                    decisionButton("Yes", "checkmark", filled: true) { decide(.yes) }
-                }
+            chips(profile)
+            if concert.decision == .pending && concert.showDate >= store.today {
+                ConcertDecisionButtons(concert: concert, accent: accent, decide: decide)
             }
         }
         .padding(.vertical, DS.Space.xs)
         .accessibilityElement(children: .contain)
         .accessibilityAction(named: "Yes") { decide(.yes) }
         .accessibilityAction(named: "No") { decide(.no) }
+        .task(id: concert.id) {
+            store.artists.request(concert.artist)
+            await store.resolvePreviews(concert)
+        }
     }
 
-    /// Genre and Duet's few words on why it fits (or why it isn't a pick).
-    private var about: String? {
+    /// Genre and Duet's few words on why it fits (or why it isn't a pick), one line.
+    private func about(_ profile: ArtistProfile?) -> String? {
         let why = concert.recommended ? concert.whyFit : (concert.skipReason.map { "Not a pick: " + $0 } ?? concert.whyFit)
-        let parts = [concert.genre, why].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let parts = [concert.genre ?? profile?.genre, why].compactMap { $0?.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
-    @ViewBuilder private var status: some View {
+    private var status: DSChip? {
         switch concert.decision {
-        case .yes: DSChip("Going", symbol: "checkmark", color: DS.Palette.positive)
-        case .no: DSChip("Not going", color: DS.Palette.secondary)
-        case .pending: if concert.recommended { DSChip("Recommended", symbol: "star.fill", color: accent) }
+        case .yes: return DSChip("Going", symbol: "checkmark", color: DS.Palette.positive)
+        case .no: return DSChip("Not going", color: DS.Palette.secondary)
+        case .pending: return concert.recommended ? DSChip("Recommended", symbol: "star.fill", color: accent) : nil
         }
     }
 
-    /// Borderless with its own look, so a tap hits only this button and not the whole list row.
-    private func decisionButton(_ title: String, _ symbol: String, filled: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Label(title, systemImage: symbol)
-                .font(DS.Typo.secondary.weight(.semibold))
-                .foregroundStyle(filled ? Color.white : DS.Palette.primary)
-                .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch)
-                .background(filled ? accent : DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
-        }
-        .buttonStyle(.borderless)
-        .accessibilityLabel("\(title) to \(concert.artist)")
-    }
-}
-
-/// A song chip: tap to play its 30-second preview, tap again to pause. Shows progress while it plays.
-@MainActor
-private struct SongChip: View {
-    let title: String
-    let key: String
-    let accent: Color
-    let player: ConcertPreviewPlayer
-    let tap: () -> Void
-
-    private var isCurrent: Bool { player.isCurrent(key) }
-    private var isLoading: Bool { player.loadingKey == key }
-    private var isMissing: Bool { player.missing.contains(key) }
-
-    var body: some View {
-        Button(action: tap) {
-            HStack(spacing: DS.Space.xs) {
-                if isLoading {
-                    ProgressView().controlSize(.mini)
-                } else {
-                    Image(systemName: isCurrent && player.isPlaying ? "pause.fill" : "play.fill").imageScale(.small)
+    /// Duet's 1–3 songs; with none, the artist's top 3 (from Deezer / iTunes, not saved).
+    @ViewBuilder private func chips(_ profile: ArtistProfile?) -> some View {
+        if !concert.songs.isEmpty {
+            ConcertChipFlow(spacing: DS.Space.s) {
+                ForEach(Array(concert.songs.prefix(3).enumerated()), id: \.offset) { i, song in
+                    ConcertSongChip(artist: concert.artist, title: song.title, key: ConcertPreviewPlayer.key(concert, i),
+                                    mode: store.chipMode(concert, i), spotifyTrackId: song.spotifyTrackId, accent: accent) {
+                        ConcertPlayback.playSong(concert, i, artworkURL: profile?.thumbURL)
+                    }
                 }
-                Text(title).lineLimit(1)
             }
-            .font(DS.Typo.caption.weight(.medium))
-            .foregroundStyle(isMissing ? DS.Palette.tertiary : (isCurrent ? accent : DS.Palette.primary))
-            .padding(.horizontal, DS.Space.sm)
-            .frame(minHeight: 32)
-            .background {
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule().fill(DS.Palette.raised)
-                        if isCurrent {
-                            Capsule().fill(accent.opacity(0.18)).frame(width: max(0, geo.size.width * player.progress))
+        } else if let profile, !profile.tracks.isEmpty {
+            VStack(alignment: .leading, spacing: DS.Space.xs) {
+                Text("Top songs").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                ConcertChipFlow(spacing: DS.Space.s) {
+                    ForEach(profile.tracks.prefix(3)) { t in
+                        ConcertSongChip(artist: concert.artist, title: t.title, key: ConcertPreviewPlayer.key(artist: concert.artist, track: t),
+                                        mode: ConcertPlayback.trackMode(t, artist: concert.artist), appleMusicURL: t.appleMusicURL, accent: accent) {
+                            ConcertPlayback.playTrack(t, artist: concert.artist)
                         }
                     }
                 }
             }
-            .clipShape(Capsule())
         }
-        .buttonStyle(.borderless)
-        .disabled(isMissing)
-        .accessibilityLabel(isMissing ? "\(title), no preview" : "\(title), \(isCurrent && player.isPlaying ? "pause" : "play") preview")
     }
 }
 

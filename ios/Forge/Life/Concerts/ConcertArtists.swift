@@ -16,6 +16,8 @@ final class ConcertArtists {
 
     private(set) var profiles: [String: ArtistProfile] = [:]
     private var statuses: [String: Status] = [:]
+    /// Artists being looked up or waiting in the queue (by key).
+    private(set) var fetching: Set<String> = []
 
     @ObservationIgnored private var tasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var queue: [String] = []
@@ -34,6 +36,8 @@ final class ConcertArtists {
         return profiles[ConcertText.key(artist)]
     }
 
+    func isFetching(_ artist: String) -> Bool { fetching.contains(ConcertText.key(artist)) }
+
     func status(_ artist: String) -> Status? {
         let k = ConcertText.key(artist)
         if let s = statuses[k] { return s }
@@ -48,9 +52,11 @@ final class ConcertArtists {
     func request(_ artist: String) {
         let k = ConcertText.key(artist)
         guard !k.isEmpty else { return }
-        if let p = profiles[k], ArtistCachePolicy.isFresh(p) { return }
+        if let p = profiles[k], ArtistCachePolicy.isFresh(p), !ArtistCachePolicy.previewsExpired(p) { return }
+        if case .failed = statuses[k] { return }   // tried this session; pull to refresh tries again
         guard tasks[k] == nil, !queue.contains(where: { ConcertText.key($0) == k }) else { return }
         queue.append(artist)
+        fetching.insert(k)
         guard worker == nil else { return }
         worker = Task { [weak self] in
             while let next = self?.dequeue() {
@@ -66,12 +72,17 @@ final class ConcertArtists {
     func load(_ artist: String, force: Bool = false) async {
         let k = ConcertText.key(artist)
         guard !k.isEmpty else { return }
-        if !force, let p = profiles[k], ArtistCachePolicy.isFresh(p), !ArtistCachePolicy.previewsExpired(p) { return }
+        if !force, let p = profiles[k], ArtistCachePolicy.isFresh(p), !ArtistCachePolicy.previewsExpired(p) {
+            if tasks[k] == nil { fetching.remove(k) }
+            return
+        }
         if let running = tasks[k] { await running.value; return }
         let task = Task { [weak self] in await self?.fetch(artist, key: k) }
         tasks[k] = task
+        fetching.insert(k)
         await task.value
         tasks[k] = nil
+        fetching.remove(k)
     }
 
     private func fetch(_ artist: String, key k: String) async {
