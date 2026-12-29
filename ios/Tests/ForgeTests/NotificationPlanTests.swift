@@ -32,7 +32,7 @@ final class NotificationPlanTests: XCTestCase {
         let b = reminder("call sam ", at: date(23, 15))
         let c = reminder("Call Sam", at: date(24, 15))
         let out = NotificationScheduler.alerts(for: [a, b, c], quietStart: nil, quietEnd: nil, now: now, limit: 50, calendar: cal)
-        XCTAssertEqual(out.map(\.0.id), [a.id, c.id])
+        XCTAssertEqual(out.map { $0.0.id }, [a.id, c.id])
     }
 
     func testSkipsPastSilentAndRespectsLimitAndQuietHours() {
@@ -43,8 +43,8 @@ final class NotificationPlanTests: XCTestCase {
         let soon = reminder("Soon", at: date(23, 11))
         let out = NotificationScheduler.alerts(for: [past, silent, late, soon], quietStart: "22:00:00", quietEnd: "07:00:00",
                                                now: now, limit: 50, calendar: cal)
-        XCTAssertEqual(out.map(\.0.title), ["Soon", "Late"])
+        XCTAssertEqual(out.map { $0.0.title }, ["Soon", "Late"])
         XCTAssertEqual(out.last?.1, date(24, 7))
-        XCTAssertEqual(NotificationScheduler.alerts(for: [late, soon], quietStart: nil, quietEnd: nil, now: now, limit: 1, calendar: cal).map(\.0.title), ["Soon"])
+        XCTAssertEqual(NotificationScheduler.alerts(for: [late, soon], quietStart: nil, quietEnd: nil, now: now, limit: 1, calendar: cal).map { $0.0.title }, ["Soon"])
     }
 }
