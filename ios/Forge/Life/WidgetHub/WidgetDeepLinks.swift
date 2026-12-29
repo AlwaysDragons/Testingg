@@ -7,6 +7,7 @@ import SwiftUI
 //   forge://task/<uuid>          that to-do       forge://reminder/<uuid>  Reminders
 //   forge://area/<uuid>          that area
 //   forge://nutrition | gym | expense (Money area)
+//   forge://workout              the workout being logged (workout Live Activity); Gym when none is running
 //   forge://pay                  YMCA pay
 //   forge://lawnbros             Lawn Bros        forge://lawnbros/leads   open leads
 //   forge://lawnbros/lead/<key>  that Nextdoor lead
@@ -17,7 +18,7 @@ import SwiftUI
 
 /// Where a link points, parsed without touching any store (tested in WidgetActionTests).
 enum DeepLinkRoute: Equatable {
-    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, expense, pay, packages, concerts
+    case quickAdd, reminders, task(UUID), area(UUID), nutrition, gym, workout, expense, pay, packages, concerts
     case lawnBros, lawnBrosLeads, lawnBrosLead(String), lawnBrosQuote(String), lawnBrosJob(String)
 
     init?(_ url: URL) {
@@ -31,6 +32,7 @@ enum DeepLinkRoute: Equatable {
         case "area": guard let id = first.flatMap(UUID.init(uuidString:)) else { return nil }; self = .area(id)
         case "nutrition", "water": self = .nutrition
         case "gym": self = .gym
+        case "workout": self = .workout
         case "expense", "money": self = .expense
         case "pay", "ymca": self = .pay
         case "packages", "orders": self = .packages
@@ -158,6 +160,13 @@ private struct WidgetDeepLinkHandler: ViewModifier {
             if let a = store.areas.first(where: { $0.config["targets"] != nil }) ?? store.area(named: "Nutrition") { sheet = .area(a) } else { found = false }
         case .gym:
             if let a = store.areas.first(where: { $0.kind == "gym" }) { sheet = .area(a) } else { found = false }
+        case .workout:
+            // The Live Activity's tap: back to the live logger (it was minimized or the app was closed),
+            // not the Gym page. The workout is restored from disk at launch, so this works on a cold start too.
+            if WorkoutSession.shared.isActive {
+                sheet = nil
+                WorkoutSession.shared.isPresented = true
+            } else if let a = store.areas.first(where: { $0.kind == "gym" }) { sheet = .area(a) } else { found = false }
         case .expense:
             // The Money area has "Add expense"; without one, Quick add understands "spent 12 on lunch".
             if let a = store.areas.first(where: { $0.kind == "finance" }) { sheet = .area(a) } else { sheet = .quickAdd }

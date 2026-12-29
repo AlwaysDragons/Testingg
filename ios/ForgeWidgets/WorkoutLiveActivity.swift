@@ -16,7 +16,7 @@ struct WorkoutLiveActivity: Widget {
             WorkoutLockScreenView(attributes: context.attributes, state: context.state, tint: Self.tint)
                 .activityBackgroundTint(Color.black.opacity(0.88))
                 .activitySystemActionForegroundColor(.white)
-                .widgetURL(URL(string: "forge://gym"))
+                .widgetURL(URL(string: "forge://workout"))
         } dynamicIsland: { context in
             let a = context.attributes
             let s = context.state
@@ -61,7 +61,7 @@ struct WorkoutLiveActivity: Widget {
             } minimal: {
                 Image(systemName: resting ? "timer" : "dumbbell.fill").foregroundStyle(Self.tint)
             }
-            .widgetURL(URL(string: "forge://gym"))
+            .widgetURL(URL(string: "forge://workout"))
         }
     }
 }

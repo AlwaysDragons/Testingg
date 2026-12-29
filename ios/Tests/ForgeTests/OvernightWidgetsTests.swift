@@ -84,4 +84,11 @@ final class OvernightWidgetsTests: XCTestCase {
         // Cached formatters stay per time zone.
         XCTAssertEqual(LiveActivityText.time(noon, calendar: utc), "12:00 PM")
     }
+
+    // MARK: Deep links
+
+    func testWorkoutLinkIsItsOwnRoute() {
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://workout")!), .workout)
+        XCTAssertEqual(DeepLinkRoute(URL(string: "forge://gym")!), .gym)
+    }
 }
