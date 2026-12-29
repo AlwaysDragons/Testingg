@@ -490,3 +490,14 @@ Claude Duet (a scheduled Claude task, ~4:47 PM Central) finds shows near Birming
 - **Assistant**: one device-context line ("Concerts (from Claude Duet): 3 pending (next: Hozier · Oak Mountain · Sat, recommended); going: …") and the `list_concerts` tool.
 - Tests: `ConcertsTests` (decoding songs jsonb + tolerant rows, filters/sorting, iTunes URL + response fixture, decision and songs payloads, formatting, summary/assistant line, widget row text, glance expiry, deep link / widget kind / settings search).
 - **Manual steps (need your OK)**: apply `20261027000036_concerts.sql`; redeploy `ai-agent` and `forge-mcp`; then paste `ios/CONCERTS-MCP.md` into Claude Duet. Until the migration is applied the page shows "Couldn't load concerts" and nothing else changes.
+
+## Overnight: core (startup, loading, Home, chat, server ai-agent)
+- Loading: `LifeStore.reload(tables)` fetches its tables side by side (a realtime reconnect reloads six at once instead of one after another); a failing table keeps what's shown and the others still update. `reloadAll()` calls that overlap (launch, pull to refresh, after every chat reply, Siri changes) join the running load plus one trailing run instead of each refetching everything.
+- Bug: a realtime event arriving while a debounced reload was already fetching cancelled that fetch, so those tables stayed stale until the next change. The debounce now only cancels the wait.
+- Realtime starts before the first load, so a change made while the app is loading is no longer missed.
+- Launch: chat, captures, check-ins, habits, measurements, money, insights and people connect side by side with the dashboard (they used to wait for each other in a row). Focus, nudges, reminders sync and the briefing still run after.
+- Speed: `items(in:)`, `logs(in:)`, `metrics(in:)` read a per-area index (`LifeIndex`) built once per load, not a filter over every row (and the readiness gate over all metrics) for every card on every redraw. Home builds today's tasks once per redraw (it was three times). The briefing status reuses a cached formatter.
+- Chat: a second tap before the first send started could start a second send and take over the Stop button; now ignored, and refused text goes back in the field. Signing out stops a pending reply.
+- Face ID area lock: an unlock that finishes after the app went to the background no longer reopens the area.
+- Server (needs a redeploy of `ai-agent`): consecutive read-only tool calls in one round (e.g. two `query_area`) run at the same time; writes and proposals still run one by one in order. The session check runs alongside the history/settings/memory reads. Tests: `parallel_reads_test.ts`.
+- Not changed (protected `App/`): `AppModel.init` decodes the Hevy/Health cache on the main thread before the first frame; moving it off would speed cold launch with a large workout history.
