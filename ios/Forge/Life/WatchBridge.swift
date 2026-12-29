@@ -34,7 +34,8 @@ final class WatchBridge: NSObject {
             IntentEvents.post(.dashboardChanged)
             return ["ok": true, "summary": saved.1?.summary ?? "Saved to your inbox."]
         case "checkin":
-            var p: [String: JSONValue] = ["type": .string(message["type"] as? String ?? EverydayStore.currentType())]
+            let type = message["type"] as? String ?? EverydayStore.currentType()
+            var p: [String: JSONValue] = ["type": .string(type), "date": .string(LifeCoding.dayString(EverydayStore.checkinDay(type: type)))]
             if let m = message["mood"] as? Int { p["mood"] = .int(m) }
             if let e = message["energy"] as? Int { p["energy"] = .int(e) }
             let r: JSONValue? = try? await LifeRepository(client: client).rpc("ai_submit_checkin", ["p": .object(p)])
