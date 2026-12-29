@@ -70,4 +70,15 @@ final class OvernightGymHealthTests: XCTestCase {
         XCTAssertEqual(nights.first?.date, at(2026, 3, 8))
         XCTAssertEqual(nights.first?.value ?? 0, 7, accuracy: 0.001)
     }
+
+    // MARK: Lift chart
+
+    func testLiftSeriesNearestAndSinglePoint() {
+        let lift = [LiftPoint(date: day(1), e1rm: 0, topSet: hevySet(100, 5)), LiftPoint(date: day(5), e1rm: 0, topSet: hevySet(105, 5))]
+        let pts = LiftWeightSeries.points(lift, lbs: false)
+        XCTAssertEqual(LiftWeightSeries.nearest(pts, to: day(4))?.date, day(5))
+        XCTAssertEqual(LiftWeightSeries.nearest(pts, to: day(2))?.date, day(1))
+        XCTAssertNil(LiftWeightSeries.nearest([], to: day(2)))
+        XCTAssertEqual(LiftWeightSeries.points(Array(lift.prefix(1)), lbs: false).map(\.isPR), [false])
+    }
 }

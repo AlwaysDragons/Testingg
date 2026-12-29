@@ -23,6 +23,11 @@ enum LiftWeightSeries {
             return Point(date: p.date, weight: Progression.clean(Progression.display(kg, lbs: lbs), lbs: lbs), reps: p.topSet.reps, isPR: isPR)
         }
     }
+
+    /// The session closest to a tapped date (nil with no points).
+    static func nearest(_ points: [Point], to date: Date) -> Point? {
+        points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
+    }
 }
 
 /// Single-series line of top-set weight over time, faint grid, PR sessions marked green.
@@ -41,6 +46,14 @@ struct LiftWeightChart: View {
                     LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
                         .foregroundStyle(accent)
                         .interpolationMethod(.monotone)
+                }
+                // A line needs two sessions: with fewer, show the dot so the chart is never blank.
+                if points.count < 2 {
+                    ForEach(points) { p in
+                        PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                            .foregroundStyle(accent)
+                            .symbolSize(60)
+                    }
                 }
                 ForEach(points.filter(\.isPR)) { p in
                     PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
@@ -71,12 +84,14 @@ struct LiftWeightChart: View {
             .frame(height: 180)
             .chartOverlay { proxy in
                 GeometryReader { geo in
+                    // A tap (not a drag) inspects a session, so scrolling the page over the chart still scrolls.
                     Rectangle().fill(.clear).contentShape(Rectangle())
-                        .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                        .gesture(SpatialTapGesture().onEnded { v in
                             guard let frame = proxy.plotFrame else { return }
                             let x = v.location.x - geo[frame].origin.x
                             if let d: Date = proxy.value(atX: x) {
-                                selected = points.min { abs($0.date.timeIntervalSince(d)) < abs($1.date.timeIntervalSince(d)) }
+                                selected = LiftWeightSeries.nearest(points, to: d)
+                                DS.Haptics.selection()
                             }
                         })
                 }
@@ -103,7 +118,7 @@ struct LiftWeightChart: View {
                     .accessibilityLabel("Clear selection")
             }
         } else {
-            Text("Top set weight (\(unit))").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            Text("Top set weight (\(unit)) · tap a session").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                 .frame(minHeight: 32, alignment: .leading)
         }
     }
