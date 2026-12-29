@@ -26,7 +26,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
 
     static let reminderCategory = "reminder"
     private static let prefix = "reminder."
-    private static let maxPending = 50   // iOS keeps at most 64 pending
+    nonisolated private static let maxPending = 50   // iOS keeps at most 64 pending
 
     func install() {
         center.delegate = self
@@ -66,22 +66,43 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     private func replacePending(_ reminders: [Reminder], settings: UserSettings?, now: Date) async {
-        let pending = await center.pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix(Self.prefix) }
+        let all = await center.pendingNotificationRequests().map(\.identifier)
+        let pending = all.filter { $0.hasPrefix(Self.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
         guard settings?.notificationsEnabled ?? false, await isAuthorized() else { return }
 
-        let due = reminders
+        // Check-ins, briefing, birthdays etc. share iOS's 64 pending slots; past that iOS drops alerts silently.
+        let limit = Self.reminderBudget(otherPending: all.count - pending.count)
+        let due = Self.alerts(for: reminders, quietStart: settings?.quietHoursStart, quietEnd: settings?.quietHoursEnd, now: now, limit: limit)
+        for (r, fire) in due { await add(r, at: fire) }
+    }
+
+    /// Slots left for reminder alerts: iOS keeps 64 pending, minus other features' and a small margin.
+    nonisolated static func reminderBudget(otherPending: Int) -> Int {
+        min(maxPending, max(8, 64 - 4 - max(0, otherPending)))
+    }
+
+    /// The reminder alerts to schedule, soonest first: app-notified, open, in the future (after quiet hours),
+    /// at most `limit`, and one alert when duplicate rows share a title and minute.
+    nonisolated static func alerts(for reminders: [Reminder], quietStart: String?, quietEnd: String?, now: Date,
+                                   limit: Int, calendar: Calendar = .current) -> [(Reminder, Date)] {
+        let candidates = reminders
             .filter { $0.notifyMode == "app" && !$0.isDone && $0.syncStatus != "pending_delete" }
             .compactMap { r -> (Reminder, Date)? in
                 guard let at = r.remindAt else { return nil }
                 // Date-only reminders alert in the morning of their day, not at midnight.
-                let fire = QuietHours.adjust(ReminderDates.alertTime(at), start: settings?.quietHoursStart, end: settings?.quietHoursEnd)
+                let fire = QuietHours.adjust(ReminderDates.alertTime(at, calendar: calendar), start: quietStart, end: quietEnd, calendar: calendar)
                 return fire > now ? (r, fire) : nil
             }
             .sorted { $0.1 < $1.1 }
-            .prefix(Self.maxPending)
-
-        for (r, fire) in due { await add(r, at: fire) }
+        var seen = Set<String>()
+        var out: [(Reminder, Date)] = []
+        for (r, fire) in candidates where out.count < limit {
+            let key = r.title.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() + "|" + String(Int(fire.timeIntervalSince1970 / 60))
+            guard seen.insert(key).inserted else { continue }
+            out.append((r, fire))
+        }
+        return out
     }
 
     /// One reminder's notification (replaces any pending one for it).
