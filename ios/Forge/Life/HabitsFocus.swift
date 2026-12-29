@@ -33,11 +33,24 @@ final class HabitsStore {
         streaks = Dictionary(list.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
     }
 
+    /// A streak after one more check today: unchanged when today already counts.
+    nonisolated static func optimistic(_ s: HabitStreak) -> HabitStreak {
+        guard !s.doneToday else { return s }
+        var n = s
+        n.doneToday = true
+        n.current += 1
+        n.longest = max(n.longest, n.current)
+        n.last7 = min(7, n.last7 + 1)
+        return n
+    }
+
     /// One tap: done for today (idempotent on the server).
     func log(_ item: Item, store: LifeStore) async {
         guard let client else { return }
         let before = streaks[item.id]
-        if var s = streaks[item.id], !s.doneToday { s.doneToday = true; s.current += 1; streaks[item.id] = s }   // optimistic
+        // Optimistic, so the tap reads instantly; the server's numbers replace it after the reload.
+        if let s = before { streaks[item.id] = Self.optimistic(s) }
+        else { streaks[item.id] = HabitStreak(itemId: item.id, title: item.title, current: 1, longest: 1, doneToday: true, last7: 1, areaId: item.areaId, unit: nil) }
         do {
             let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
         } catch {

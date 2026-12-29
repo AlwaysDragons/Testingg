@@ -27,10 +27,18 @@ final class CalendarService {
     }
 
     @ObservationIgnored private var observer: NSObjectProtocol?
+    /// Midnight and time-zone changes: `today` is one day's events, so it must be re-read when the day changes
+    /// (otherwise Today shows an empty timeline after midnight until something else reloads it).
+    @ObservationIgnored private var dayObservers: [NSObjectProtocol] = []
 
     init() {
         observer = NotificationCenter.default.addObserver(forName: .EKEventStoreChanged, object: eventStore, queue: .main) { [weak self] _ in
             Task { @MainActor in self?.reload() }
+        }
+        for name in [Notification.Name.NSCalendarDayChanged, Notification.Name.NSSystemTimeZoneDidChange] {
+            dayObservers.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                Task { @MainActor in self?.reload() }
+            })
         }
         reload()
     }

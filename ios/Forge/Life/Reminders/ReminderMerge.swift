@@ -11,6 +11,10 @@ struct AppleReminder: Equatable, Sendable {
     var completedAt: Date?
     var lastModified: Date?
     var hasAlarm: Bool
+    /// The Apple repeat as a `SimpleRRule` string, when the app can express it.
+    var repeatRule: String? = nil
+    /// Apple has a repeat at all (also true for ones the app can't express, like "2nd Tuesday").
+    var hasRecurrence: Bool = false
 }
 
 /// Two-way sync plan between `reminders` rows and Apple Reminders. Pure, unit-tested.
@@ -55,7 +59,13 @@ enum ReminderMerge {
                 continue
             }
             if sameContent(row, ek) {
-                if row.syncStatus != "synced" { actions.append(.markSynced(row.id, modified: ek.lastModified)) }
+                if repeatDiffers(row, ek) {
+                    // Only the repeat differs: an in-app edit goes to Apple; otherwise Apple's repeat is adopted
+                    // (rows imported before repeats synced, or the repeat was changed in Apple Reminders).
+                    actions.append(row.syncStatus == "pending_push" ? .updateApple(row, appleId: appleId) : .updateRow(row.id, from: ek))
+                } else if row.syncStatus != "synced" {
+                    actions.append(.markSynced(row.id, modified: ek.lastModified))
+                }
                 continue
             }
             let rowTime = row.sourceModifiedAt ?? row.updatedAt
@@ -86,6 +96,13 @@ enum ReminderMerge {
             (row.notes ?? "") == (ek.notes ?? "") &&
             minute(row.remindAt) == minute(ek.due) &&
             row.isDone == ek.isCompleted
+    }
+
+    /// The two sides repeat differently. An Apple repeat the app can't express never counts as a
+    /// difference, so it is left alone on both sides.
+    static func repeatDiffers(_ row: Reminder, _ ek: AppleReminder) -> Bool {
+        if ek.hasRecurrence && ek.repeatRule == nil { return false }
+        return SimpleRRule(row.repeatRule)?.string != SimpleRRule(ek.repeatRule)?.string
     }
 
     private static func minute(_ d: Date?) -> Int? { d.map { Int(($0.timeIntervalSince1970 / 60).rounded(.down)) } }
@@ -155,9 +172,14 @@ struct SimpleRRule: Equatable, Sendable {
         let unit: Calendar.Component
         switch freq { case .daily: unit = .day; case .weekly: unit = .weekOfYear; case .monthly: unit = .month; case .yearly: unit = .year }
         var steps = 1
-        var next = calendar.date(byAdding: unit, value: interval, to: date) ?? date
+        // Long overdue (a daily reminder untouched for years): jump close to now instead of stepping from the
+        // start, which also used to stop after 5000 steps and return a date still in the past.
+        if now > date, let gap = calendar.dateComponents([unit], from: date, to: now).value(for: unit), gap > interval * 2 {
+            steps = max(1, gap / interval - 1)
+        }
+        var next = calendar.date(byAdding: unit, value: interval * steps, to: date) ?? date
         // Step from the original date each time so month ends don't drift (Jan 31 → Feb 28 → Mar 31).
-        while next <= now, steps < 5000 {
+        while next <= now, steps < 100_000 {
             steps += 1
             next = calendar.date(byAdding: unit, value: interval * steps, to: date) ?? next
         }

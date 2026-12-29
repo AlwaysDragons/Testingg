@@ -556,7 +556,7 @@ struct CheckinSnapshot: Equatable, Sendable {
 
     static func build(checkins: [Checkin], now: Date, calendar: Calendar) -> CheckinSnapshot {
         let type = EverydayStore.currentType(now: now, calendar: calendar)
-        let day = LifeCoding.dayString(now)
+        let day = LifeCoding.dayString(EverydayStore.checkinDay(type: type, now: now, calendar: calendar), calendar: calendar)
         let c = checkins.first { $0.date == day && $0.type == type }
         return CheckinSnapshot(type: type, mood: c?.mood, energy: c?.energy)
     }

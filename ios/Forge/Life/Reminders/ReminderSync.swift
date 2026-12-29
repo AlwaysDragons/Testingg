@@ -148,8 +148,30 @@ final class ReminderSync {
     }
 
     static func fields(from ek: AppleReminder) -> Row {
-        ["title": .string(ek.title), "notes": .of(ek.notes), "remind_at": .of(ek.due), "completed_at": .of(ek.isCompleted ? (ek.completedAt ?? Date()) : nil),
-         "sync_status": .string("synced"), "source_modified_at": .of(ek.lastModified ?? Date())]
+        var row: Row = ["title": .string(ek.title), "notes": .of(ek.notes), "remind_at": .of(ek.due), "completed_at": .of(ek.isCompleted ? (ek.completedAt ?? Date()) : nil),
+                        "sync_status": .string("synced"), "source_modified_at": .of(ek.lastModified ?? Date())]
+        // Carry the repeat over, unless Apple's repeat is one the app can't express (then the row keeps its own).
+        if !(ek.hasRecurrence && ek.repeatRule == nil) { row["repeat_rule"] = .of(ek.repeatRule) }
+        return row
+    }
+
+    /// An Apple repeat as a `SimpleRRule`, or nil when the app can't express it (month days, "2nd Tuesday", …).
+    nonisolated static func simpleRule(from rule: EKRecurrenceRule) -> SimpleRRule? {
+        let freq: SimpleRRule.Freq
+        switch rule.frequency {
+        case .daily: freq = .daily
+        case .weekly: freq = .weekly
+        case .monthly: freq = .monthly
+        case .yearly: freq = .yearly
+        @unknown default: return nil
+        }
+        let extras: [[NSNumber]?] = [rule.daysOfTheMonth, rule.monthsOfTheYear, rule.weeksOfTheYear, rule.daysOfTheYear, rule.setPositions]
+        guard extras.allSatisfy({ ($0 ?? []).isEmpty }) else { return nil }
+        let days = rule.daysOfTheWeek ?? []
+        if !days.isEmpty {
+            guard freq == .weekly, days.allSatisfy({ $0.weekNumber == 0 }) else { return nil }
+        }
+        return SimpleRRule(freq: freq, interval: max(1, rule.interval), byDay: Set(days.map { $0.dayOfTheWeek.rawValue }).sorted())
     }
 
     // MARK: EventKit helpers
@@ -176,8 +198,15 @@ final class ReminderSync {
         // notify_mode "reminders_app": the Reminders app alerts; otherwise the app (or nothing) does.
         r.alarms?.forEach { r.removeAlarm($0) }
         if row.notifyMode == "reminders_app", let at = row.remindAt { r.addAlarm(EKAlarm(absoluteDate: ReminderDates.alertTime(at))) }
-        r.recurrenceRules?.forEach { r.removeRecurrenceRule($0) }
-        if let rule = SimpleRRule(row.repeatRule) {
+        // Repeat: leave Apple's alone when it already matches (keeps its end date) or when the app can't
+        // express it and the row has none; otherwise replace it with the row's.
+        let existing = r.recurrenceRules ?? []
+        let wanted = SimpleRRule(row.repeatRule)
+        let existingSimple = existing.first.flatMap { Self.simpleRule(from: $0) }
+        if existing.count == 1, let existingSimple, existingSimple.string == wanted?.string { return }
+        if wanted == nil, !existing.isEmpty, existing.contains(where: { Self.simpleRule(from: $0) == nil }) { return }
+        existing.forEach { r.removeRecurrenceRule($0) }
+        if let rule = wanted {
             let freq: EKRecurrenceFrequency
             switch rule.freq { case .daily: freq = .daily; case .weekly: freq = .weekly; case .monthly: freq = .monthly; case .yearly: freq = .yearly }
             // Weekly on listed days → Apple Reminders gets the same days (EKWeekday raw values are 1 = Sunday).
@@ -192,7 +221,9 @@ final class ReminderSync {
         AppleReminder(id: r.calendarItemIdentifier, listId: r.calendar?.calendarIdentifier ?? "", title: r.title ?? "",
                       notes: r.notes, due: r.dueDateComponents.flatMap { Calendar.current.date(from: $0) },
                       isCompleted: r.isCompleted, completedAt: r.completionDate, lastModified: r.lastModifiedDate,
-                      hasAlarm: !(r.alarms ?? []).isEmpty)
+                      hasAlarm: !(r.alarms ?? []).isEmpty,
+                      repeatRule: (r.recurrenceRules ?? []).count == 1 ? r.recurrenceRules?.first.flatMap { ReminderSync.simpleRule(from: $0) }?.string : nil,
+                      hasRecurrence: !(r.recurrenceRules ?? []).isEmpty)
     }
 
     /// Open reminders plus those completed in the last 7 days, from the given lists.

@@ -31,7 +31,7 @@ struct PeopleView: View {
                 ForEach(matches) { f in
                     Button { log(f) } label: { FriendRow(friend: f) }.buttonStyle(.plain)
                 }
-                if !trimmed.isEmpty, !admin.friends.contains(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) {
+                if !trimmed.isEmpty, PeopleScreenDedupe.existing(trimmed, in: admin.friends) == nil {
                     Button(action: logTyped) {
                         HStack(spacing: DS.Space.sm) {
                             DSIconBadge(symbol: "plus", color: DS.Palette.area(.people))
@@ -102,7 +102,7 @@ struct PeopleView: View {
     /// Return in the search field: an exact (case-insensitive) match logs for them, otherwise a new name.
     private func logTyped() {
         guard !trimmed.isEmpty else { return }
-        if let f = admin.friends.first(where: { $0.name.caseInsensitiveCompare(trimmed) == .orderedSame }) { log(f) }
+        if let f = PeopleScreenDedupe.existing(trimmed, in: admin.friends) { log(f) }
         else { logging = LogTarget(person: trimmed, title: trimmed) }
     }
 

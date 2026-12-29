@@ -514,3 +514,16 @@ Bugs fixed (tests in `Tests/ForgeTests/OvernightGymHealthTests.swift`):
 Improvements: 56 pt set check button; AI meal numbers labelled "Meal (estimate)" with an edit hint; physique trend tap-to-read + one-week message; Gym Today no longer recomputes the plan on every logged set (Start/Resume buttons split into `GymStartButtons`); exercise library sorts once (`ExerciseLibraryCache`).
 Already correct, left as is: rest timer is Date-based and persisted (survives lock and relaunch), resume after kill, exactly-once Hevy upload (try counted on disk, dedupe check on retries), incremental Hevy sync.
 Needs a real iPhone: chart tap vs scroll feel, 56 pt row layout at large Dynamic Type, camera failure messages, sleep numbers on a night with a pre-midnight wake.
+## Overnight: everyday (agent "n-life")
+Bug fixes (each with pure tests in `ios/Tests/ForgeTests/`):
+- Quick add (`QuickAddParser`): "tonight at 9" is 9 PM (was 9 AM); "tmw/tomorow/tommorow/2moro"; "in an hour", "in a week"; "this weekend" (coming Saturday) and "next week" (next Monday); "sat/sun/wed" alone only count as days with next/this/on or a time ("sat down with Sam" no longer becomes a Saturday reminder). `QuickAddParserOvernightTests`.
+- Apple Reminders sync: repeat rules now sync both ways. Imported Apple repeats are kept on the row; editing a row in the app no longer strips the repeat from Apple Reminders; Apple repeats the app can't express ("2nd Tuesday", month days) are never touched; an unchanged repeat isn't rewritten (keeps Apple's end date). `ReminderMergeRepeatTests`.
+- Repeats: a long-overdue repeating reminder jumps to the next occurrence (stepping used to stop after 5000 steps, leaving it in the past).
+- Notifications: reminder alerts share iOS's 64 pending slots with check-ins, briefing, journal etc. (budget = 64 − others − 4, max 50, min 8); duplicate rows (same title and minute) alert once. `NotificationPlanTests`.
+- Check-ins: an evening check-in between midnight and 4 AM counts for the previous evening (app, widget snapshot and Watch); 4 AM–3 PM is morning. `EverydayOvernightTests`.
+- Habits: the optimistic tap also bumps longest and last-7, and a first-ever tap shows 1 right away.
+- Calendar: today's events are re-read at midnight and on time-zone changes (Today showed an empty timeline after midnight).
+- People: quick-log matches existing people regardless of case, accents, extra spaces and trailing punctuation, so "jake  miller." doesn't add a second Jake Miller.
+- Siri: empty Capture / Ask asks again instead of reporting a failed save.
+Speed: Today builds its timeline once per minute tick (was twice); cached formatters in the calendar context lines, quick-add labels and weekly review labels.
+No migrations, no server changes.
