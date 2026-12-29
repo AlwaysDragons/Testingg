@@ -434,7 +434,8 @@ final class WorkoutSession {
                 if let id = hevyId { UncountedWorkouts.shared.add(hevyId: id) }
             }
             DS.Haptics.success()
-            await refreshAfterSave(model)
+            // "Saved" shows now; the refresh (Hevy + Apple Health) runs after, without holding the Finish screen.
+            Task { [weak self] in await self?.refreshAfterSave(model) }
             return true
         } catch {
             tried.lastError = error.localizedDescription
