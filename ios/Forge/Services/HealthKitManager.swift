@@ -96,7 +96,7 @@ final class HealthKitManager {
         ]
         var perNight: [Date: [String: Double]] = [:]
         for s in samples where asleep.contains(s.value) {
-            let day = cal.startOfDay(for: s.endDate)
+            let day = SleepNight.wakeDay(end: s.endDate, calendar: cal)   // segments before midnight stay with their night
             let src = s.sourceRevision.source.bundleIdentifier
             perNight[day, default: [:]][src, default: 0] += s.endDate.timeIntervalSince(s.startDate) / 3600
         }

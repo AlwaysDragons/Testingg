@@ -241,6 +241,10 @@ enum WorkoutLogMath {
         let value: Double
     }
 
+    /// A record has to beat the old one by more than this (kg). Typing in lb rounds to 0.01 kg, so re-logging
+    /// last time's 225 lb (102.058 kg in Hevy) as 102.06 kg must not read as a new record.
+    static let prToleranceKg = 0.05
+
     static func e1rm(kg: Double, reps: Int) -> Double {
         guard kg > 0, reps > 0 else { return 0 }
         return reps == 1 ? kg : kg * (1 + Double(min(reps, 15)) / 30)
@@ -268,10 +272,10 @@ enum WorkoutLogMath {
             var out: [PR] = []
             let bestKg = now.map { $0.kg }.max() ?? 0, pastKg = past.map { $0.kg }.max() ?? 0
             if bestKg > 0 {
-                if bestKg > pastKg + 0.001 { out.append(PR(exercise: e.title, kind: .heaviest, value: bestKg)) }
+                if bestKg > pastKg + prToleranceKg { out.append(PR(exercise: e.title, kind: .heaviest, value: bestKg)) }
                 let best1 = now.map { e1rm(kg: $0.kg, reps: $0.reps) }.max() ?? 0
                 let past1 = past.map { e1rm(kg: $0.kg, reps: $0.reps) }.max() ?? 0
-                if best1 > past1 + 0.001 { out.append(PR(exercise: e.title, kind: .e1rm, value: best1)) }
+                if best1 > past1 + prToleranceKg { out.append(PR(exercise: e.title, kind: .e1rm, value: best1)) }
             } else if pastKg == 0 {
                 // Bodyweight: more reps in one set than ever.
                 let bestReps = now.map { $0.reps }.max() ?? 0, pastReps = past.map { $0.reps }.max() ?? 0

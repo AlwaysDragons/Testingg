@@ -202,6 +202,7 @@ struct FinishWorkoutView: View {
             .padding(.vertical, DS.Space.xs)
             .accessibilityElement(children: .combine)
             Button("Retry") {
+                guard phase != .saving else { return }
                 guard let item = session.pending.first(where: { $0.id == w.id }) else { phase = .saved; return }
                 phase = .saving
                 Task {
@@ -210,6 +211,7 @@ struct FinishWorkoutView: View {
                 }
             }
             .buttonStyle(.dsPrimary(LiveWorkoutStyle.fill))
+            .dsLoading(phase == .saving)
             .listRowBackground(Color.clear).listRowInsets(EdgeInsets())
             Button("Close") { close() }
                 .buttonStyle(.dsQuiet(DS.Palette.primary))
@@ -221,6 +223,8 @@ struct FinishWorkoutView: View {
     // MARK: Actions
 
     private func save(uncounted: Bool) {
+        // A second tap while saving would find no workout and show a false "not saved".
+        guard phase != .saving else { return }
         let session = WorkoutSession.shared
         if snapshot == nil { snapshot = session.workout }
         phase = .saving

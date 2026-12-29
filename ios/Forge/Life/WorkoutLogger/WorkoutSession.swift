@@ -434,7 +434,8 @@ final class WorkoutSession {
                 if let id = hevyId { UncountedWorkouts.shared.add(hevyId: id) }
             }
             DS.Haptics.success()
-            await model.refreshAll()
+            // "Saved" shows now; the refresh (Hevy + Apple Health) runs after, without holding the Finish screen.
+            Task { [weak self] in await self?.refreshAfterSave(model) }
             return true
         } catch {
             tried.lastError = error.localizedDescription
@@ -442,6 +443,18 @@ final class WorkoutSession {
             replacePending(tried)
             return false
         }
+    }
+
+    /// Pulls the new workout in so history, "Last" values and the next plan include it. `refreshAll` skips a
+    /// call while a sync is running (often the foreground sync that started as you finished), which used to
+    /// leave the saved workout out until the next sync: wait for that one (up to 30 s), then refresh.
+    private func refreshAfterSave(_ model: AppModel) async {
+        var waited = 0
+        while model.isSyncing && waited < 100 {
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            waited += 1
+        }
+        await model.refreshAll()
     }
 
     private func replacePending(_ item: PendingHevyWorkout) {
