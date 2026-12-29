@@ -103,6 +103,8 @@ struct PhysiqueGoalView: View {
     @State private var photos = PhysiquePhotoStore()
     @State private var showSettings = false
     @State private var showWeighIn = false
+    /// The week tapped on the trend chart (its value shows above the chart).
+    @State private var pickedWeek: Date?
 
     var body: some View {
         let lbs = model.useLbs
@@ -193,11 +195,17 @@ struct PhysiqueGoalView: View {
         let weeks = Array(PhysiqueMath.weeklyAverages(points).suffix(26))
         if weeks.count >= 2 {
             Section {
+                trendReadout(weeks, lbs: lbs)
                 Chart {
                     ForEach(weeks) { wk in
                         LineMark(x: .value("Week", wk.weekStart), y: .value("Weight", Fmt.weightValue(wk.kg, lbs: lbs)))
                             .foregroundStyle(accent)
                             .interpolationMethod(.monotone)
+                    }
+                    if let pick = weeks.first(where: { $0.weekStart == pickedWeek }) {
+                        PointMark(x: .value("Week", pick.weekStart), y: .value("Weight", Fmt.weightValue(pick.kg, lbs: lbs)))
+                            .foregroundStyle(accent)
+                            .symbolSize(80)
                     }
                     if let target = goal?.targetKg {
                         RuleMark(y: .value("Goal", Fmt.weightValue(target, lbs: lbs)))
@@ -219,13 +227,53 @@ struct PhysiqueGoalView: View {
                     }
                 }
                 .frame(height: 180)
+                .chartOverlay { proxy in
+                    GeometryReader { geo in
+                        // Tap a week to read its average; a tap doesn't stop the page from scrolling.
+                        Rectangle().fill(.clear).contentShape(Rectangle())
+                            .gesture(SpatialTapGesture().onEnded { v in
+                                guard let frame = proxy.plotFrame else { return }
+                                if let d: Date = proxy.value(atX: v.location.x - geo[frame].origin.x) {
+                                    pickedWeek = weeks.min { abs($0.weekStart.timeIntervalSince(d)) < abs($1.weekStart.timeIntervalSince(d)) }?.weekStart
+                                    DS.Haptics.selection()
+                                }
+                            })
+                    }
+                }
                 .padding(.vertical, DS.Space.s)
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel("Weekly average bodyweight")
                 .accessibilityValue(weeks.last.map { "Latest week \(Self.w($0.kg, lbs)) \(lbs ? "lb" : "kg")" } ?? "")
             } header: { SectionHeader(title: "Weekly average (\(lbs ? "lb" : "kg"))") }
             .listRowBackground(DS.Palette.surface)
+        } else if weeks.count == 1 {
+            Section {
+                Text("The trend line starts after a second week of weigh-ins.")
+                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            } header: { SectionHeader(title: "Weekly average (\(lbs ? "lb" : "kg"))") }
+            .listRowBackground(DS.Palette.surface)
         }
+    }
+
+    /// "182.4 lb · week of Dec 14" for the tapped week, else a hint.
+    private func trendReadout(_ weeks: [PhysiqueMath.WeekAverage], lbs: Bool) -> some View {
+        HStack {
+            if let pick = weeks.first(where: { $0.weekStart == pickedWeek }) {
+                Text("\(Self.w(pick.kg, lbs)) \(lbs ? "lb" : "kg")").font(DS.Typo.bodyEmphasis).monospacedDigit()
+                Text("week of " + pick.weekStart.formatted(.dateTime.month(.abbreviated).day()))
+                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+                Button { pickedWeek = nil } label: { Image(systemName: "xmark").font(DS.Typo.caption) }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+                    .accessibilityLabel("Clear selection")
+            } else {
+                Text("Tap a week to see its average").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                Spacer()
+            }
+        }
+        .frame(minHeight: DS.Layout.minTouch)
     }
 
     // MARK: Photos
