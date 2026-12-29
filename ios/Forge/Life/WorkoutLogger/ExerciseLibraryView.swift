@@ -16,7 +16,7 @@ struct ExerciseLibraryView: View {
     var body: some View {
         // Sorting the library and walking the history once per change of either, not on every keystroke.
         let cache = ExerciseLibraryCache.shared
-        cache.refresh(templates: model.templates, workouts: model.workouts)
+        let _ = cache.refresh(templates: model.templates, workouts: model.workouts)
         let all = cache.sorted
         let filtered = Self.filter(all, search: search, muscle: muscle)
         let recent = (search.isEmpty && muscle == nil) ? cache.recentIds.compactMap { model.templates[$0] } : []
