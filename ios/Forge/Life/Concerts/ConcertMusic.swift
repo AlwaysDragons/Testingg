@@ -171,7 +171,8 @@ enum DeezerAPI {
         var c = URLComponents(string: "https://api.deezer.com" + path)
         c?.queryItems = items
         // "+" would be read as a space ("Florence + the Machine").
-        c?.percentEncodedQuery = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let encoded = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        c?.percentEncodedQuery = encoded
         return c?.url
     }
 
@@ -256,7 +257,8 @@ enum ITunesSongs {
             URLQueryItem(name: "attribute", value: "artistTerm"),
             URLQueryItem(name: "limit", value: "25"),
         ]
-        c?.percentEncodedQuery = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        let encoded = c?.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B")
+        c?.percentEncodedQuery = encoded
         return c?.url
     }
 
