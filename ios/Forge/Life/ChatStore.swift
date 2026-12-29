@@ -294,16 +294,24 @@ final class ChatStore {
     // MARK: Sending
 
     /// Sends in a task you can stop (the stop button while a reply is pending).
+    /// A second tap before the first send has started is ignored (it used to start a second send and
+    /// take over `sendTask`, so Stop no longer stopped the first). Refused text goes back in the field.
     func submit(_ text: String) {
-        guard !isSending else { return }
-        sendTask = Task { [weak self] in await self?.send(text) }
+        guard !isSending, sendTask == nil else {
+            let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            if draft.isEmpty, !t.isEmpty { draft = t }
+            return
+        }
+        sendTask = Task { [weak self] in
+            await self?.send(text)
+            self?.sendTask = nil   // also when send returned early (empty text), so the next submit isn't blocked
+        }
     }
 
     /// Stops waiting for the reply. The request is cancelled on the phone; if the assistant had already
     /// started, its reply can still arrive and is saved to this chat.
     func stop() {
-        sendTask?.cancel()
-        sendTask = nil
+        sendTask?.cancel()   // the task clears `sendTask` when it ends
     }
 
     /// Asks again: sends the message before `m` once more (an error line is replaced).
@@ -359,7 +367,7 @@ final class ChatStore {
         let thread = threadId
         messages.append(ChatMessage(id: UUID(), role: "user", content: photo == nil ? message : "[Photo] \(message)", createdAt: sentAt))
         isSending = true
-        defer { isSending = false; sendTask = nil }
+        defer { isSending = false }   // `sendTask` is cleared by the task itself (see `submit`)
         do {
             // A new chat is saved with its first message, titled after it.
             if let thread, thread == unsavedThreadId {
