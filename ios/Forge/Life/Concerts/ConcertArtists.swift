@@ -77,7 +77,7 @@ final class ConcertArtists {
             return
         }
         if let running = tasks[k] { await running.value; return }
-        let task = Task { [weak self] in await self?.fetch(artist, key: k) }
+        let task = Task<Void, Never> { [weak self] in await self?.fetch(artist, key: k) }
         tasks[k] = task
         fetching.insert(k)
         await task.value
