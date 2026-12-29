@@ -166,6 +166,20 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
         var doneToday: Bool
         /// "week"/"month" for weekly/monthly habits (done lasts the whole period); nil = daily.
         var period: String? = nil
+        /// When a widget / Siri tap checked it off (optimistic, until the app rewrites the snapshot).
+        /// Needed because `doneToday` only counts while the snapshot is from the same period: a tap on a
+        /// snapshot written yesterday would otherwise not show as done. Nil from the app and older builds.
+        var doneOn: Date? = nil
+
+        /// Done for the day (week / month for weekly / monthly habits, Monday-start weeks) that holds `date`.
+        /// `doneToday` only counts while the snapshot was written in that same period.
+        func isDone(at date: Date, snapshotUpdated: Date, calendar: Calendar = .current) -> Bool {
+            let unit: Calendar.Component = period == "month" ? .month : period == "week" ? .weekOfYear : .day
+            var cal = calendar
+            if unit == .weekOfYear { cal.firstWeekday = 2 }
+            if let doneOn, cal.isDate(doneOn, equalTo: date, toGranularity: unit) { return true }
+            return doneToday && cal.isDate(snapshotUpdated, equalTo: date, toGranularity: unit)
+        }
     }
 
     /// A calendar event (on-device EventKit, shown calendars only). Times are absolute, so a widget can

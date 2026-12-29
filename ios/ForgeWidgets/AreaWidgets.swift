@@ -44,15 +44,24 @@ struct LawnBrosWidgetView: View {
     var body: some View {
         if snapshot.isBlank3 {
             BlankState(title: "Lawn Bros", snapshot: snapshot)
+        } else if focus == .jobs, snapshot.lawnBros != nil, snapshot.isDayStale(at: now) {
+            // "Today's jobs" written on an earlier day are that day's jobs: don't show them as today's.
+            VStack(alignment: .leading, spacing: 4) {
+                Label("Lawn Bros", systemImage: "leaf").font(.caption).foregroundStyle(accent).lineLimit(1)
+                Spacer(minLength: 0)
+                Text("Open Forge to refresh").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         } else if let lb = snapshot.lawnBros {
             let leadCount = lb.openLeads + lb.newQuotes
+            let jobsLeft = lb.jobsToday.filter { !$0.done }.count
             VStack(alignment: .leading, spacing: 6) {
                 Label("Lawn Bros", systemImage: "leaf").font(.caption).foregroundStyle(accent).lineLimit(1)
                 if family == .systemSmall {
                     Spacer(minLength: 0)
-                    Text(focus == .leads ? "\(leadCount)" : "\(lb.jobsToday.filter { !$0.done }.count)")
+                    Text(focus == .leads ? "\(leadCount)" : "\(jobsLeft)")
                         .font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
-                    Text(focus == .leads ? (leadCount == 1 ? "open lead" : "open leads") : "jobs left today")
+                    Text(focus == .leads ? (leadCount == 1 ? "open lead" : "open leads") : WidgetPlural.word(jobsLeft, "job") + " left today")
                         .font(.caption).foregroundStyle(.secondary)
                 } else if focus == .leads {
                     Text(leadCount == 0 ? "No open leads" : "\(leadCount) open \(leadCount == 1 ? "lead" : "leads")").font(.headline)
@@ -265,9 +274,12 @@ struct PayWidgetView: View {
             if let p = snapshot.paycheck, p.date >= Calendar.current.startOfDay(for: now), !snapshot.isStale(at: now) {
                 Text(money3(p.gross)).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().privacySensitive()
                     .lineLimit(1).minimumScaleFactor(0.6)
-                Text("on \(p.date.formatted(.dateTime.month(.abbreviated).day()))").font(.caption).foregroundStyle(.secondary)
+                Text(Calendar.current.isDate(p.date, inSameDayAs: now) ? "today" : "on \(p.date.formatted(.dateTime.month(.abbreviated).day()))")
+                    .font(.caption).foregroundStyle(.secondary)
             } else {
-                Text("Open Forge to refresh").font(.caption).foregroundStyle(.secondary)
+                // No paycheck at all means no Calendar access (or no YMCA pay set up), not old data.
+                Text(snapshot.paycheck == nil ? "Set up YMCA pay in Forge" : "Open Forge to refresh")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
             UpdatedLine(snapshot: snapshot, now: now)
         }

@@ -8,6 +8,9 @@ import Foundation
 enum ForgeLiveActivity {
     /// Bumped on every update so a stale "rest over" clean-up never overwrites a newer state.
     private static var revision = 0
+    /// Bumped by start and end only (updates leave it alone), so a start still ending older activities
+    /// requests its own only if no newer start or end came meanwhile.
+    private static var lifecycle = 0
 
     /// Whether a workout Live Activity is showing.
     static var isWorkoutRunning: Bool { current != nil }
@@ -19,15 +22,20 @@ enum ForgeLiveActivity {
     /// Starts the workout activity, ending any earlier one (e.g. left over from a killed app).
     static func startWorkout(title: String, startedAt: Date) {
         revision += 1
+        lifecycle += 1
+        let mine = lifecycle
         lastRestStart = nil
         lastRestEnd = nil
         lastSetsDone = nil
-        let old = Activity<WorkoutActivityAttributes>.activities
         let name = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let attrs = WorkoutActivityAttributes(title: name.isEmpty ? "Workout" : name, startedAt: startedAt)
         let state = WorkoutActivityAttributes.ContentState(exercise: nil, setsDone: 0, totalSets: 0, restEndsAt: nil)
         Task { @MainActor in
-            for a in old { await a.end(nil, dismissalPolicy: .immediate) }
+            // Read the list here, not before the Task: a second start (or an end) in between must see the
+            // activity an earlier start requested, or two banners show and one never ends.
+            for a in Activity<WorkoutActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+            // A newer start or an end came while the old ones were ending: that call wins.
+            guard lifecycle == mine else { return }
             guard ActivityAuthorizationInfo().areActivitiesEnabled, LiveActivityPrefs.isOn(.workout) else { return }
             _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
         }
@@ -80,15 +88,16 @@ enum ForgeLiveActivity {
         }
     }
 
-    /// Ends every workout activity (finish or discard).
+    /// Ends every workout activity (finish or discard). Bumping `revision` also stops a start that is
+    /// still ending older activities from requesting a new one afterwards (`lifecycle`).
     static func endWorkout() {
         revision += 1
+        lifecycle += 1
         lastRestStart = nil
         lastRestEnd = nil
         lastSetsDone = nil
-        let all = Activity<WorkoutActivityAttributes>.activities
-        Task {
-            for a in all { await a.end(nil, dismissalPolicy: .immediate) }
+        Task { @MainActor in
+            for a in Activity<WorkoutActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
         }
     }
 }

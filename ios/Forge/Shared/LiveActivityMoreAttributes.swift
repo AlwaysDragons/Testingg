@@ -114,12 +114,27 @@ enum LiveActivityText {
 
     /// "h:mm a" in the phone's time zone.
     static func time(_ d: Date, calendar: Calendar = .current) -> String {
+        timeFormatter(calendar).string(from: d)
+    }
+
+    /// One formatter per calendar + time zone: Live Activity and widget renders call `time` several times
+    /// each, and building a DateFormatter every time is slow. Formatting with a shared DateFormatter is
+    /// thread-safe; the cache itself is guarded by a lock.
+    private static let formatterLock = NSLock()
+    private static var formatters: [String: DateFormatter] = [:]
+    private static func timeFormatter(_ calendar: Calendar) -> DateFormatter {
+        let key = "\(calendar.identifier)|\(calendar.timeZone.identifier)"
+        formatterLock.lock()
+        defer { formatterLock.unlock() }
+        if let f = formatters[key] { return f }
         let f = DateFormatter()
         f.calendar = calendar
         f.timeZone = calendar.timeZone
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "h:mm a"
-        return f.string(from: d)
+        if formatters.count > 8 { formatters.removeAll() }
+        formatters[key] = f
+        return f
     }
 
     /// The event's subtitle: "Room 204 · 10:00–10:50 AM" style, without the location when there is none.

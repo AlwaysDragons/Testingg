@@ -122,8 +122,11 @@ extension WidgetAction {
                 s.tasks?[i].due = until
             }
         case .logHabit:
-            if let i = s.habits.firstIndex(where: { $0.id.lowercased() == target?.lowercased() }), !s.habits[i].doneToday {
+            // Not "!doneToday": a snapshot from yesterday can still say done, and today's tap must show.
+            if let i = s.habits.firstIndex(where: { $0.id.lowercased() == target?.lowercased() }),
+               !s.habits[i].isDone(at: now, snapshotUpdated: s.updated, calendar: calendar) {
                 s.habits[i].doneToday = true
+                s.habits[i].doneOn = now
                 s.habitsLeft = max(0, s.habitsLeft - 1)
             }
         case .addWater:

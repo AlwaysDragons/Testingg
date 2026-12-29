@@ -162,3 +162,16 @@ extension WidgetSnapshot.NutritionToday {
                   imperial: try c.decodeIfPresent(Bool.self, forKey: .imperial) ?? false)
     }
 }
+
+/// "1 reminder" / "2 reminders" for widget and Live Activity text. The app's `SiriSpeech.count` isn't
+/// in the widget extension or Watch targets, so this one lives with the snapshot.
+enum WidgetPlural {
+    static func count(_ n: Int, _ word: String, plural: String? = nil) -> String {
+        "\(n) \(n == 1 ? word : (plural ?? word + "s"))"
+    }
+
+    /// Just the word for `n` ("job" / "jobs"), for lines where the number is drawn separately.
+    static func word(_ n: Int, _ word: String, plural: String? = nil) -> String {
+        n == 1 ? word : (plural ?? word + "s")
+    }
+}

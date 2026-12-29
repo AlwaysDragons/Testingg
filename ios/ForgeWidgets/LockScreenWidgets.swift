@@ -51,7 +51,7 @@ struct TasksLeftView: View {
                     Text("left").font(.system(size: 9))
                 }
             }
-            .accessibilityLabel(left.map { "\($0) tasks left today" } ?? "Tasks not up to date")
+            .accessibilityLabel(left.map { WidgetPlural.count($0, "task") + " left today" } ?? "Tasks not up to date")
         }
     }
 }
@@ -130,7 +130,7 @@ struct WorkoutsWeekView: View {
         switch family {
         case .accessoryInline:
             if let w {
-                Text(w.target.map { "\(w.done) of \($0) workouts" } ?? "\(w.done) workouts this week")
+                Text(w.target.map { "\(w.done) of \($0) workouts" } ?? WidgetPlural.count(w.done, "workout") + " this week")
             } else {
                 Text("Workouts: open Forge")
             }

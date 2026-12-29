@@ -47,7 +47,7 @@ enum LiveActivityFormat {
     /// "3/12 sets", clamped so done never shows above total or below zero. "No sets" with nothing planned.
     static func setsLabel(done: Int, total: Int) -> String {
         let t = max(0, total)
-        guard t > 0 else { return done > 0 ? "\(max(0, done)) sets" : "No sets" }
+        guard t > 0 else { return done > 0 ? (done == 1 ? "1 set" : "\(done) sets") : "No sets" }
         return "\(min(max(0, done), t))/\(t) sets"
     }
 

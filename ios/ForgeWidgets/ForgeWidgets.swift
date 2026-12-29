@@ -138,7 +138,7 @@ struct TodayWidgetView: View {
     private var counts: String {
         var parts = ["\(snapshot.dueToday) due"]
         if snapshot.overdue > 0 { parts.append("\(snapshot.overdue) overdue") }
-        if snapshot.remindersDue > 0 { parts.append("\(snapshot.remindersDue) reminders") }
+        if snapshot.remindersDue > 0 { parts.append(WidgetPlural.count(snapshot.remindersDue, "reminder")) }
         return parts.joined(separator: " · ")
     }
 
@@ -453,14 +453,9 @@ struct HabitsWidgetView: View {
     let snapshot: WidgetSnapshot
     var day = Date()
 
-    /// "Done today" from a snapshot written on an earlier day is stale: show the habit as open again.
-    private func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
-        let unit: Calendar.Component = h.period == "month" ? .month : h.period == "week" ? .weekOfYear : .day
-        // Monday-start weeks, like the app and the server's streaks.
-        var cal = Calendar.current
-        if unit == .weekOfYear { cal.firstWeekday = 2 }
-        return h.doneToday && cal.isDate(snapshot.updated, equalTo: day, toGranularity: unit)
-    }
+    /// "Done today" from a snapshot written on an earlier day is stale: show the habit as open again
+    /// (a tap made today still shows as done; see `Habit.isDone`).
+    private func isDone(_ h: WidgetSnapshot.Habit) -> Bool { h.isDone(at: day, snapshotUpdated: snapshot.updated) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
