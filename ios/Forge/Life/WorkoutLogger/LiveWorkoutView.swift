@@ -352,6 +352,7 @@ enum LiveField: Hashable { case weight, reps, duration, distance }
 /// "1   140 × 10    Last 140 × 12   ◯". Tap the row to select it; tap the circle to log it in one tap
 /// (or, when done, to select it for a correction).
 struct LiveSetRow: View {
+    static let checkSize: CGFloat = 56
     let set: LoggedSet
     let label: String
     let mode: LoggedExerciseMode
@@ -395,9 +396,10 @@ struct LiveSetRow: View {
 
             Button(action: onCheck) {
                 Image(systemName: set.done ? "checkmark.circle.fill" : "circle")
-                    .font(.title2.weight(.medium))
+                    .font(.title.weight(.medium))
                     .foregroundStyle(set.done ? LiveWorkoutStyle.accent : DS.Palette.secondary)
-                    .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                    // 56 pt: the one-tap log target, easy to hit with a sweaty thumb.
+                    .frame(width: LiveSetRow.checkSize, height: LiveSetRow.checkSize)
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
