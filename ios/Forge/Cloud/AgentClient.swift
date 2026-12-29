@@ -15,7 +15,14 @@ struct AgentClient {
         var created: [CreatedRow]? = nil
         /// Web pages the reply used (Claude web search). Nil from a server without web search.
         var sources: [ChatSource]? = nil
+        /// Charts the reply attached (`show_chart`; Life/Chat/ChatCharts.swift). Nil from an older server.
+        var charts: [ChatChartSpec]? = nil
+        /// Up to 3 short tap-to-send follow-ups (cut off the reply's last line on the server). Nil from an older server.
+        var followUps: [String]? = nil
     }
+
+    /// The ai-agent function's MAX_DEVICE_CONTEXT_CHARS (12,000 since AI round 3; an older deployment cuts at 4,000).
+    static let maxDeviceContext = 12_000
 
     /// A result card under a reply: what kind of row, what happened to it, its title and its own time.
     struct ChangeCard: Codable, Hashable, Sendable {
@@ -97,8 +104,8 @@ struct AgentClient {
     func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil, image: Data? = nil) async throws -> Reply {
         var fields: [String: JSONValue] = ["message": .string(message)]
         if let threadId { fields["thread_id"] = .string(threadId.uuidString.lowercased()) }
-        // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the reminder counts come last and must fit.
-        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = .string(String(deviceContext.prefix(4000))) }
+        // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the 3-week look-ahead comes last, so it is what a cut trims.
+        if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = .string(String(deviceContext.prefix(Self.maxDeviceContext))) }
         if let image { fields["image"] = .object(["media_type": .string("image/jpeg"), "data": .string(image.base64EncodedString())]) }
         let body = try JSONEncoder().encode(fields)
         // Edge Functions can run ~150 s; a long multi-tool turn shouldn't time out on the phone first.

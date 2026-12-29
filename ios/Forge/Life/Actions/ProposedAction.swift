@@ -30,6 +30,10 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         // Gmail (Life/Gmail): a draft saved in your Gmail, or an email sent, only after Confirm.
         case gmailDraftCreate = "gmail.draft.create"
         case gmailSend = "gmail.send"
+        // Concerts and packages (Life/Chat/AppActions.swift): the app's own stores, after Confirm.
+        case concertDecide = "concert.decide"
+        case ordersUpdate = "orders.update"
+        case ordersAdd = "orders.add"
 
         var isHevy: Bool { rawValue.hasPrefix("hevy.") }
         var isLawnBros: Bool { rawValue.hasPrefix("lawnbros.") }
@@ -100,6 +104,9 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .lbDraftMessage: return "Open a drafted message (you press send)"
         case .gmailDraftCreate: return "Save a Gmail draft"
         case .gmailSend: return "Send this email?"
+        case .concertDecide: return "Answer a concert"
+        case .ordersUpdate: return "Change a package"
+        case .ordersAdd: return "Track a package"
         }
     }
 
@@ -140,6 +147,9 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .lbDraftMessage: return "square.and.pencil"
         case .gmailDraftCreate: return "envelope"
         case .gmailSend: return "paperplane"
+        case .concertDecide: return "music.note"
+        case .ordersUpdate: return string("action") == "delete" ? "trash" : "shippingbox"
+        case .ordersAdd: return "shippingbox"
         case .lbJobDelete, .lbQuoteDelete, .lbLeadDelete, .lbReviewDelete: return "trash"
         case .lbJobUpsert, .lbJobStatus, .lbJobRepeat, .lbMarkPastDone, .lbQuoteAdd, .lbQuoteUpdate, .lbLeadStage,
              .lbLeadTest, .lbCustomerOneTime, .lbReviewUpsert, .lbGoalSet:
@@ -180,6 +190,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
             return body.count > 140 ? String(body.prefix(139)) + "…" : body
         case .gmailDraftCreate, .gmailSend:
             return GmailCardText.detail(self)
+        case .concertDecide, .ordersUpdate, .ordersAdd:
+            return AppActions.detail(self)
         case .lbJobUpsert:
             var parts: [String] = []
             if let s = string("service") { parts.append(s) }
@@ -254,6 +266,8 @@ enum UndoToken: Hashable, Sendable {
     case lawnBros(LBUndo)
     /// A Gmail draft this app just saved: delete it.
     case gmailDraft(id: String)
+    /// A concert or package change (Life/Chat/AppActions.swift).
+    case app(AppUndo)
 }
 
 /// How to reverse a confirmed Lawn Bros proposal (only where the store makes it cheap).
