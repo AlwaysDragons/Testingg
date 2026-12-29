@@ -88,6 +88,13 @@ enum ForgeLiveActivity {
         }
     }
 
+    /// Ends a workout banner left behind with no workout being logged (Forge was killed between finishing
+    /// and ending it, or the workout was finished on another path). Called on every widget snapshot write.
+    static func endOrphan(workoutActive: Bool) {
+        guard !workoutActive, isWorkoutRunning else { return }
+        endWorkout()
+    }
+
     /// Ends every workout activity (finish or discard). Bumping `revision` also stops a start that is
     /// still ending older activities from requesting a new one afterwards (`lifecycle`).
     static func endWorkout() {

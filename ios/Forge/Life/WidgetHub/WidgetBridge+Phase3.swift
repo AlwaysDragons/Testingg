@@ -17,6 +17,7 @@ extension WidgetBridge {
         WidgetActionSync.shared.start()
         ShiftActivityController.shared.refresh(s.shifts ?? [], now: now)
         Task { await LawnJobTimer.shared.endOrphanedActivities() }
+        ForgeLiveActivity.endOrphan(workoutActive: WorkoutSession.shared.isActive)   // workout banner with no workout
         LiveActivityHub.refresh(store: store, shifts: s.shifts ?? [], now: now)   // packages, route day, next event
         return PendingActions.load().overlay(s, now: now)
     }
