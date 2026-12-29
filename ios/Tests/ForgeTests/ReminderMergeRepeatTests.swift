@@ -42,3 +42,17 @@ final class ReminderMergeRepeatTests: XCTestCase {
         XCTAssertFalse(ReminderMerge.repeatDiffers(row("RRULE:FREQ=WEEKLY;BYDAY=FR,MO"), apple("FREQ=WEEKLY;BYDAY=MO,FR")))
     }
 }
+
+/// Repeat stepping for long-overdue reminders.
+final class SimpleRRuleJumpTests: XCTestCase {
+    func testLongOverdueDailyLandsOnNextOccurrenceAfterNow() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "America/New_York")!
+        let start = cal.date(from: DateComponents(year: 2005, month: 3, day: 1, hour: 7))!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 23, hour: 10))!
+        let next = SimpleRRule(freq: .daily).next(after: start, now: now, calendar: cal)
+        XCTAssertEqual(next, cal.date(from: DateComponents(year: 2026, month: 12, day: 24, hour: 7)))
+        let monthly = SimpleRRule(freq: .monthly).next(after: cal.date(from: DateComponents(year: 2026, month: 1, day: 31, hour: 9))!, now: now, calendar: cal)
+        XCTAssertEqual(monthly, cal.date(from: DateComponents(year: 2026, month: 12, day: 31, hour: 9)))
+    }
+}
