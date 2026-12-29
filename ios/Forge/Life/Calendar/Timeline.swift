@@ -74,10 +74,7 @@ enum Timeline {
     /// `ids`: tag each event with its short id ("[ev-3fa9c1]", `CalendarShortId`) so the chat can propose changing it.
     static func context(events: [CalEvent], now: Date = Date(), calendar: Calendar = .current, ids: Bool = false) -> String {
         let todays = events.filter { calendar.isDate($0.start, inSameDayAs: now) || ($0.start < now && $0.end > now) }.sorted { $0.start < $1.start }
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = calendar.timeZone
-        f.dateFormat = "h:mm a"
+        let f = FormatterCache.posix("h:mm a", calendar: calendar)
         let list = todays.prefix(12).map { e -> String in
             let text = e.isAllDay ? "\(e.title) (all day)" : "\(f.string(from: e.start))-\(f.string(from: e.end)) \(e.title)"
             return ids && !e.id.hasPrefix("lawnbros:") ? "\(text) [\(CalendarShortId.make(e.id))]" : text
@@ -92,14 +89,8 @@ enum Timeline {
 
     /// The next few days' events with their short ids, for "move Friday's dentist" (nil when there are none).
     static func upcomingLine(events: [CalEvent], limit: Int = 8, calendar: Calendar = .current) -> String? {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.timeZone = calendar.timeZone
-        f.dateFormat = "EEE MMM d h:mm a"
-        let day = DateFormatter()
-        day.locale = Locale(identifier: "en_US_POSIX")
-        day.timeZone = calendar.timeZone
-        day.dateFormat = "EEE MMM d"
+        let f = FormatterCache.posix("EEE MMM d h:mm a", calendar: calendar)
+        let day = FormatterCache.posix("EEE MMM d", calendar: calendar)
         var seen = Set<String>()
         let list = events.sorted { $0.start < $1.start }.filter { seen.insert($0.id).inserted }.prefix(limit).map { e -> String in
             let title = e.title.count > 40 ? String(e.title.prefix(39)) + "…" : e.title

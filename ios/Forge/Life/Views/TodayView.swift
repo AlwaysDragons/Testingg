@@ -86,6 +86,8 @@ struct TodayView: View {
         let openItems = visibleItems.filter { !$0.isDone && !$0.isHabit && $0.dueDate != nil }
         let itemGroups = Summaries.group(openItems, now: now)
         let overdueItems = itemGroups.first { $0.0 == .overdue }?.1 ?? []
+        // Built once per minute tick and shared by Now/Next and Later (it reads every event, to-do and reminder).
+        let day = useTimeline ? timelineDay(now: now, reminders: reminders) : TodayLayout.Day()
         List {
             SignInNotice(title: "Sign in to see your day", message: "Tasks, reminders and habits come from your account. Set up Cloud sync first.")
             checkinPrompt(now: now)
@@ -93,7 +95,7 @@ struct TodayView: View {
 
             ConflictBannerSection(reminders: reminders)   // reminders during a shift / class / event (ConflictViews)
             // 1. Now / Next comes first (timeline on), then a compact Overdue section.
-            if useTimeline { nowNextSection(now: now, reminders: reminders) }
+            if useTimeline { nowNextSection(now: now, day: day) }
 
             // 2. Overdue
             if !overdueReminders.isEmpty || !overdueItems.isEmpty {
@@ -131,7 +133,7 @@ struct TodayView: View {
             }
 
             if useTimeline {
-                timelineSections(now: now, reminders: reminders)
+                timelineSections(now: now, day: day)
             } else {
                 plainToday(now: now, reminders: reminders, groups: itemGroups)
             }
@@ -167,8 +169,7 @@ struct TodayView: View {
 
     /// Now / Next, under a "now" line: the first section on Today.
     @ViewBuilder
-    private func nowNextSection(now: Date, reminders: [Reminder]) -> some View {
-        let day = timelineDay(now: now, reminders: reminders)
+    private func nowNextSection(now: Date, day: TodayLayout.Day) -> some View {
         Section {
             nowLine(now)
             if day.nowNext.isEmpty && day.later.isEmpty && day.anytime.isEmpty {
@@ -212,8 +213,7 @@ struct TodayView: View {
     }
 
     @ViewBuilder
-    private func timelineSections(now: Date, reminders: [Reminder]) -> some View {
-        let day = timelineDay(now: now, reminders: reminders)
+    private func timelineSections(now: Date, day: TodayLayout.Day) -> some View {
         // 3. The rest of today, with free gaps between.
         if !day.later.isEmpty || !day.anytime.isEmpty {
             Section {
