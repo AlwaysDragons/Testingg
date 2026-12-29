@@ -103,20 +103,31 @@ final class EverydayStore {
 
     // MARK: Check-ins
 
-    /// Morning before 15:00, evening after.
+    /// Hours after midnight that still belong to the previous evening (a 1 AM check-in is last night's).
+    nonisolated static let lateNightHours = 0..<4
+
+    /// Morning from 4 AM until 15:00, evening after (and until 4 AM, as last night's).
     nonisolated static func currentType(now: Date = Date(), calendar: Calendar = .current) -> String {
-        calendar.component(.hour, from: now) < 15 ? "morning" : "evening"
+        let h = calendar.component(.hour, from: now)
+        return lateNightHours.contains(h) || h >= 15 ? "evening" : "morning"
+    }
+
+    /// The day a check-in counts for: an evening check-in after midnight is the previous day's.
+    nonisolated static func checkinDay(type: String, now: Date = Date(), calendar: Calendar = .current) -> Date {
+        guard type == "evening", lateNightHours.contains(calendar.component(.hour, from: now)),
+              let y = calendar.date(byAdding: .day, value: -1, to: now) else { return now }
+        return y
     }
 
     func checkin(type: String, on day: Date = Date()) -> Checkin? {
-        let d = LifeCoding.dayString(day)
+        let d = LifeCoding.dayString(Self.checkinDay(type: type, now: day))
         return checkins.first { $0.date == d && $0.type == type }
     }
 
     @discardableResult
     func submitCheckin(type: String, mood: Int?, energy: Int?, wins: String?, notes: String?) async -> Bool {
         guard let client else { lastError = "Sign in (Settings → Cloud sync) to save this."; return false }
-        var p: [String: JSONValue] = ["type": .string(type), "date": .string(LifeCoding.dayString(Date()))]
+        var p: [String: JSONValue] = ["type": .string(type), "date": .string(LifeCoding.dayString(Self.checkinDay(type: type)))]
         if let mood { p["mood"] = .int(mood) }
         if let energy { p["energy"] = .int(energy) }
         if let wins, !wins.isEmpty { p["wins"] = .string(wins) }

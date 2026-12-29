@@ -67,11 +67,7 @@ enum WeeklyReviewSaved {
         var g = Calendar(identifier: .gregorian)
         g.timeZone = calendar.timeZone
         guard let start = date(week, calendar: calendar), let end = g.date(byAdding: .day, value: 6, to: start) else { return "Week of " + week }
-        let f = DateFormatter()
-        f.calendar = g
-        f.timeZone = g.timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "MMM d"
+        let f = FormatterCache.posix("MMM d", calendar: g)
         let sameMonth = g.component(.month, from: start) == g.component(.month, from: end)
         var label = f.string(from: start) + " – " + (sameMonth ? String(g.component(.day, from: end)) : f.string(from: end))
         let year = g.component(.year, from: end)
