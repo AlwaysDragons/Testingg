@@ -61,7 +61,6 @@ struct GymNextWorkoutCard: View {
     @State private var showRoutines = false
 
     var body: some View {
-        let session = WorkoutSession.shared
         let rec = GymPlan.recommended(model: model)
         let lbs = model.useLbs
         Section {
@@ -91,26 +90,7 @@ struct GymNextWorkoutCard: View {
                         }
                     }
                 }
-                if let w = session.workout {
-                    Button { session.isPresented = true } label: {
-                        Label("Resume \(WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle))", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.dsPrimary(accent))
-                } else {
-                    Button {
-                        if let rec { session.start(from: rec) } else { session.startEmpty(lbs: lbs) }
-                    } label: {
-                        Label(rec?.startTitle ?? "Start workout", systemImage: "play.fill")
-                    }
-                    .buttonStyle(.dsPrimary(accent))
-                    HStack(spacing: DS.Space.s) {
-                        Button("Other routine") { showRoutines = true }
-                            .buttonStyle(DSButtonStyle(kind: .secondary, color: accent, fullWidth: true))
-                            .disabled(!model.hasHevy)
-                        Button("Empty workout") { session.startEmpty(lbs: lbs) }
-                            .buttonStyle(DSButtonStyle(kind: .secondary, color: accent, fullWidth: true))
-                    }
-                }
+                GymStartButtons(rec: rec, lbs: lbs, accent: accent, showRoutines: $showRoutines)
             }
             .padding(.vertical, DS.Space.s)
         }
@@ -134,6 +114,40 @@ struct GymNextWorkoutCard: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel(item.title + ". " + (GymPlan.plannedText(item, lbs: lbs).map { "Planned \($0). " } ?? "")
                             + (item.lastText.map { "Last time \($0)" } ?? ""))
+    }
+}
+
+/// Start / Resume. Its own view so only these buttons follow the running workout: the card above (and its
+/// plan, which walks the whole history) no longer recomputes on every set you log.
+struct GymStartButtons: View {
+    @Environment(AppModel.self) private var model
+    let rec: RecommendedWorkout?
+    let lbs: Bool
+    let accent: Color
+    @Binding var showRoutines: Bool
+
+    var body: some View {
+        let session = WorkoutSession.shared
+        if let w = session.workout {
+            Button { session.isPresented = true } label: {
+                Label("Resume \(WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle))", systemImage: "play.fill")
+            }
+            .buttonStyle(.dsPrimary(accent))
+        } else {
+            Button {
+                if let rec { session.start(from: rec) } else { session.startEmpty(lbs: lbs) }
+            } label: {
+                Label(rec?.startTitle ?? "Start workout", systemImage: "play.fill")
+            }
+            .buttonStyle(.dsPrimary(accent))
+            HStack(spacing: DS.Space.s) {
+                Button("Other routine") { showRoutines = true }
+                    .buttonStyle(DSButtonStyle(kind: .secondary, color: accent, fullWidth: true))
+                    .disabled(!model.hasHevy)
+                Button("Empty workout") { session.startEmpty(lbs: lbs) }
+                    .buttonStyle(DSButtonStyle(kind: .secondary, color: accent, fullWidth: true))
+            }
+        }
     }
 }
 
