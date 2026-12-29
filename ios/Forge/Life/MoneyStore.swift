@@ -122,15 +122,44 @@ enum Savings {
 
 extension String {
     var nilIfBlank: String? { trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : self }
-    /// A typed amount ("12,50" or "12.5") when it is a real number above zero (no "nan", "inf" or negatives).
+    /// A typed amount ("12,50", "12.5", "$1,200") when it is a real number above zero (no "nan", "inf" or negatives).
     var positiveNumber: Double? {
-        guard let v = Double(trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), v.isFinite, v > 0 else { return nil }
+        guard let v = AmountText.number(self), v > 0 else { return nil }
         return v
     }
     /// A typed non-zero real number, negatives allowed (savings withdrawals). No "nan" or "inf".
     var nonZeroNumber: Double? {
-        guard let v = Double(trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")), v.isFinite, v != 0 else { return nil }
+        guard let v = AmountText.number(self), v != 0 else { return nil }
         return v
+    }
+}
+
+/// Reads a typed amount the way people type it: "$12.50", "12,50", "1,200", "1,200.50", "1.200,50", "-20".
+enum AmountText {
+    static func number(_ raw: String) -> Double? {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        for sym in ["$", "€", "£", "USD", "usd", " ", "\u{00A0}", "\u{202F}"] { s = s.replacingOccurrences(of: sym, with: "") }
+        guard !s.isEmpty else { return nil }
+        var negative = false
+        if s.hasPrefix("-") || s.hasPrefix("−") { negative = true; s.removeFirst() }
+        guard !s.isEmpty, s.allSatisfy({ $0.isASCII && ($0.isNumber || $0 == "." || $0 == ",") }) else { return nil }
+        let lastComma = s.lastIndex(of: ","), lastDot = s.lastIndex(of: ".")
+        let normalized: String
+        switch (lastComma, lastDot) {
+        case let (c?, d?):
+            // Both: the one that comes last is the decimal mark.
+            normalized = c > d ? s.replacingOccurrences(of: ".", with: "").replacingOccurrences(of: ",", with: ".")
+                               : s.replacingOccurrences(of: ",", with: "")
+        case let (c?, nil):
+            let groups = s.split(separator: ",", omittingEmptySubsequences: false)
+            let after = s[s.index(after: c)...]
+            let thousands = groups.count > 2 || (after.count == 3 && !(groups.first ?? "").isEmpty && groups.first != "0")
+            normalized = thousands ? s.replacingOccurrences(of: ",", with: "") : s.replacingOccurrences(of: ",", with: ".")
+        default:
+            normalized = s
+        }
+        guard let v = Double(normalized), v.isFinite else { return nil }
+        return negative ? -v : v
     }
 }
 

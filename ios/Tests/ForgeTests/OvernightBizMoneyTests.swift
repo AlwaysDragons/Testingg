@@ -152,4 +152,30 @@ final class OvernightBizMoneyTests: XCTestCase {
         XCTAssertEqual(LawnBrosLogic.priceField(-5), "0")
         XCTAssertEqual(LawnBrosLogic.amount(LawnBrosLogic.priceField(42.5)), 42.5, accuracy: 0.0001)
     }
+
+    // MARK: Money
+
+    func testTypedAmounts() {
+        XCTAssertEqual(AmountText.number("12.50"), 12.5)
+        XCTAssertEqual(AmountText.number("12,50"), 12.5)
+        XCTAssertEqual(AmountText.number("$1,200"), 1200, "a thousands comma isn't a decimal")
+        XCTAssertEqual(AmountText.number("1,200.50"), 1200.5)
+        XCTAssertEqual(AmountText.number("1.200,50"), 1200.5)
+        XCTAssertEqual(AmountText.number("0,500"), 0.5)
+        XCTAssertEqual(AmountText.number(" -20 "), -20)
+        XCTAssertNil(AmountText.number("abc"))
+        XCTAssertNil(AmountText.number("nan"))
+        XCTAssertNil(AmountText.number(""))
+        XCTAssertEqual("$8.99".positiveNumber, 8.99)
+        XCTAssertNil("-5".positiveNumber)
+        XCTAssertEqual("-5".nonZeroNumber, -5)
+    }
+
+    func testBudgetRing() {
+        XCTAssertEqual(MoneyRing.fraction(spent: 50, budget: 200), 0.25, accuracy: 0.0001)
+        XCTAssertEqual(MoneyRing.fraction(spent: 300, budget: 200), 1)
+        XCTAssertEqual(MoneyRing.fraction(spent: 10, budget: 0), 1, "spending with a zero budget reads as full, not empty")
+        XCTAssertEqual(MoneyRing.percentText(spent: 300, budget: 200), "150%")
+        XCTAssertEqual(MoneyRing.percentText(spent: 5, budget: 0), "—")
+    }
 }
