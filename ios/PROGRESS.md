@@ -490,3 +490,15 @@ Claude Duet (a scheduled Claude task, ~4:47 PM Central) finds shows near Birming
 - **Assistant**: one device-context line ("Concerts (from Claude Duet): 3 pending (next: Hozier · Oak Mountain · Sat, recommended); going: …") and the `list_concerts` tool.
 - Tests: `ConcertsTests` (decoding songs jsonb + tolerant rows, filters/sorting, iTunes URL + response fixture, decision and songs payloads, formatting, summary/assistant line, widget row text, glance expiry, deep link / widget kind / settings search).
 - **Manual steps (need your OK)**: apply `20261027000036_concerts.sql`; redeploy `ai-agent` and `forge-mcp`; then paste `ios/CONCERTS-MCP.md` into Claude Duet. Until the migration is applied the page shows "Couldn't load concerts" and nothing else changes.
+
+## Overnight: gym & health
+Bugs fixed (tests in `Tests/ForgeTests/OvernightGymHealthTests.swift`):
+- False "Heaviest weight" / "Best est. 1RM" records when re-logging last time's weight in lb (225 lb = 102.0583 kg in Hevy, typed again = 102.06 kg). Records now need > 0.05 kg (`WorkoutLogMath.prToleranceKg`).
+- Sleep: a segment ending before midnight (woke briefly at 11:50 pm) was counted as the previous day's night. Nights now turn over at 6 pm (`SleepNight.wakeDay`), used by `HealthKitManager.sleepHours` (one line) and the time-in-bed fallback. Hours stay real elapsed time across DST.
+- Saving a workout while a foreground sync was running skipped the refresh, so the saved workout, "Last" values and the next plan stayed stale until the next sync. Now waits for that sync (up to 30 s), in the background: "Saved" shows as soon as Hevy has it.
+- Finish: a second Save/Retry tap during a save could show a false "Not in Hevy yet".
+- Lift chart: the drag gesture captured vertical scrolls over the chart; now tap to inspect. One session shows as a dot.
+- Snap food: a failed capture or a picked photo that wouldn't load failed silently; now says so. Retake reset the "already written" list only on success, so a new meal could skip its protein after an earlier partial failure.
+Improvements: 56 pt set check button; AI meal numbers labelled "Meal (estimate)" with an edit hint; physique trend tap-to-read + one-week message; Gym Today no longer recomputes the plan on every logged set (Start/Resume buttons split into `GymStartButtons`); exercise library sorts once (`ExerciseLibraryCache`).
+Already correct, left as is: rest timer is Date-based and persisted (survives lock and relaunch), resume after kill, exactly-once Hevy upload (try counted on disk, dedupe check on retries), incremental Hevy sync.
+Needs a real iPhone: chart tap vs scroll feel, 56 pt row layout at large Dynamic Type, camera failure messages, sleep numbers on a night with a pre-midnight wake.
