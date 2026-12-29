@@ -67,11 +67,7 @@ final class BriefingService {
     nonisolated static func statusLine(createdAt: Date?, failedAt: Date?, calendar: Calendar = .current) -> String? {
         let failed = failedAt != nil
         guard let createdAt else { return failed ? "Couldn't refresh" : nil }
-        let f = DateFormatter()
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "h:mm a"
+        let f = FormatterCache.posix("h:mm a", calendar: calendar)   // Home asks on every redraw
         return "Updated \(f.string(from: createdAt))" + (failed ? " · couldn't refresh" : "")
     }
 

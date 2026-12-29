@@ -99,6 +99,7 @@ final class ChatStore {
     func connect(_ client: SupabaseClient?) async {
         self.client = client
         if client == nil {
+            sendTask?.cancel()   // signed out mid-reply: don't add it to the next account's chat
             messages = []; threads = []; threadsAvailable = false; threadId = nil; unsavedThreadId = nil
             drafts.reset(); draft = ""
             return
