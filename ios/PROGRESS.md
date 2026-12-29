@@ -490,3 +490,16 @@ Claude Duet (a scheduled Claude task, ~4:47 PM Central) finds shows near Birming
 - **Assistant**: one device-context line ("Concerts (from Claude Duet): 3 pending (next: Hozier · Oak Mountain · Sat, recommended); going: …") and the `list_concerts` tool.
 - Tests: `ConcertsTests` (decoding songs jsonb + tolerant rows, filters/sorting, iTunes URL + response fixture, decision and songs payloads, formatting, summary/assistant line, widget row text, glance expiry, deep link / widget kind / settings search).
 - **Manual steps (need your OK)**: apply `20261027000036_concerts.sql`; redeploy `ai-agent` and `forge-mcp`; then paste `ios/CONCERTS-MCP.md` into Claude Duet. Until the migration is applied the page shows "Couldn't load concerts" and nothing else changes.
+
+## Overnight: widgets (agent "n-widgets")
+Bugs fixed:
+- Habit tapped on a widget whose snapshot was written yesterday didn't show as done (and a "done" from yesterday blocked the tap's optimistic update). `Habit.doneOn` + `Habit.isDone(at:snapshotUpdated:)` (WidgetShared.swift), used by the Habits widget, queued taps and Siri `HabitActions`.
+- Lawn Bros widget "Today's jobs" showed yesterday's jobs after midnight: now "Open Forge to refresh" until the app rewrites.
+- Plurals: "1 reminders" (Today), "1 workouts this week", "1 tasks left" (VoiceOver), "1 jobs left today", "1 sets". New `WidgetPlural` (Shared, widget + Watch safe).
+- YMCA pay widget said "Open Forge to refresh" when pay simply isn't set up; now "Set up YMCA pay in Forge", and "today" on payday.
+- Tasks widget: an overdue reminder from an earlier day showed a bare time ("3:00 PM") that read as today; now "Yesterday" / "Jan 12".
+- Workout Live Activity: a second start (or an end) right after a start could leave two banners, one that never ended. Start/end now share a `lifecycle` counter; orphaned workout banners (no workout being logged) end on the next snapshot write.
+- Workout Live Activity tap opened the Gym page; it now opens the live workout (`forge://workout`, Gym when none is running).
+Speed: Live Activity / widget time text reuses one DateFormatter per time zone.
+Added: Lock Screen rectangular sizes for Water and Workouts this week; VoiceOver labels for Quick capture and the workouts circle.
+Tests: Tests/ForgeTests/OvernightWidgetsTests.swift.
