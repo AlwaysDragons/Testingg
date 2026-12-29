@@ -52,15 +52,19 @@ struct HomeView: View {
                         // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
                         TimelineView(.everyMinute) { context in
                             VStack(alignment: .leading, spacing: DS.Space.l) {
-                                let top = topActions
+                                // Built once per redraw: the card, its facts and the Smart order all read the same tasks
+                                // (each used to rebuild them from every item and reminder).
+                                let tasks = todayTasks
+                                let top = topActions(tasks)
                                 RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
-                                             detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts, actions: top,
+                                             detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts(tasks), actions: top,
                                              tomorrow: tomorrowLine, calmLine: calendarOn ? "Free the rest of today" : "Nothing urgent",
                                              onTap: openAction)
                                 if editing {
                                     HomeEditBar(editing: $editing) { showGallery = true }
                                 }
-                                let home = homeEntries
+                                let home = homeEntries(tasks)
+                                let wide = areaWide
                                 let entries = home.entries
                                 let empty = home.empty
                                 if entries.isEmpty && !editing {
@@ -68,8 +72,8 @@ struct HomeView: View {
                                                  message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
                                         .dsCard()
                                 } else {
-                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: top.reduce(into: Set<String>()) { $0.formUnion($1.covered) }, areaWide: areaWide, now: context.date,
-                                                   open: openRoute, configure: { configuring = $0 }) { id in areaTile(id) }
+                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: top.reduce(into: Set<String>()) { $0.formUnion($1.covered) }, areaWide: wide, now: context.date,
+                                                   open: openRoute, configure: { configuring = $0 }) { id in areaTile(id, wide: wide) }
                                 }
                                 if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                             }
@@ -278,7 +282,6 @@ struct HomeView: View {
                                    metric: "all", now: Date(), calendar: .current, limit: 50)
     }
 
-    private var overdueTasks: [WidgetTask] { todayTasks.rows.filter(\.isOverdue) }
 
     private var gymArea: Area? { store.areas.first(where: { $0.kind == "gym" }) }
     // Face ID-locked Gym, Money or Lawn Bros areas stay out of the card, like their widgets.
@@ -287,7 +290,7 @@ struct HomeView: View {
     private var lawnBrosLocked: Bool { store.areas.first(where: LawnBrosView.handles).map { !areaLock.isOpen($0) } ?? false }
 
     /// The top 3 things to do now across areas, each with one button.
-    private var topActions: [TopAction] {
+    private func topActions(_ tasks: TasksSnapshot) -> [TopAction] {
         let now = Date()
         let gym = gymLocked ? nil : GymSnapshot.build(workouts: model.countedWorkouts.map { (title: $0.title, start: $0.startTime) },
                                                        suggestion: model.nextWorkout, thisWeek: model.analysis.workoutsThisWeek,
@@ -300,7 +303,7 @@ struct HomeView: View {
         let leads = lb.isSignedIn && !lawnBrosLocked
             ? LawnBrosSnapshot.build(openLeads: lb.openLeads, newQuotes: lb.newQuotes, jobs: [], now: now, calendar: .current).leads : []
         let weekday = Calendar.current.component(.weekday, from: now)
-        return TopActions.rank(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, tasks: todayTasks.rows, leads: leads,
+        return TopActions.rank(events: calendarOn ? calendar.today : nil, shifts: upcomingShifts, tasks: tasks.rows, leads: leads,
                                workout: workout, trainedToday: gym?.trainedToday ?? false, isTrainingDay: model.trainingDays.contains(weekday),
                                now: now, calendar: .current, hidePay: moneyLocked)
     }
@@ -313,8 +316,7 @@ struct HomeView: View {
     }
 
     /// Live numbers under the briefing; the AI text never carries counts.
-    private var liveFacts: [String] {
-        let t = todayTasks
+    private func liveFacts(_ t: TasksSnapshot) -> [String] {
         let target = gymLocked ? nil : gymArea.map { GymTarget.effective(config: $0.config, trainingDays: model.trainingDays).value }
         return TopActions.facts(workoutsThisWeek: model.analysis.workoutsThisWeek, gymTarget: target, overdue: t.overdue, dueToday: t.dueToday)
     }
@@ -338,7 +340,7 @@ struct HomeView: View {
 
     // MARK: Widgets and area cards
 
-    private var smartContext: SmartOrder.Context {
+    private func smartContext(_ tasks: TasksSnapshot) -> SmartOrder.Context {
         let now = Date()
         let shifts = upcomingShifts
         let lb = LawnBrosStore.shared
@@ -348,7 +350,7 @@ struct HomeView: View {
             inShift: shifts.contains { $0.start <= now && $0.end > now },
             isFree: current == nil,
             leadsWaiting: lb.isSignedIn ? lb.openLeads.count + lb.newQuotes.count : 0,
-            overdueTasks: overdueTasks.count,
+            overdueTasks: tasks.rows.filter(\.isOverdue).count,
             hour: Calendar.current.component(.hour, from: now))
     }
 
@@ -358,7 +360,7 @@ struct HomeView: View {
 
     /// Home's entries in order (Smart order applied outside edit mode), and the Automatic area cards with
     /// nothing to show yet (folded into one quiet row instead of a grid of dashes).
-    private var homeEntries: (entries: [HomeEntry], empty: [Area]) {
+    private func homeEntries(_ tasks: TasksSnapshot) -> (entries: [HomeEntry], empty: [Area]) {
         let layout = layoutStore.layout
         let shown = Set(store.homeAreas.map(\.id))
         // A Lawn Bros widget stands in for the Lawn Bros area card, so it never shows twice.
@@ -380,15 +382,15 @@ struct HomeView: View {
                 out.append(entry)
             }
         }
-        if layout.smartOrder, !editing { out = SmartOrder.apply(out, smartContext) }
+        if layout.smartOrder, !editing { out = SmartOrder.apply(out, smartContext(tasks)) }
         return (out, empty)
     }
 
-    @ViewBuilder private func areaTile(_ id: UUID) -> some View {
+    @ViewBuilder private func areaTile(_ id: UUID, wide: Set<UUID>) -> some View {
         if let area = store.area(id) {
             let card = HomeCardSource.card(for: area, store: store, model: model, habits: habits, lock: areaLock)
             NavigationLink(value: area.id) {
-                if areaWide.contains(id) {
+                if wide.contains(id) {
                     HomeCardView(symbol: area.symbol, title: area.name, accent: DS.Palette.area(for: area), card: card, wide: true)
                 } else {
                     AreaCard(area: area, hero: card.hero)

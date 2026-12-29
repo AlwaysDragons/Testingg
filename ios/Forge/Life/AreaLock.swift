@@ -17,10 +17,19 @@ final class AreaLock {
         let context = LAContext()
         var error: NSError?
         guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return false }
+        let epoch = lockEpoch
         let ok = (try? await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: "Unlock \(area.name)")) ?? false
-        if ok { unlocked.insert(area.id) }
-        return ok
+        // The app went to the background while Face ID was up: that lock wins, the area stays locked.
+        guard ok, epoch == lockEpoch else { return false }
+        unlocked.insert(area.id)
+        return true
     }
 
-    func lockAll() { unlocked = [] }
+    /// Bumped by every `lockAll()`, so an unlock that finishes after it can't reopen an area.
+    @ObservationIgnored private var lockEpoch = 0
+
+    func lockAll() {
+        lockEpoch += 1
+        unlocked = []
+    }
 }

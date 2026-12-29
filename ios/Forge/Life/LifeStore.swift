@@ -7,9 +7,9 @@ import Observation
 @MainActor
 final class LifeStore {
     private(set) var areas: [Area] = []
-    private(set) var items: [Item] = []
-    private(set) var logs: [LogEntry] = []
-    private(set) var metrics: [Metric] = []
+    private(set) var items: [Item] = [] { didSet { itemIndex = nil } }
+    private(set) var logs: [LogEntry] = [] { didSet { logIndex = nil } }
+    private(set) var metrics: [Metric] = [] { didSet { metricIndex = nil } }
     private(set) var reminders: [Reminder] = []
     private(set) var settings: UserSettings?
     private(set) var isLoading = false
@@ -22,6 +22,14 @@ final class LifeStore {
     private var realtime: RealtimeClient?
     private var pendingReload: Set<String> = []
     private var reloadTask: Task<Void, Never>?
+    /// The full reload in flight; overlapping `reloadAll()` calls join it (plus one trailing run) instead of
+    /// each fetching every table again (launch, pull-to-refresh, after every chat reply, Siri changes ...).
+    @ObservationIgnored private var reloadAllTask: Task<Void, Never>?
+    @ObservationIgnored private var reloadAllAgain = false
+    /// Per-area rows, rebuilt lazily after the arrays change (see `LifeIndex`).
+    @ObservationIgnored private var itemIndex: LifeIndex<Item>?
+    @ObservationIgnored private var logIndex: LifeIndex<LogEntry>?
+    @ObservationIgnored private var metricIndex: LifeIndex<Metric>?
 
     /// Device-only extras other features register (e.g. calendar events); not stored in Supabase.
     var onReloaded: [@MainActor () -> Void] = []
@@ -48,11 +56,13 @@ final class LifeStore {
             metrics = cached.metrics; reminders = cached.reminders; settings = cached.settings
             lastSynced = cached.saved
         }
+        // Listen before loading, so a change made while the first load runs isn't missed
+        // (its event reloads that table; generations keep the newer result).
+        if realtime === rt, repo?.client === client { await rt.start() }
         await reloadAll()
         await syncTimezone()
-        // Signed out or switched account while loading: don't start a socket nobody will stop.
-        guard repo?.client === client else { return }
-        await rt.start()
+        // Signed out or switched account while loading: don't leave a socket nobody will stop.
+        if realtime !== rt { await rt.stop() }
     }
 
     func disconnect() {
@@ -76,35 +86,71 @@ final class LifeStore {
     // MARK: Loading
 
     func reloadAll() async {
+        if let running = reloadAllTask {
+            // A reload is already running: it may have started before your write, so it runs once more after.
+            reloadAllAgain = true
+            await running.value
+            return
+        }
+        let task = Task { [weak self] in
+            guard let self else { return }
+            repeat {
+                self.reloadAllAgain = false
+                await self.loadEverything()
+            } while self.reloadAllAgain
+            self.reloadAllTask = nil   // same main-actor turn as the loop's last check: no request slips between
+        }
+        reloadAllTask = task
+        await task.value
+    }
+
+    /// Fetches every core table at once. A table that fails keeps what's shown; the others still update.
+    private func loadEverything() async {
         guard let repo else { return }
         isLoading = true
         defer { isLoading = false }
         let generation = nextGeneration()
-        do {
-            async let a = repo.areas()
-            async let i = repo.items()
-            async let l = repo.logs()
-            async let m = repo.metrics()
-            async let r = repo.reminders()
-            async let s = repo.settings()
-            let loaded = try await (a, i, l, m, r, s)
-            guard isCurrent(repo) else { return }   // signed out / switched account while loading
-            // A table reload that started later (e.g. right after a write) may already have landed.
-            if isFresher("areas", generation) { areas = loaded.0 }
-            if isFresher("items", generation) { items = loaded.1 }
-            if isFresher("logs", generation) { logs = loaded.2 }
-            if isFresher("metrics", generation) { metrics = loaded.3 }
-            if isFresher("reminders", generation) { reminders = loaded.4 }
-            if isFresher("user_settings", generation) { settings = loaded.5 }
-            hasLoaded = true
-            lastError = nil
-            lastSynced = Date()
-            onReloaded.forEach { $0() }
-            saveCache(repo.client)
-        } catch where ChatStore.isCancellation(error) {
+        async let a = Self.fetch(true) { try await repo.areas() }
+        async let i = Self.fetch(true) { try await repo.items() }
+        async let l = Self.fetch(true) { try await repo.logs() }
+        async let m = Self.fetch(true) { try await repo.metrics() }
+        async let r = Self.fetch(true) { try await repo.reminders() }
+        async let s = Self.fetch(true) { try await repo.settings() }
+        let loaded = await (a, i, l, m, r, s)
+        guard isCurrent(repo) else { return }   // signed out / switched account while loading
+        // A table reload that started later (e.g. right after a write) may already have landed.
+        var failure: Error?
+        if let v = take(loaded.0, "areas", generation, &failure) { areas = v }
+        if let v = take(loaded.1, "items", generation, &failure) { items = v }
+        if let v = take(loaded.2, "logs", generation, &failure) { logs = v }
+        if let v = take(loaded.3, "metrics", generation, &failure) { metrics = v }
+        if let v = take(loaded.4, "reminders", generation, &failure) { reminders = v }
+        if let v = take(loaded.5, "user_settings", generation, &failure) { settings = v }
+        if let failure {
             // A refresh cut short (pull-to-refresh released, view left) is not a sync failure.
-        } catch {
-            lastError = PlainError.message(error)
+            if !ChatStore.isCancellation(failure) { lastError = PlainError.message(failure) }
+            if hasLoaded || !areas.isEmpty { onReloaded.forEach { $0() } }
+            return
+        }
+        hasLoaded = true
+        lastError = nil
+        lastSynced = Date()
+        onReloaded.forEach { $0() }
+        saveCache(repo.client)
+    }
+
+    /// Runs one fetch (when `wanted`), keeping its error instead of cancelling the fetches beside it.
+    private nonisolated static func fetch<T: Sendable>(_ wanted: Bool, _ body: @Sendable () async throws -> T) async -> Result<T, Error>? {
+        guard wanted else { return nil }
+        do { return .success(try await body()) } catch { return .failure(error) }
+    }
+
+    /// The fetched value if it is newer than what the table shows; records the first error.
+    private func take<T>(_ result: Result<T, Error>?, _ table: String, _ generation: Int, _ failure: inout Error?) -> T? {
+        switch result {
+        case .success(let v)?: return isFresher(table, generation) ? v : nil
+        case .failure(let e)?: if failure == nil { failure = e }; return nil
+        case nil: return nil
         }
     }
 
@@ -117,7 +163,10 @@ final class LifeStore {
             guard !Task.isCancelled, let self else { return }
             let tables = self.pendingReload
             self.pendingReload = []
-            await self.reload(tables)
+            self.reloadTask = nil
+            // Its own task: a later event cancels only the wait above, never a fetch already running
+            // (cancelling it dropped those tables, which then stayed stale until the next change).
+            Task { await self.reload(tables) }
         }
     }
 
@@ -127,22 +176,28 @@ final class LifeStore {
 
     func reload(_ tables: Set<String>) async {
         guard let repo else { return }
-        do {
-            // Results that arrive after a sign-out / account switch are dropped.
-            // Overlapping reloads (realtime + after a write) can finish out of order: an older fetch
-            // never overwrites a newer one (it would briefly undo a change you just made).
-            if tables.contains("areas") { let g = nextGeneration(); let v = try await repo.areas(); if isCurrent(repo), isFresher("areas", g) { areas = v } }
-            if tables.contains("items") { let g = nextGeneration(); let v = try await repo.items(); if isCurrent(repo), isFresher("items", g) { items = v } }
-            if tables.contains("logs") { let g = nextGeneration(); let v = try await repo.logs(); if isCurrent(repo), isFresher("logs", g) { logs = v } }
-            if tables.contains("metrics") { let g = nextGeneration(); let v = try await repo.metrics(); if isCurrent(repo), isFresher("metrics", g) { metrics = v } }
-            if tables.contains("reminders") { let g = nextGeneration(); let v = try await repo.reminders(); if isCurrent(repo), isFresher("reminders", g) { reminders = v } }
-            if tables.contains("user_settings") { let g = nextGeneration(); let v = try await repo.settings(); if isCurrent(repo), isFresher("user_settings", g) { settings = v } }
-            guard isCurrent(repo) else { return }
-            onTableChange.forEach { $0(tables) }
-        } catch where ChatStore.isCancellation(error) {
-        } catch {
-            lastError = PlainError.message(error)
-        }
+        // The tables load side by side (a reconnect reloads all six), not one after another.
+        // Results that arrive after a sign-out / account switch are dropped.
+        // Overlapping reloads (realtime + after a write) can finish out of order: an older fetch
+        // never overwrites a newer one (it would briefly undo a change you just made).
+        let g = nextGeneration()
+        async let a = Self.fetch(tables.contains("areas")) { try await repo.areas() }
+        async let i = Self.fetch(tables.contains("items")) { try await repo.items() }
+        async let l = Self.fetch(tables.contains("logs")) { try await repo.logs() }
+        async let m = Self.fetch(tables.contains("metrics")) { try await repo.metrics() }
+        async let r = Self.fetch(tables.contains("reminders")) { try await repo.reminders() }
+        async let s = Self.fetch(tables.contains("user_settings")) { try await repo.settings() }
+        let loaded = await (a, i, l, m, r, s)
+        guard isCurrent(repo) else { return }
+        var failure: Error?
+        if let v = take(loaded.0, "areas", g, &failure) { areas = v }
+        if let v = take(loaded.1, "items", g, &failure) { items = v }
+        if let v = take(loaded.2, "logs", g, &failure) { logs = v }
+        if let v = take(loaded.3, "metrics", g, &failure) { metrics = v }
+        if let v = take(loaded.4, "reminders", g, &failure) { reminders = v }
+        if let v = take(loaded.5, "user_settings", g, &failure) { settings = v }
+        if let failure, !ChatStore.isCancellation(failure) { lastError = PlainError.message(failure) }
+        onTableChange.forEach { $0(tables) }
     }
 
     /// Saves what's on screen for the next launch (off the main thread).
@@ -187,11 +242,31 @@ final class LifeStore {
 
     func area(_ id: UUID?) -> Area? { id.flatMap { id in areas.first { $0.id == id } } }
     func area(named name: String) -> Area? { areas.first { $0.name.caseInsensitiveCompare(name) == .orderedSame } }
-    func items(in area: Area) -> [Item] { items.filter { $0.areaId == area.id } }
-    func logs(in area: Area) -> [LogEntry] { logs.filter { $0.areaId == area.id } }
+    // Grouped once per load (see `LifeIndex`); reading the array first keeps views observing it.
+    func items(in area: Area) -> [Item] {
+        let all = items
+        if let itemIndex { return itemIndex[area.id] }
+        let index = LifeIndex(all) { $0.areaId }
+        itemIndex = index
+        return index[area.id]
+    }
+    func logs(in area: Area) -> [LogEntry] {
+        let all = logs
+        if let logIndex { return logIndex[area.id] }
+        let index = LifeIndex(all) { $0.areaId }
+        logIndex = index
+        return index[area.id]
+    }
     /// An area's metrics. Saved readiness points without body data behind them are left out
     /// (see `ReadinessGate.supportedMetrics`): they stay in the database but are never shown.
-    func metrics(in area: Area) -> [Metric] { ReadinessGate.supportedMetrics(metrics.filter { $0.areaId == area.id }) }
+    /// The gate groups by area itself, so running it once over everything gives each area the same rows.
+    func metrics(in area: Area) -> [Metric] {
+        let all = metrics
+        if let metricIndex { return metricIndex[area.id] }
+        let index = LifeIndex(ReadinessGate.supportedMetrics(all)) { $0.areaId }
+        metricIndex = index
+        return index[area.id]
+    }
     func reminders(in area: Area) -> [Reminder] { reminders.filter { $0.areaId == area.id } }
     func children(of item: Item) -> [Item] { items.filter { $0.parentId == item.id } }
 
