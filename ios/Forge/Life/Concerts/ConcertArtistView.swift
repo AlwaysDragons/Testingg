@@ -149,12 +149,12 @@ struct ConcertArtistView: View {
             if let profile, !profile.tracks.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(profile.tracks.prefix(10).enumerated()), id: \.element.id) { i, t in
-                        ConcertTrackRow(rank: i + 1, track: t, artist: profile.name, accent: accent)
+                        ConcertTrackRow(rank: i + 1, track: t, artist: artist, accent: accent)
                     }
                 }
                 .dsCard(padding: DS.Space.s)
             } else {
-                switch artists.status(artist) {
+                switch artists.status(artist) ?? .loading {
                 case .failed(let offline):
                     DSErrorState(title: offline ? "You're offline" : "Couldn't load songs",
                                  message: offline ? "Connect, then try again. The music app buttons above still work."
@@ -162,7 +162,7 @@ struct ConcertArtistView: View {
                         await artists.load(artist, force: true)
                     }
                     .dsCard()
-                case .notFound:
+                case .notFound, .ready:
                     EmptyState(symbol: "music.note.list", title: "No songs found",
                                message: "Deezer and Apple Music don't list \(artist). Search for them in a music app above.")
                         .dsCard()
