@@ -10,6 +10,8 @@ enum LBOp: Codable, Hashable, Sendable {
     case deleteJob(String)
     case setOneTime(jobId: String, value: Bool)
     case markDone([String])
+    /// Only the status of one job: a stale copy on screen never overwrites fields changed elsewhere.
+    case setJobStatus(jobId: String, status: String)
     case quoteUpdate(id: String, fields: [String: JSONValue])
     case leadStatus(postId: String, status: String)
     /// A new Quotes-sheet lead (`quote` post), shown under a temporary "local_" id until the server answers.
@@ -25,7 +27,7 @@ enum LBOp: Codable, Hashable, Sendable {
 
     var isJobChange: Bool {
         switch self {
-        case .upsertJob, .addJobs, .deleteJob, .setOneTime, .markDone: return true
+        case .upsertJob, .addJobs, .deleteJob, .setOneTime, .markDone, .setJobStatus: return true
         default: return false
         }
     }
@@ -80,6 +82,8 @@ enum LBOp: Codable, Hashable, Sendable {
         case .markDone(let ids):
             let set = Set(ids)
             return jobs.map { set.contains(id($0)) ? $0.setting("status", .string("completed")) : $0 }
+        case .setJobStatus(let jid, let status):
+            return jobs.map { id($0) == jid ? $0.setting("status", .string(status)) : $0 }
         default:
             return jobs
         }
@@ -479,11 +483,11 @@ final class LawnBrosStore {
     func deleteJob(_ id: String) async { await enqueue(.deleteJob(id)) }
     /// `askPaid`: after completing, ask "Paid?" on the screen showing `.lbPaidPrompt()` (off for chat actions).
     func setStatus(_ j: LBJob, _ status: String, askPaid: Bool = true) async {
-        var n = j
-        n.status = status
+        let current = job(j.id) ?? j   // the row on screen may be an older copy
+        guard current.status != status else { return }   // a second tap (or a slow list) never saves twice
         if status == "completed" { DS.Haptics.success() }
-        if askPaid && LBPaidLogic.shouldAsk(from: j.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
-        await enqueue(.upsertJob(n))
+        if askPaid && LBPaidLogic.shouldAsk(from: current.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
+        await enqueue(.setJobStatus(jobId: j.id, status: status))
         RouteDayActivityController.shared.refresh()   // route day Live Activity moves to the next stop
     }
     func markPastDone() async {

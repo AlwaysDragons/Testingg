@@ -53,7 +53,10 @@ struct LBQuoteBuilder: View {
             .onChange(of: includeDate) { _, _ in regenerate() }
             .onChange(of: includeTime) { _, _ in regenerate() }
             .onChange(of: visitDate) { _, _ in regenerate() }
-            .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
+            .sheet(item: $booking) { j in
+                // Booking a website lead's quote marks the lead Won, like booking from the lead itself.
+                LBJobEditor(job: j, isNew: true, onSaved: bookedLeadAction()).tint(accent)
+            }
             .alert("Custom item", isPresented: $showCustom) {
                 TextField("Service", text: $customName)
                 TextField("Price ($)", text: $customPrice).keyboardType(.decimalPad)
@@ -205,7 +208,7 @@ struct LBQuoteBuilder: View {
                     booking = LBJob.new(customer: c.name, phone: c.phone, address: c.address, service: LawnBrosLogic.matchService(lines.map(\.name).joined(separator: " ")),
                                         date: includeDate ? LawnBrosLogic.day(visitDate) : LawnBrosLogic.addDays(lb.today, 1),
                                         time: includeDate && includeTime ? LBQuoteBuilder.clock(visitDate) : "09:00",
-                                        price: String(Int(total.rounded())),
+                                        price: LawnBrosLogic.priceField(total),
                                         notes: lines.map { $0.name + ($0.unit.isEmpty ? "" : " ×\($0.qty.formatted())") }.joined(separator: ", "),
                                         assigned: [lb.who.nilIfEmpty ?? "raoul"])
                 }
@@ -214,6 +217,18 @@ struct LBQuoteBuilder: View {
                                      : "Texting opens Messages (you press send) and saves this as a lead marked Quoted so you can follow up.")
             }
             .listRowBackground(DS.Palette.surface)
+        }
+    }
+
+    /// After "Book it" is saved: the website lead this quote is for becomes Won (booked).
+    private func bookedLeadAction() -> (() -> Void)? {
+        guard let id = customer?.leadId else { return nil }
+        return {
+            Task { @MainActor in
+                if let lead = LawnBrosStore.shared.quote(id), lead.status != "booked" {
+                    await LawnBrosStore.shared.updateQuote(lead, status: "booked")
+                }
+            }
         }
     }
 

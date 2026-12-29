@@ -135,4 +135,21 @@ final class OvernightBizMoneyTests: XCTestCase {
         let other = LBQuote(json: ["id": .string("q2"), "name": .string("Sam Roe"), "phone": .string("2055550101"), "address": .string("12 Oak St")])
         XCTAssertNil(LawnBrosStore.alreadySaved(localId: localId, fields: fields, in: [other]))
     }
+
+    func testStatusChangeOnlyTouchesStatus() {
+        let stored: [JSONValue] = [.object(["id": .string("j1"), "price": .string("60"), "status": .string("scheduled"), "notes": .string("gate 1234")])]
+        let out = LBOp.apply(.setJobStatus(jobId: "j1", status: "completed"), to: stored)
+        XCTAssertEqual(out[0].object["status"]?.string, "completed")
+        XCTAssertEqual(out[0].object["price"]?.string, "60", "a price changed on the web stays")
+        XCTAssertEqual(out[0].object["notes"]?.string, "gate 1234")
+        XCTAssertTrue(LBOp.setJobStatus(jobId: "j1", status: "completed").isJobChange)
+    }
+
+    func testBookedPriceKeepsCents() {
+        XCTAssertEqual(LawnBrosLogic.priceField(42.5), "42.50")
+        XCTAssertEqual(LawnBrosLogic.priceField(200), "200")
+        XCTAssertEqual(LawnBrosLogic.priceField(19.999), "20")
+        XCTAssertEqual(LawnBrosLogic.priceField(-5), "0")
+        XCTAssertEqual(LawnBrosLogic.amount(LawnBrosLogic.priceField(42.5)), 42.5, accuracy: 0.0001)
+    }
 }
