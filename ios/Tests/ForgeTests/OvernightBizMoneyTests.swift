@@ -108,4 +108,31 @@ final class OvernightBizMoneyTests: XCTestCase {
         let tiny = ConflictCandidate(source: .reminder(UUID()), title: "Go", start: block.start, end: block.end)
         XCTAssertFalse(ConflictChecker.isAbout(tiny, block), "very short titles don't count as 'about'")
     }
+
+    // MARK: Lawn Bros offline queue
+
+    func testRemoveSentTakesTheSentChangeNotTheFirst() {
+        var q: [LBOp] = [.deleteQuote("x"), .leadStatus(postId: "p", status: "replied")]
+        XCTAssertTrue(LawnBrosStore.removeSent(.leadStatus(postId: "p", status: "replied"), from: &q))
+        XCTAssertEqual(q, [.deleteQuote("x")])
+        XCTAssertFalse(LawnBrosStore.removeSent(.deleteQuote("gone"), from: &q), "already taken out: nothing else is dropped")
+        XCTAssertEqual(q.count, 1)
+        var empty: [LBOp] = []
+        XCTAssertFalse(LawnBrosStore.removeSent(.deleteQuote("x"), from: &empty), "empty queue never crashes")
+    }
+
+    func testRetriedLeadFindsTheRowTheSheetAlreadyMade() {
+        let made = Date(timeIntervalSince1970: 1_798_286_400)
+        let localId = "local_\(Int(made.timeIntervalSince1970 * 1000))"
+        let fields: [String: JSONValue] = ["name": .string("Pat Lee"), "phone": .string("(205) 555-0101"), "address": .string("12 Oak St")]
+        let stamp = ISO8601DateFormatter().string(from: made.addingTimeInterval(20))
+        let row = LBQuote(json: ["id": .string("q9"), "name": .string("pat lee"), "phone": .string("205-555-0101"),
+                                 "address": .string("12 Oak St"), "timestamp": .string(stamp)])
+        XCTAssertEqual(LawnBrosStore.alreadySaved(localId: localId, fields: fields, in: [row])?.id, "q9")
+        let old = LBQuote(json: ["id": .string("q1"), "name": .string("Pat Lee"), "phone": .string("2055550101"),
+                                 "address": .string("12 Oak St"), "timestamp": .string(ISO8601DateFormatter().string(from: made.addingTimeInterval(-30 * 86_400)))])
+        XCTAssertNil(LawnBrosStore.alreadySaved(localId: localId, fields: fields, in: [old]), "an older lead from the same person isn't this one")
+        let other = LBQuote(json: ["id": .string("q2"), "name": .string("Sam Roe"), "phone": .string("2055550101"), "address": .string("12 Oak St")])
+        XCTAssertNil(LawnBrosStore.alreadySaved(localId: localId, fields: fields, in: [other]))
+    }
 }

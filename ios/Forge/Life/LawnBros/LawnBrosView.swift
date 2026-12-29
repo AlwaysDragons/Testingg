@@ -100,6 +100,10 @@ struct LawnBrosView: View {
         }
         .confirmationDialog("Sign out of Lawn Bros on this phone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
             Button("Sign out", role: .destructive) { Task { await lb.signOut() } }
+        } message: {
+            if !lb.pending.isEmpty {
+                Text("Not on the sheet yet: \(SiriSpeech.count(lb.pending.count, "change")). Signing out now loses them. Get signal and wait for “Synced” first.")
+            }
         }
         .sheet(item: $sheet) { s in
             LBSheetView(sheet: s, accent: accent).tint(accent)
