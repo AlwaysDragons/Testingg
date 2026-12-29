@@ -72,11 +72,12 @@ struct NutritionSnapFlow: View {
 
     // MARK: - Photo in
 
-    private func use(_ image: UIImage) {
-        guard let data = FoodPhotoAI.jpeg(image) else { return }
+    private func use(_ image: UIImage) -> Bool {
+        guard let data = FoodPhotoAI.jpeg(image) else { return false }
         photo = image
         jpeg = data
         analyze()
+        return true
     }
 
     private func retake() {
@@ -90,6 +91,8 @@ struct NutritionSnapFlow: View {
         base = nil
         portion = 1
         saveError = nil
+        // A new photo is a new meal: nothing of it has been written yet.
+        written = []
     }
 
     private func analyze() {
@@ -165,12 +168,18 @@ struct NutritionSnapFlow: View {
                     .listRowBackground(DS.Palette.surface)
                 }
 
-                Section("Meal") {
+                Section {
                     TextField("Meal", text: $name, prompt: Text.dsPrompt("What is it?"))
+                } header: { Text(base != nil ? "Meal (estimate)" : "Meal") }
+                .listRowBackground(DS.Palette.surface)
+
+                Section {
                     numberField("Calories", unit: "kcal", text: $calories)
                     numberField("Protein", unit: "g", text: $protein)
                     numberField("Carbs", unit: "g", text: $carbs)
                     numberField("Fat", unit: "g", text: $fat)
+                } footer: {
+                    if base != nil { Text("Estimated by AI. Tap a number to change it before you log.") }
                 }
                 .listRowBackground(DS.Palette.surface)
 
@@ -313,7 +322,8 @@ struct NutritionSnapFlow: View {
 /// Full-screen live camera: big shutter, flash toggle, and a photo-library fallback. Handles denied
 /// permission and devices without a camera (the Simulator) by offering the library instead.
 struct FoodCameraScreen: View {
-    let onPhoto: (UIImage) -> Void
+    /// False when the photo can't be used (it then says so and stays open).
+    let onPhoto: (UIImage) -> Bool
     let onClose: () -> Void
 
     enum Status: Equatable { case starting, running, denied, unavailable, failed }
@@ -325,6 +335,8 @@ struct FoodCameraScreen: View {
     @State private var flashOn = false
     @State private var capturing = false
     @State private var pickerItem: PhotosPickerItem?
+    /// A capture or photo that didn't work, shown above the shutter until the next try.
+    @State private var problem: String?
 
     var body: some View {
         ZStack {
@@ -341,6 +353,17 @@ struct FoodCameraScreen: View {
             VStack {
                 topBar
                 Spacer()
+                if let problem {
+                    Text(problem)
+                        .font(DS.Typo.caption)
+                        .foregroundStyle(.white)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, DS.Space.m)
+                        .padding(.vertical, DS.Space.s)
+                        .background(Color.black.opacity(0.55), in: Capsule())
+                        .padding(.bottom, DS.Space.s)
+                        .accessibilityAddTraits(.updatesFrequently)
+                }
                 bottomBar
             }
             .padding(.horizontal, DS.Space.l)
@@ -446,27 +469,31 @@ struct FoodCameraScreen: View {
     private func takePhoto() {
         guard !capturing else { return }
         capturing = true
+        problem = nil
         DS.Haptics.tap()
         Task {
             let data = await camera.capture(flash: flashOn)
             capturing = false
-            if let data, let image = UIImage(data: data) {
+            if let data, let image = UIImage(data: data), onPhoto(image) {
                 camera.stop()
-                onPhoto(image)
             } else {
                 DS.Haptics.warning()
+                problem = "The photo didn't take. Try again, or pick one from Photos."
             }
         }
     }
 
     private func loadPicked() {
         guard let item = pickerItem else { return }
+        problem = nil
         Task {
             let data = try? await item.loadTransferable(type: Data.self)
             pickerItem = nil
-            if let data, let image = UIImage(data: data) {
+            if let data, let image = UIImage(data: data), onPhoto(image) {
                 camera.stop()
-                onPhoto(image)
+            } else {
+                DS.Haptics.warning()
+                problem = "Couldn't open that photo. If it's in iCloud, wait for it to download, or pick another."
             }
         }
     }
