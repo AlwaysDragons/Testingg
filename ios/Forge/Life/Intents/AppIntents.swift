@@ -17,6 +17,7 @@ struct AskAssistantIntent: AppIntent {
         guard let client = CloudSync().supabase else {
             return .result(dialog: "Sign in to cloud sync in Forge first.")
         }
+        guard !message.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .result(dialog: "What should I do?") }
         do {
             let reply = try await AgentClient(supabase: client).send(message)
             IntentEvents.post(.dashboardChanged)
@@ -38,8 +39,10 @@ struct CaptureIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ProvidesDialog {
         guard let client = CloudSync().supabase else { return .result(dialog: "Sign in to cloud sync in Forge first.") }
+        // An empty dictation would otherwise read as a failed save.
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return .result(dialog: "What do you want to capture?") }
         guard let saved = await CaptureStore.capture(text, source: "siri", client: client) else {
-            return .result(dialog: "Couldn't save that. Try again.")
+            return .result(dialog: "Couldn't save that. Check your connection and try again.")
         }
         let outcome = saved.1
         IntentEvents.post(.dashboardChanged)
