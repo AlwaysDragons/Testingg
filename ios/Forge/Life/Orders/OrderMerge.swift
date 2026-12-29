@@ -48,7 +48,8 @@ enum OrderMerge {
         if let c = p.carrier, o.carrier == .unknown || o.carrier == .other || (o.carrier == .amazon && c != .amazon && p.trackingNumber == o.trackingNumber) {
             o.carrier = c
         }
-        if let eta = p.eta { o.eta = eta }
+        // An older email read late (a backlog scan) never replaces a newer ETA; a finished order keeps none.
+        if let eta = p.eta, !o.status.isFinal, o.eta == nil || p.date >= o.lastUpdated { o.eta = eta }
         if !o.gmailMessageIds.contains(p.messageId) { o.gmailMessageIds.append(p.messageId) }
         // The first email about an order is when it was ordered (or the closest we know).
         if let d = o.orderedAt { if p.date < d { o.orderedAt = p.date } } else { o.orderedAt = p.date }

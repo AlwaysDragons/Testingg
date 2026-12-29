@@ -342,7 +342,8 @@ final class OrdersStore {
                 guard var o = orders(store).first(where: { $0.id == candidate.id }), o.isActive else { continue }
                 let before = o.status
                 if OrderMerge.apply(update, to: &o) {
-                    o.lastUpdated = now
+                    // "Updated" is when the package last moved (the carrier's time), not when we asked.
+                    if update.statusDate == nil { o.lastUpdated = max(o.lastUpdated, now) }
                     changed.append(o)
                     OrderMerge.noteArrival(o, before: before, at: update.statusDate ?? now, now: now, into: &arrivals)
                 }

@@ -188,4 +188,18 @@ final class OvernightBizMoneyTests: XCTestCase {
         XCTAssertFalse(GmailClient.shouldRetry(status: 429, method: "POST", alreadyRetried: false), "a send is never repeated")
         XCTAssertFalse(GmailClient.shouldRetry(status: 404, method: "GET", alreadyRetried: false))
     }
+
+    // MARK: Orders
+
+    func testOlderEmailReadLateKeepsTheNewerETA() {
+        let now = Date(timeIntervalSince1970: 1_798_286_400)
+        var newer = ParsedOrderEmail(messageId: "new", date: now)
+        newer.orderNumber = "A1"; newer.merchant = "Nike"; newer.status = .shipped; newer.eta = now.addingTimeInterval(86_400)
+        let first = OrderMerge.merge([newer], into: [], now: now)
+        var older = ParsedOrderEmail(messageId: "old", date: now.addingTimeInterval(-2 * 86_400))
+        older.orderNumber = "A1"; older.merchant = "Nike"; older.status = .ordered; older.eta = now.addingTimeInterval(5 * 86_400)
+        let second = OrderMerge.merge([older], into: first.orders, now: now)
+        XCTAssertEqual(second.orders.count, 1)
+        XCTAssertEqual(second.orders[0].eta, now.addingTimeInterval(86_400))
+    }
 }
