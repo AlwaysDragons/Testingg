@@ -490,3 +490,17 @@ Claude Duet (a scheduled Claude task, ~4:47 PM Central) finds shows near Birming
 - **Assistant**: one device-context line ("Concerts (from Claude Duet): 3 pending (next: Hozier · Oak Mountain · Sat, recommended); going: …") and the `list_concerts` tool.
 - Tests: `ConcertsTests` (decoding songs jsonb + tolerant rows, filters/sorting, iTunes URL + response fixture, decision and songs payloads, formatting, summary/assistant line, widget row text, glance expiry, deep link / widget kind / settings search).
 - **Manual steps (need your OK)**: apply `20261027000036_concerts.sql`; redeploy `ai-agent` and `forge-mcp`; then paste `ios/CONCERTS-MCP.md` into Claude Duet. Until the migration is applied the page shows "Couldn't load concerts" and nothing else changes.
+
+## Overnight: everyday (agent "n-life")
+Bug fixes (each with pure tests in `ios/Tests/ForgeTests/`):
+- Quick add (`QuickAddParser`): "tonight at 9" is 9 PM (was 9 AM); "tmw/tomorow/tommorow/2moro"; "in an hour", "in a week"; "this weekend" (coming Saturday) and "next week" (next Monday); "sat/sun/wed" alone only count as days with next/this/on or a time ("sat down with Sam" no longer becomes a Saturday reminder). `QuickAddParserOvernightTests`.
+- Apple Reminders sync: repeat rules now sync both ways. Imported Apple repeats are kept on the row; editing a row in the app no longer strips the repeat from Apple Reminders; Apple repeats the app can't express ("2nd Tuesday", month days) are never touched; an unchanged repeat isn't rewritten (keeps Apple's end date). `ReminderMergeRepeatTests`.
+- Repeats: a long-overdue repeating reminder jumps to the next occurrence (stepping used to stop after 5000 steps, leaving it in the past).
+- Notifications: reminder alerts share iOS's 64 pending slots with check-ins, briefing, journal etc. (budget = 64 − others − 4, max 50, min 8); duplicate rows (same title and minute) alert once. `NotificationPlanTests`.
+- Check-ins: an evening check-in between midnight and 4 AM counts for the previous evening (app, widget snapshot and Watch); 4 AM–3 PM is morning. `EverydayOvernightTests`.
+- Habits: the optimistic tap also bumps longest and last-7, and a first-ever tap shows 1 right away.
+- Calendar: today's events are re-read at midnight and on time-zone changes (Today showed an empty timeline after midnight).
+- People: quick-log matches existing people regardless of case, accents, extra spaces and trailing punctuation, so "jake  miller." doesn't add a second Jake Miller.
+- Siri: empty Capture / Ask asks again instead of reporting a failed save.
+Speed: Today builds its timeline once per minute tick (was twice); cached formatters in the calendar context lines, quick-add labels and weekly review labels.
+No migrations, no server changes.
