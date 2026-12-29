@@ -202,7 +202,9 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             // The agent's changes arrive by realtime; also refresh right after a reply and push
             // any new reminders to Apple Reminders (EventKit writes happen on-device only).
             // Chat sees today's calendar too (computed on-device per message, only when Calendar is on).
-            chat.deviceContext = { [store, calendar, model, admin, areaLock] in Self.deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
+            // Chat also gets the next 3 weeks (events, reminders, shifts, jobs; Life/Chat/ChatAhead.swift).
+            chat.deviceContext = { [store, calendar, model, admin, areaLock] in Self.chatContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock) }
+            AppActions.store = store   // confirmed concert / package cards from the chat
             chat.messageContext = { text in await GmailInbox.shared.context(for: text) }
             chat.onDeviceActions = [{ actions in
                 await store.reloadAll()

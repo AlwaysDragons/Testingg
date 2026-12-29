@@ -298,7 +298,7 @@ struct ChatTranscript: View {
                                 .transition(rowTransition)
                             }
                             if isSending {
-                                TypingIndicator()
+                                TypingIndicator(hint: ChatProgress.hint(for: messages.last(where: { $0.role == "user" })?.content))
                                     .id("typing")
                                     .transition(.opacity)
                             }
@@ -409,6 +409,8 @@ private struct ChatMarkerView: View {
 /// Three dots fading in turn while the assistant answers (opacity only; still with Reduce Motion).
 /// After a few seconds a calm line says it's still working.
 struct TypingIndicator: View {
+    /// What it's probably checking ("Checking your calendar"), from your message (`ChatProgress`).
+    var hint: String? = nil
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
 
@@ -426,18 +428,19 @@ struct TypingIndicator: View {
                 }
                 .padding(DS.Space.sm)
                 .background(DS.Palette.raised, in: Capsule())
-                if t > 6 {
-                    Text("Still working on it")
+                if let line = ChatProgress.line(hint: hint, seconds: t) {
+                    Text(line)
                         .font(DS.Typo.caption)
                         .foregroundStyle(DS.Palette.secondary)
+                        .contentTransition(.opacity)
                         .transition(.opacity)
                 }
             }
-            .animation(DS.Motion.quick, value: t > 6)
+            .animation(DS.Motion.quick, value: ChatProgress.line(hint: hint, seconds: t))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("Assistant is replying")
+        .accessibilityLabel(hint.map { "Assistant is replying. \($0)" } ?? "Assistant is replying")
     }
 }
 
@@ -508,6 +511,9 @@ private struct MessageRow: View {
             .contextMenu { menu(copy: shown) }
             .accessibilityElement(children: .combine)
             .accessibilityLabel("Assistant said: " + ChatText.plain(shown))
+            if !message.charts.isEmpty {
+                ChatReplyCharts(charts: message.charts)
+            }
             if !message.sources.isEmpty {
                 ChatSourcesRow(sources: message.sources)
             }
@@ -536,6 +542,7 @@ private struct MessageRow: View {
                     .foregroundStyle(DS.Palette.secondary)
                     .accessibilityLabel("Done: " + message.actions.joined(separator: ", "))
             }
+            ChatSpeakButton(message: message)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -761,7 +768,7 @@ private struct ChatComposer: View {
             isSending: chat.isSending, draftIsEmpty: chat.draft.isEmpty, isRecording: dictation.isRecording)
         guard show, let last else { return [] }
         let lastAsked = chat.messages.last(where: { $0.role == "user" })?.content.map(ChatStore.withoutPhotoMarker)
-        return ChatTimeline.followUps(base: suggestions, replyHasMore: ChatText.splitMore(last.content ?? "").hasMore, lastAsked: lastAsked)
+        return ChatTimeline.followUps(base: ChatFollowUps.base(server: last.followUps, fallback: suggestions), replyHasMore: ChatText.splitMore(last.content ?? "").hasMore, lastAsked: lastAsked)
     }
 
     var body: some View {
@@ -816,7 +823,7 @@ private struct ChatComposer: View {
                         .padding(.vertical, DS.Space.sm)
                         .accessibilityLabel("Message")
                     if mode == .mic {
-                        Button { DS.Haptics.tap(); dictation.stop(); screen.voiceMode = true } label: {
+                        Button { DS.Haptics.tap(); dictation.stop(); ChatSpeech.shared.stop(); screen.voiceMode = true } label: {
                             Image(systemName: "waveform")
                                 .font(.title3.weight(DS.symbolWeight))
                                 .foregroundStyle(DS.Palette.secondary)
@@ -854,7 +861,7 @@ private struct ChatComposer: View {
         }
         // Prefilled ("Ask about this"): the cursor is ready. An empty chat keeps the starters in view.
         .onAppear { if !chat.draft.isEmpty { focused = true } }
-        .onDisappear { holdTask?.cancel(); holding = false; pressStart = nil; dictation.stop() }
+        .onDisappear { holdTask?.cancel(); holding = false; pressStart = nil; dictation.stop(); ChatSpeech.shared.stop() }
     }
 
     private func attachmentChip(_ img: UIImage) -> some View {
@@ -948,6 +955,7 @@ private struct ChatComposer: View {
     }
 
     private func beginHold() {
+        ChatSpeech.shared.stop()
         holding = true
         holdCancels = false
         DS.Haptics.tap()
@@ -977,6 +985,7 @@ private struct ChatComposer: View {
             c.draft = ""
             guard !final.isEmpty else { return }
             DS.Haptics.tap()
+            ChatSpeech.shared.spokenMessage = final   // its reply is read aloud when that setting is on
             c.submit(final)
         }
     }
@@ -989,9 +998,11 @@ private struct ChatComposer: View {
         case .holding:
             endHold(cancel: false)
         case .dictating, .mic:
+            ChatSpeech.shared.stop()
             let c = chat
             Task { await dictation.toggle { c.draft = $0 } }
         case .send:
+            ChatSpeech.shared.stop()
             dictation.stop()
             let text = chat.draft
             chat.draft = ""

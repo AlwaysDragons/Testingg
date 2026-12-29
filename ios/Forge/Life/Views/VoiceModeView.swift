@@ -224,6 +224,7 @@ struct VoiceModeView: View {
 /// Settings → Assistant → Voice mode: read replies aloud, and which system voice reads them.
 struct VoiceSettingsView: View {
     @AppStorage(VoiceSettings.speakRepliesKey) private var speakReplies = true
+    @AppStorage(ChatSpeech.readAloudKey) private var readChatReplies = false
     @AppStorage(VoiceSettings.voiceKey) private var voiceId = ""
     @State private var speaker = VoiceSpeaker()
     @State private var voices: [AVSpeechSynthesisVoice] = []
@@ -235,6 +236,13 @@ struct VoiceSettingsView: View {
                     VStack(alignment: .leading, spacing: 2) {
                         Text("Speak replies")
                         Text("Voice mode reads each reply aloud, then listens again.")
+                            .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                }
+                Toggle(isOn: $readChatReplies) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Read replies aloud")
+                        Text("In the chat, a message you send by holding the mic gets its reply read out. The speaker under any reply reads it too.")
                             .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     }
                 }

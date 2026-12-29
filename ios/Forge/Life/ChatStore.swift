@@ -21,8 +21,12 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var proposals: [ProposedAction] = []
     /// Web pages the reply cited (local only, like the cards; kept when the saved row replaces the line).
     var sources: [ChatSource] = []
+    /// Charts the reply attached (local only, like the cards; Life/Chat/ChatCharts.swift).
+    var charts: [ChatChartSpec] = []
+    /// Tap-to-send follow-ups the assistant suggested (local only).
+    var followUps: [String] = []
 
-    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty }
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
 }
@@ -37,6 +41,8 @@ extension ChatMessage {
         removed = old.removed
         proposals = old.proposals
         sources = old.sources
+        charts = old.charts
+        followUps = old.followUps
     }
 }
 
@@ -398,9 +404,12 @@ final class ChatStore {
             line.created = reply.created ?? []
             line.proposals = ProposedAction.from(reply.deviceActions)
             line.sources = ChatSource.cleaned(reply.sources ?? [])
+            line.charts = ChatChartSpec.cleaned(reply.charts)
+            line.followUps = ChatFollowUps.cleaned(reply.followUps)
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
             line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)
+            ChatSpeech.shared.replyArrived(line, to: message)   // read aloud when you asked by holding the mic
             // Settings → Assistant → "Apply Hevy changes right away": run Hevy proposals without waiting for Confirm.
             if UserDefaults.standard.bool(forKey: Self.hevyAutoApplyKey) {
                 for p in line.proposals where p.kind.isHevy { await confirm(line.id, p.id) }
@@ -446,7 +455,7 @@ final class ChatStore {
             "log_expense": "Logged expense", "upsert_subscription": "Saved subscription", "delete_subscription": "Deleted subscription",
             "dismiss_insight": "Dismissed insight", "add_person": "Saved person", "log_contact": "Logged contact",
             "save_document": "Saved document", "log_interaction": "Logged time together",
-            "remember": "Saved to memory", "forget": "Forgot", "update_area": "Updated area", "update_interaction": "Updated hangout", "delete_interaction": "Deleted hangout", "delete_person": "Removed person", "correct_metric": "Corrected", "delete_metric": "Deleted entry", "update_log": "Updated log", "delete_log": "Deleted log",
+            "remember": "Saved to memory", "forget": "Forgot", "update_area": "Updated area", "update_interaction": "Updated hangout", "delete_interaction": "Deleted hangout", "delete_person": "Removed person", "correct_metric": "Corrected", "delete_metric": "Deleted entry", "update_log": "Updated log", "delete_log": "Deleted log", "save_journal": "Saved journal",
         ]
         var counts: [(String, Int)] = []
         for call in calls where call.ok && !excluding.contains(call.name) {

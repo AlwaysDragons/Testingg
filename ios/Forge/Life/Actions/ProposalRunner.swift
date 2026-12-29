@@ -23,6 +23,7 @@ struct ProposalRunner {
     func run(_ p: ProposedAction) async throws -> Outcome {
         if p.kind.isLawnBros { return try await Self.readable { try await LawnBrosActions.run(p) } }
         if p.kind.isGmail { return try await GmailActions.run(p) }
+        if p.kind.isAppAction { return try await AppActions.run(p) }
         switch p.kind {
         case .calendarUpsert:
             let r = try await calendar.apply(upsert: p)
@@ -62,6 +63,8 @@ struct ProposalRunner {
             try await Self.readable { try await LawnBrosActions.undo(u) }
         case .gmailDraft(let id):
             try await GmailActions.undo(draftId: id)
+        case .app(let u):
+            try await AppActions.undo(u)
         }
     }
 

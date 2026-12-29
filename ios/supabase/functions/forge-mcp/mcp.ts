@@ -1,6 +1,6 @@
 // Minimal MCP server (Streamable HTTP, stateless, JSON responses): initialize, ping, tools/list, tools/call.
 // Runtime-agnostic so tests can drive it with a fake tool runner.
-import { DEVICE_ONLY_TOOLS, TOOL_DEFINITIONS, type ToolOutcome } from "../ai-agent/tools.ts";
+import { CHAT_ONLY_TOOLS, DEVICE_ONLY_TOOLS, TOOL_DEFINITIONS, type ToolOutcome } from "../ai-agent/tools.ts";
 
 export const SERVER_INFO = { name: "forge", version: "1.0.0" };
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
@@ -24,8 +24,9 @@ const DESTRUCTIVE = /^(delete_|forget$)/;
 export const toolAnnotations = (name: string) =>
   READ_ONLY.test(name) ? { readOnlyHint: true } : { readOnlyHint: false, destructiveHint: DESTRUCTIVE.test(name) };
 
-// Hevy and Calendar proposals need the phone (the user confirms them there), so the connector leaves them out.
-export const MCP_TOOLS = [CONTEXT_TOOL, ...TOOL_DEFINITIONS.filter((t) => !DEVICE_ONLY_TOOLS.has(t.name))].map((t) => ({
+// Hevy and Calendar proposals need the phone (the user confirms them there), and show_chart only draws in the app,
+// so the connector leaves them out.
+export const MCP_TOOLS = [CONTEXT_TOOL, ...TOOL_DEFINITIONS.filter((t) => !DEVICE_ONLY_TOOLS.has(t.name) && !CHAT_ONLY_TOOLS.has(t.name))].map((t) => ({
   name: t.name,
   description: t.description,
   inputSchema: t.input_schema,

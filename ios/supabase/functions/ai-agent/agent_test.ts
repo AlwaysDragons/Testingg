@@ -288,7 +288,7 @@ Deno.test("device context block", async () => {
   if (deviceBlock("") !== "" || deviceBlock(undefined) !== "") throw new Error("empty");
   const b = deviceBlock(" Calendar today: 09:00-10:00 Standup ");
   if (!b.includes("From the phone: Calendar today: 09:00-10:00 Standup")) throw new Error(b);
-  if (deviceBlock("x".repeat(5000)).length > 4100) throw new Error("not capped");
+  if (deviceBlock("x".repeat(20000)).length > 12100) throw new Error("not capped");
 });
 
 Deno.test("device context keeps the reminder counts at the end of a long calendar", async () => {

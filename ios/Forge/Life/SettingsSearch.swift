@@ -26,7 +26,7 @@ enum SettingsSearch {
         Entry(id: .apiKeys, title: "API keys", symbol: "key", keywords: ["claude", "anthropic", "hevy key", "usps"]),
         Entry(id: .memory, title: "Memory", symbol: "brain", keywords: ["assistant", "facts", "remember", "forget"]),
         Entry(id: .connector, title: "Use Forge in Claude", symbol: "link", keywords: ["mcp", "connector", "claude app"]),
-        Entry(id: .voice, title: "Voice mode", symbol: "waveform", keywords: ["speak", "talk", "voice"]),
+        Entry(id: .voice, title: "Voice mode", symbol: "waveform", keywords: ["speak", "talk", "voice", "read aloud", "read replies"]),
         Entry(id: .siri, title: "Siri and Shortcuts", symbol: "mic", keywords: ["shortcuts", "action button", "voice"]),
         Entry(id: .gmail, title: "Gmail", symbol: "envelope", keywords: ["email", "mail", "google", "inbox"]),
         Entry(id: .orders, title: "Orders and packages", symbol: "shippingbox",
