@@ -50,8 +50,10 @@ Deno.serve(async (req) => {
     global: { headers: { Authorization: auth } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  const { data: userData, error: userError } = await db.auth.getUser(auth.slice(7));
-  if (userError || !userData.user) return json({ error: "unauthorized" }, 401);
+  // Checked alongside the history reads below (one round trip less before the model starts); nothing is
+  // written and no model is called until it passes, and the reads themselves run as the user (RLS).
+  const userCheck = db.auth.getUser(auth.slice(7)).then(({ data, error }) => !error && !!data.user, () => false);
+  const unauthorized = () => json({ error: "unauthorized" }, 401);
 
   let message: string;
   let mode = "chat";
@@ -78,14 +80,15 @@ Deno.serve(async (req) => {
   const apiKey = pickApiKey(req.headers.get("x-anthropic-key"), ENV_KEY);
   if (!apiKey) return json({ error: "no_api_key", reply: "Add your Claude API key in Settings first." }, 400);
   const llm = apiKey === ENV_KEY ? anthropic : new Anthropic({ apiKey });
-  if (mode !== "chat") return runTask(mode, params, db, llm);
+  if (mode !== "chat") return (await userCheck) ? runTask(mode, params, db, llm) : unauthorized();
   // A photo alone is a fine message; history keeps a text marker (the photo itself is not stored).
   if (!message && image) message = "What's in this photo?";
   if (!message) return json({ error: "message_required" }, 400);
   if (message.length > MAX_MESSAGE_CHARS) return json({ error: "message_too_long" }, 400);
 
   // Prior turns of this chat (newest N, then oldest first) and the user's settings.
-  const [rows, { data: settings }, { data: memories }] = await Promise.all([
+  const [isUser, rows, { data: settings }, { data: memories }] = await Promise.all([
+    userCheck,
     loadThreadHistory(threadId, (filter) => {
       const q = db.from("ai_messages").select("role, content").in("role", ["user", "assistant"]);
       const scoped = filter === "thread" ? q.eq("thread_id", threadId) : filter === "default" ? q.is("thread_id", null) : q;
@@ -94,6 +97,7 @@ Deno.serve(async (req) => {
     db.from("user_settings").select("timezone, default_notify_mode").maybeSingle(),
     db.rpc("ai_memory_context"),
   ]);
+  if (!isUser) return unauthorized();
   const history = historyFrom([...rows].reverse());
   // A trailing user turn means the last request failed before a reply; don't send two user turns.
   if (history.length && history[history.length - 1].role === "user") history.pop();

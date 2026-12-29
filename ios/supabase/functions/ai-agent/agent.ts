@@ -172,8 +172,12 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
     messages.push({ role: "assistant", content: response.content });
 
     // Run this round's calls in order (later calls may depend on earlier writes), then return
-    // every result in one user message.
+    // every result in one user message. Reads next to each other run at the same time (see `readBatches`).
     const results: ToolResult[] = [];
+    const early = new Map<string, Promise<ToolOutcome>>();
+    for (const batch of readBatches(toolUses, deps.finish?.definition.name)) {
+      if (batch.length > 1) for (const use of batch) early.set(use.id, deps.runTool(use.name, use.input));
+    }
     for (const use of toolUses) {
       if (deps.finish && use.name === deps.finish.definition.name) {
         const v = deps.finish.validate(use.input);
@@ -185,7 +189,7 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
         results.push({ type: "tool_result", tool_use_id: use.id, content: JSON.stringify({ error: v.error }), is_error: true });
         continue;
       }
-      const outcome = await deps.runTool(use.name, use.input);
+      const outcome = await (early.get(use.id) ?? deps.runTool(use.name, use.input));
       if (outcome.ok) toolResults.push({ name: use.name, result: outcome.result });
       toolCalls.push({ name: use.name, input: use.input, ok: outcome.ok, ...(outcome.ok ? {} : { error: outcome.error }) });
       if (outcome.ok && outcome.deviceAction) deviceActions.push(outcome.deviceAction);
@@ -200,6 +204,32 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
   }
 
   return { reply: "That took too many steps. Try a smaller request.", toolCalls, deviceActions, stopReason: "max_steps", toolResults };
+}
+
+/** Tools that only read (their RPCs write nothing), so several in one round can run at once. */
+export const READ_ONLY_TOOLS: ReadonlySet<string> = new Set([
+  "query_area", "get_dashboard_summary", "list_reminders", "get_budget_status", "list_subscriptions",
+  "search_all", "search_workouts", "list_friends", "person_history", "recall",
+]);
+
+/**
+ * Runs of consecutive read-only calls in one round ("how did gym and money go this week?" asks for two
+ * query_area calls). Each run can start together: no write sits between them, so the order can't matter.
+ * Writes, proposals and the finish tool are never batched and still run one by one, in order.
+ */
+export function readBatches<T extends { name: string }>(uses: T[], finishName?: string): T[][] {
+  const out: T[][] = [];
+  let run: T[] = [];
+  for (const use of uses) {
+    if (READ_ONLY_TOOLS.has(use.name) && use.name !== finishName) {
+      run.push(use);
+      continue;
+    }
+    if (run.length) out.push(run);
+    run = [];
+  }
+  if (run.length) out.push(run);
+  return out;
 }
 
 /** Tool results past this size (e.g. a year of workouts with every set) are cut so a turn stays within context and cost. */
