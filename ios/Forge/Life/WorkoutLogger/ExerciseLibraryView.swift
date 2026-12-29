@@ -14,11 +14,13 @@ struct ExerciseLibraryView: View {
     @State private var selected: [String] = []
 
     var body: some View {
-        let all = model.templates.values.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+        // Sorting the library and walking the history once per change of either, not on every keystroke.
+        let cache = ExerciseLibraryCache.shared
+        cache.refresh(templates: model.templates, workouts: model.workouts)
+        let all = cache.sorted
         let filtered = Self.filter(all, search: search, muscle: muscle)
-        let recentIds = WorkoutLogMath.recentTemplateIds(model.workouts)
-        let recent = (search.isEmpty && muscle == nil) ? recentIds.compactMap { model.templates[$0] } : []
-        let muscles = Array(Set(all.compactMap(\.primaryMuscleGroup))).sorted()
+        let recent = (search.isEmpty && muscle == nil) ? cache.recentIds.compactMap { model.templates[$0] } : []
+        let muscles = cache.muscles
         NavigationStack {
             List {
                 if !muscles.isEmpty {
@@ -119,6 +121,33 @@ struct ExerciseLibraryView: View {
             guard !words.isEmpty else { return true }
             let title = HevyWriter.normalizedTitle(t.title)
             return words.allSatisfy { title.contains($0) }
+        }
+    }
+}
+
+/// The library sorted by title, its muscle groups and your recent exercises, rebuilt only when the
+/// library or the workout count changes (the sheet's body runs on every keystroke and tap).
+@MainActor
+final class ExerciseLibraryCache {
+    static let shared = ExerciseLibraryCache()
+
+    private(set) var sorted: [HevyExerciseTemplate] = []
+    private(set) var muscles: [String] = []
+    private(set) var recentIds: [String] = []
+    private var templateKey: Set<String>?
+    private var workoutKey: (count: Int, newest: Date?)?
+
+    func refresh(templates: [String: HevyExerciseTemplate], workouts: [HevyWorkout]) {
+        let tKey = Set(templates.keys)
+        if tKey != templateKey {
+            templateKey = tKey
+            sorted = templates.values.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
+            muscles = Array(Set(sorted.compactMap(\.primaryMuscleGroup))).sorted()
+        }
+        let newest = workouts.map(\.startTime).max()
+        if workoutKey?.count != workouts.count || workoutKey?.newest != newest {
+            workoutKey = (workouts.count, newest)
+            recentIds = WorkoutLogMath.recentTemplateIds(workouts)
         }
     }
 }
