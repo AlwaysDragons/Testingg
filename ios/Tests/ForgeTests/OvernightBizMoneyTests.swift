@@ -1,0 +1,111 @@
+import XCTest
+@testable import Forge
+
+/// Overnight fixes for business & money: Gmail order-scan watermark, shift overlap pay, cancelled/free
+/// events, reminder-about-the-event conflicts. Pure functions only (no network, no EventKit, no Supabase).
+@MainActor
+final class OvernightBizMoneyTests: XCTestCase {
+    private var cal: Calendar = {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/Chicago")!
+        return c
+    }()
+
+    private func date(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        cal.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    private func event(_ id: String, _ title: String, _ start: Date, hours: Double, calendarId: String = "work") -> PayEvent {
+        PayEvent(id: id, title: title, start: start, end: start.addingTimeInterval(hours * 3600), isAllDay: false, calendarId: calendarId)
+    }
+
+    // MARK: Gmail order scan
+
+    func testWatermarkMovesOnlyWhenEverythingWasRead() {
+        let prev = date(2026, 12, 1)
+        let now = date(2026, 12, 28, 9)
+        XCTAssertEqual(OrdersStore.scanWatermark(previous: prev, listComplete: true, fetchFailures: 0, backlog: 0, now: now), now)
+        XCTAssertEqual(OrdersStore.scanWatermark(previous: prev, listComplete: false, fetchFailures: 0, backlog: 0, now: now), prev,
+                       "pages left unread: keep the old watermark")
+        XCTAssertEqual(OrdersStore.scanWatermark(previous: prev, listComplete: true, fetchFailures: 2, backlog: 0, now: now), prev,
+                       "emails that failed to download must be read next time")
+        XCTAssertEqual(OrdersStore.scanWatermark(previous: prev, listComplete: true, fetchFailures: 0, backlog: 40, now: now), prev,
+                       "more emails than one scan reads: the rest next scan")
+        XCTAssertNil(OrdersStore.scanWatermark(previous: nil, listComplete: true, fetchFailures: 1, backlog: 0, now: now),
+                     "first scan with a failure stays a first scan (last 45 days)")
+        let future = now.addingTimeInterval(3600)
+        XCTAssertEqual(OrdersStore.scanWatermark(previous: future, listComplete: true, fetchFailures: 0, backlog: 0, now: now), future,
+                       "never moves backwards")
+    }
+
+    func testSeenIdsKeepOrderDedupeAndCap() {
+        XCTAssertEqual(OrdersStore.mergeSeen(["a", "b"], adding: ["c", "b"]), ["a", "c", "b"])
+        XCTAssertEqual(OrdersStore.mergeSeen(["a", "b", "c"], adding: ["d"], cap: 2), ["c", "d"], "keeps the newest")
+        XCTAssertEqual(OrdersStore.mergeSeen([], adding: []), [])
+    }
+
+    func testScanNoteSaysWhatsLeft() {
+        XCTAssertEqual(OrdersStore.scanNote(read: 1, updated: 0, unreadLeft: 0, listComplete: true), "Read 1 email · nothing new")
+        XCTAssertTrue(OrdersStore.scanNote(read: 120, updated: 2, unreadLeft: 30, listComplete: true).hasSuffix("30 more next scan"))
+    }
+
+    // MARK: Pay
+
+    func testSameShiftInTwoCalendarsIsPaidOnce() {
+        let s = PaySettings()
+        let a = event("a", "Lifeguard", date(2027, 1, 4, 6), hours: 4, calendarId: "work")
+        let b = event("b", "Lifeguard", date(2027, 1, 4, 6), hours: 4, calendarId: "ymca")
+        let shifts = PaycheckLogic.shifts([a, b], settings: s)
+        XCTAssertEqual(shifts.count, 1)
+        XCTAssertEqual(shifts[0].hours, 4, accuracy: 0.0001)
+    }
+
+    func testOverlappingShiftsOnlyPayUncoveredTime() {
+        var s = PaySettings()
+        s.breakMinutes = 30
+        let a = event("a", "Lifeguard", date(2027, 1, 4, 6), hours: 4)       // 6–10
+        let b = event("b", "Child Watch", date(2027, 1, 4, 9), hours: 3)     // 9–12, 9–10 already paid
+        let inside = event("c", "Lifeguard", date(2027, 1, 4, 7), hours: 1)  // inside the first
+        let shifts = PaycheckLogic.shifts([b, inside, a], settings: s)
+        XCTAssertEqual(shifts.map(\.id), ["a", "b"])
+        XCTAssertEqual(shifts[0].hours, 3.5, accuracy: 0.0001)   // 4 h minus the break
+        XCTAssertEqual(shifts[1].hours, 2, accuracy: 0.0001)     // 10–12, no second break
+        XCTAssertEqual(shifts[1].pay, 2 * PayJob.learnPlay.rate, accuracy: 0.0001)
+    }
+
+    func testBackToBackShiftsBothPaidInFull() {
+        let s = PaySettings()
+        let shifts = PaycheckLogic.shifts([event("a", "Lifeguard", date(2027, 1, 4, 6), hours: 2),
+                                           event("b", "Lifeguard", date(2027, 1, 4, 8), hours: 2)], settings: s)
+        XCTAssertEqual(shifts.reduce(0) { $0 + $1.hours }, 4, accuracy: 0.0001)
+    }
+
+    func testCancelledShiftIsNotPaid() {
+        var e = event("a", "Lifeguard", date(2027, 1, 4, 6), hours: 4)
+        e.isCancelled = true
+        XCTAssertTrue(PaycheckLogic.shifts([e], settings: PaySettings()).isEmpty)
+        XCTAssertTrue(PaycheckLogic.unmatched([e], settings: PaySettings()).isEmpty)
+    }
+
+    func testDSTOvernightShiftPaysRealHours() {
+        // Nov 7 2027: clocks fall back at 2 AM Central. 10 PM → 6 AM is 9 real hours.
+        let start = date(2027, 11, 6, 22)
+        let end = date(2027, 11, 7, 6)
+        XCTAssertEqual(PaycheckLogic.hours(start: start, end: end, breakMinutes: 0), 9, accuracy: 0.0001)
+    }
+
+    // MARK: Conflicts
+
+    func testReminderAboutTheEventIsNotAConflict() {
+        let block = ConflictBlock(id: "s", title: "Lifeguard shift", start: date(2026, 12, 26, 8), end: date(2026, 12, 26, 12), kind: .shift)
+        let about = ConflictCandidate(source: .reminder(UUID()), title: "Lifeguard", start: date(2026, 12, 26, 8), end: date(2026, 12, 26, 8, 15))
+        let other = ConflictCandidate(source: .reminder(UUID()), title: "Call Mom", start: date(2026, 12, 26, 9), end: date(2026, 12, 26, 9, 15))
+        let c = ConflictChecker.conflicts(items: [about, other], events: [block])
+        XCTAssertEqual(c.count, 1)
+        XCTAssertEqual(c[0].items.map(\.title), ["Call Mom"])
+        XCTAssertTrue(ConflictChecker.isAbout(about, block))
+        XCTAssertFalse(ConflictChecker.isAbout(other, block))
+        let tiny = ConflictCandidate(source: .reminder(UUID()), title: "Go", start: block.start, end: block.end)
+        XCTAssertFalse(ConflictChecker.isAbout(tiny, block), "very short titles don't count as 'about'")
+    }
+}

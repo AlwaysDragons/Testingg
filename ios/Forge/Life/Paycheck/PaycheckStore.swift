@@ -82,7 +82,8 @@ enum PayCalendar {
         return store.events(matching: predicate).map { e in
             PayEvent(id: (e.eventIdentifier ?? UUID().uuidString) + "@\(Int(e.startDate.timeIntervalSince1970))",
                      title: e.title ?? "", start: e.startDate, end: e.endDate, isAllDay: e.isAllDay,
-                     calendarId: e.calendar?.calendarIdentifier ?? "", calendarTitle: e.calendar?.title ?? "")
+                     calendarId: e.calendar?.calendarIdentifier ?? "", calendarTitle: e.calendar?.title ?? "",
+                     isFree: e.availability == .free, isCancelled: e.status == .canceled)
         }
     }
 

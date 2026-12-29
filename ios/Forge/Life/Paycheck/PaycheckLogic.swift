@@ -71,6 +71,10 @@ struct PayEvent: Equatable, Sendable {
     var isAllDay: Bool
     var calendarId: String
     var calendarTitle: String = ""
+    /// Shown as "free" (doesn't block time on the calendar).
+    var isFree: Bool = false
+    /// Cancelled in Calendar: never paid, never a conflict.
+    var isCancelled: Bool = false
 }
 
 /// A matched, paid shift.
@@ -191,7 +195,7 @@ enum PaycheckLogic {
 
     /// The job an event counts as, applying the calendar limit and the fallback job. All-day events never count.
     static func job(for event: PayEvent, settings: PaySettings) -> PayJob? {
-        guard !event.isAllDay, event.end > event.start else { return nil }
+        guard !event.isAllDay, !event.isCancelled, event.end > event.start else { return nil }
         if let cal = settings.calendarId, event.calendarId != cal { return nil }
         if let j = job(forTitle: event.title, jobs: settings.jobs) { return j }
         return settings.calendarId != nil ? settings.job(id: settings.fallbackJobId) : nil
@@ -202,19 +206,32 @@ enum PaycheckLogic {
         max(0, end.timeIntervalSince(start) / 3600 - Double(max(0, breakMinutes)) / 60)
     }
 
-    /// Events turned into paid shifts, soonest first.
+    /// Events turned into paid shifts, soonest first. The same hours are never paid twice: a shift that is
+    /// copied into two calendars (or overlaps another shift) only counts the time not already covered.
     static func shifts(_ events: [PayEvent], settings: PaySettings) -> [PayShift] {
-        events.compactMap { e -> PayShift? in
-            guard let j = job(for: e, settings: settings) else { return nil }
-            let h = hours(start: e.start, end: e.end, breakMinutes: settings.breakMinutes)
-            return PayShift(id: e.id, title: e.title, start: e.start, end: e.end, jobId: j.id, hours: h, pay: h * j.rate)
+        let matched: [(PayEvent, PayJob)] = events.compactMap { e in job(for: e, settings: settings).map { (e, $0) } }
+            .sorted { a, b in
+                if a.0.start != b.0.start { return a.0.start < b.0.start }
+                if a.0.end != b.0.end { return a.0.end > b.0.end }   // the longer copy wins a tie
+                return a.0.id < b.0.id
+            }
+        var out: [PayShift] = []
+        var coveredUntil: Date?
+        for (e, j) in matched {
+            let start = max(e.start, coveredUntil ?? e.start)
+            guard e.end > start else { continue }   // fully inside a shift already counted
+            let trimmed = start > e.start
+            // A trimmed shift continues one already counted: its break was taken out there.
+            let h = hours(start: start, end: e.end, breakMinutes: trimmed ? 0 : settings.breakMinutes)
+            out.append(PayShift(id: e.id, title: e.title, start: e.start, end: e.end, jobId: j.id, hours: h, pay: h * j.rate))
+            coveredUntil = max(coveredUntil ?? e.end, e.end)
         }
-        .sorted { $0.start < $1.start }
+        return out
     }
 
     /// Unmatched timed events in the read range (for the "check your keywords" hint). Pure.
     static func unmatched(_ events: [PayEvent], settings: PaySettings) -> [PayEvent] {
-        events.filter { !$0.isAllDay && job(for: $0, settings: settings) == nil
+        events.filter { !$0.isAllDay && !$0.isCancelled && job(for: $0, settings: settings) == nil
             && (settings.calendarId == nil || $0.calendarId == settings.calendarId) }
     }
 

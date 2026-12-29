@@ -51,6 +51,29 @@ struct GmailClient {
         return list.messages ?? []
     }
 
+    /// One page of a search (ids only). Pass the previous page's `nextPageToken` to read on.
+    func listMessagePage(query: String?, pageSize: Int = 100, pageToken: String? = nil) async throws -> MessageList {
+        var items = [URLQueryItem(name: "maxResults", value: String(Swift.max(1, Swift.min(500, pageSize))))]
+        if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if let pageToken, !pageToken.isEmpty { items.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+        return try await get("messages", query: items)
+    }
+
+    /// Every match of a search, following `nextPageToken`, up to `maxPages` pages.
+    /// `complete` is false when pages were left unread, so callers don't treat the result as the whole mailbox.
+    func listAllMessages(query: String?, pageSize: Int = 100, maxPages: Int = 10) async throws -> (refs: [MessageRef], complete: Bool) {
+        var refs: [MessageRef] = []
+        var token: String?
+        var pages = 0
+        repeat {
+            let page = try await listMessagePage(query: query, pageSize: pageSize, pageToken: token)
+            refs += page.messages ?? []
+            pages += 1
+            token = page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 }
+        } while token != nil && pages < Swift.max(1, maxPages)
+        return (refs, token == nil)
+    }
+
     /// format "metadata" (headers only, with snippet) or "full" (bodies).
     func message(_ id: String, full: Bool = false) async throws -> Message {
         var items = [URLQueryItem(name: "format", value: full ? "full" : "metadata")]
