@@ -33,4 +33,41 @@ final class OvernightGymHealthTests: XCTestCase {
         ])
         XCTAssertEqual(Set(WorkoutLogMath.prs(w, history: history).map(\.kind)), Set<WorkoutLogMath.PRKind>([.heaviest, .e1rm]))
     }
+
+    // MARK: Sleep nights
+
+    private var ny: Calendar {
+        var c = Calendar(identifier: .gregorian)
+        c.timeZone = TimeZone(identifier: "America/New_York")!
+        return c
+    }
+
+    private func at(_ y: Int, _ m: Int, _ d: Int, _ h: Int = 0, _ min: Int = 0) -> Date {
+        ny.date(from: DateComponents(year: y, month: m, day: d, hour: h, minute: min))!
+    }
+
+    func testSegmentEndingBeforeMidnightBelongsToTheNextMorning() {
+        XCTAssertEqual(SleepNight.wakeDay(end: at(2026, 12, 23, 23, 50), calendar: ny), at(2026, 12, 24))
+        XCTAssertEqual(SleepNight.wakeDay(end: at(2026, 12, 24, 7), calendar: ny), at(2026, 12, 24))
+        XCTAssertEqual(SleepNight.wakeDay(end: at(2026, 12, 24, 15), calendar: ny), at(2026, 12, 24))   // afternoon nap
+    }
+
+    func testInBedNightSplitAtMidnightCountsAsOneNight() {
+        let samples = [
+            SleepInBed.Sample(start: at(2026, 12, 23, 22), end: at(2026, 12, 23, 23, 45), kind: .inBed, source: "phone"),
+            SleepInBed.Sample(start: at(2026, 12, 24, 0, 15), end: at(2026, 12, 24, 6, 30), kind: .inBed, source: "phone"),
+        ]
+        let nights = SleepInBed.fallbackNights(samples, calendar: ny)
+        XCTAssertEqual(nights.count, 1)
+        XCTAssertEqual(nights.first?.date, at(2026, 12, 24))
+        XCTAssertEqual(nights.first?.value ?? 0, 8, accuracy: 0.001)
+    }
+
+    func testDSTNightCountsRealHours() {
+        // Clocks jump 2 am → 3 am on March 8, 2026: 11 pm to 7 am is 7 hours asleep.
+        let s = [SleepInBed.Sample(start: at(2026, 3, 7, 23), end: at(2026, 3, 8, 7), kind: .inBed, source: "phone")]
+        let nights = SleepInBed.fallbackNights(s, calendar: ny)
+        XCTAssertEqual(nights.first?.date, at(2026, 3, 8))
+        XCTAssertEqual(nights.first?.value ?? 0, 7, accuracy: 0.001)
+    }
 }

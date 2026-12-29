@@ -7,6 +7,18 @@ import Observation
 /// only. It is never written to the database or fed to the readiness score: time in bed isn't sleep.
 /// Reads HealthKit itself with the sleep permission the existing `HealthKitManager` already asks for,
 /// so that manager stays untouched.
+/// Which night a sleep sample belongs to. A night is keyed to the day you wake up, and the day turns over
+/// at 6 pm (as Apple Health's sleep day does): a segment that ends at 11:50 pm (you woke briefly before
+/// midnight) belongs to the same night as the one that ends at 7 am, instead of being split onto yesterday.
+enum SleepNight {
+    static let eveningCutoffHours = 6
+
+    static func wakeDay(end: Date, calendar: Calendar = .current) -> Date {
+        let shifted = calendar.date(byAdding: .hour, value: eveningCutoffHours, to: end) ?? end
+        return calendar.startOfDay(for: shifted)
+    }
+}
+
 enum SleepInBed {
     enum Kind: Hashable { case asleep, inBed, other }
 
@@ -25,7 +37,7 @@ enum SleepInBed {
         var asleepNights: Set<Date> = []
         var inBed: [Date: [String: [(Date, Date)]]] = [:]
         for s in samples where s.end > s.start {
-            let night = calendar.startOfDay(for: s.end)
+            let night = SleepNight.wakeDay(end: s.end, calendar: calendar)
             switch s.kind {
             case .asleep: asleepNights.insert(night)
             case .inBed: inBed[night, default: [:]][s.source, default: []].append((s.start, s.end))
