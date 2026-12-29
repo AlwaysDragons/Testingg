@@ -65,7 +65,7 @@ struct WaterRingWidget: Widget {
         }
         .configurationDisplayName("Water")
         .description("Today's water against your goal.")
-        .supportedFamilies([.accessoryCircular, .accessoryInline])
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
 
@@ -86,6 +86,21 @@ struct WaterRingView: View {
             } else {
                 Text("Water: open Forge")
             }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Water", systemImage: "drop.fill").font(.headline).widgetAccentable().lineLimit(1)
+                if let ml {
+                    Text(goal.map { "\(WaterText.amount(ml, imperial: imperial)) of \(WaterText.amount($0, imperial: imperial))" }
+                         ?? WaterText.amount(ml, imperial: imperial))
+                        .font(.caption).lineLimit(1).minimumScaleFactor(0.8).privacySensitive()
+                    if let goal, goal > 0 {
+                        ProgressView(value: min(1, ml / goal)).privacySensitive()
+                    }
+                } else {
+                    Text("Open Forge to set up").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         default:
             if let ml, let goal, goal > 0 {
                 Gauge(value: min(ml, goal), in: 0...goal) {
@@ -116,7 +131,7 @@ struct WorkoutsWeekWidget: Widget {
         }
         .configurationDisplayName("Workouts this week")
         .description("Workouts done this week against your target.")
-        .supportedFamilies([.accessoryCircular, .accessoryInline])
+        .supportedFamilies([.accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
 
@@ -134,6 +149,21 @@ struct WorkoutsWeekView: View {
             } else {
                 Text("Workouts: open Forge")
             }
+        case .accessoryRectangular:
+            VStack(alignment: .leading, spacing: 2) {
+                Label("Gym", systemImage: "dumbbell").font(.headline).widgetAccentable().lineLimit(1)
+                if let w {
+                    Text(w.target.map { "\(w.done) of \($0) this week" } ?? WidgetPlural.count(w.done, "workout") + " this week")
+                        .font(.caption).lineLimit(1)
+                    if let target = w.target, target > 0 {
+                        ProgressView(value: min(1, Double(w.done) / Double(target)))
+                    }
+                } else {
+                    Text(snapshot.isBlank3 ? snapshot.blankStatus3 : snapshot.gym == nil ? "Connect Hevy in Forge" : "Open Forge to refresh")
+                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
         default:
             if let w, let target = w.target, target > 0 {
                 Gauge(value: Double(min(w.done, target)), in: 0...Double(target)) {
@@ -149,6 +179,8 @@ struct WorkoutsWeekView: View {
                         Image(systemName: "dumbbell").font(.system(size: 9))
                     }
                 }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(w.map { WidgetPlural.count($0.done, "workout") + " this week" } ?? "Workouts not up to date")
             }
         }
     }

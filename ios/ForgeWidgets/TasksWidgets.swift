@@ -137,9 +137,14 @@ struct TasksWidgetView: View {
         var parts: [String] = []
         if t.isOverdue { parts.append("Overdue") }
         if let d = t.due {
-            let comps = Calendar.current.dateComponents([.hour, .minute], from: d)
-            if (comps.hour ?? 0) != 0 || (comps.minute ?? 0) != 0, Calendar.current.isDate(d, inSameDayAs: now) || t.kind == .reminder {
-                parts.append(d.formatted(date: .omitted, time: .shortened))
+            let cal = Calendar.current
+            let comps = cal.dateComponents([.hour, .minute], from: d)
+            let hasTime = (comps.hour ?? 0) != 0 || (comps.minute ?? 0) != 0
+            if cal.isDate(d, inSameDayAs: now) {
+                if hasTime { parts.append(d.formatted(date: .omitted, time: .shortened)) }
+            } else if d < now {
+                // Overdue from an earlier day: the day, not a bare time that reads as today's.
+                parts.append(cal.isDate(d, inSameDayAs: cal.date(byAdding: .day, value: -1, to: now) ?? now) ? "Yesterday" : d.formatted(.dateTime.month(.abbreviated).day()))
             }
         }
         if let a = t.areaName { parts.append(a) }

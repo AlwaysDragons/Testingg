@@ -550,8 +550,10 @@ struct CaptureWidget: Widget {
         StaticConfiguration(kind: "ForgeCapture", provider: SnapshotProvider()) { _ in
             ZStack {
                 AccessoryWidgetBackground()
-                Image(systemName: "plus").font(.title2.weight(.medium))
+                Image(systemName: "plus").font(.title2.weight(.medium)).widgetAccentable()
             }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Quick capture")
             .containerBackground(.fill.tertiary, for: .widget)
             .widgetURL(URL(string: "forge://capture"))
         }
