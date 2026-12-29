@@ -12,9 +12,11 @@ enum ConflictSources {
         let settings = PaycheckStore.shared.settings
         var seen = Set<String>()
         return PayCalendar.events(from: start, to: end, calendarId: nil).compactMap { e -> ConflictBlock? in
-            guard !e.isAllDay, e.end > e.start, seen.insert(e.id).inserted else { return nil }
+            guard !e.isAllDay, !e.isCancelled, e.end > e.start, seen.insert(e.id).inserted else { return nil }
             let isShift = PaycheckLogic.job(forTitle: e.title, jobs: settings.jobs) != nil
                 || (settings.calendarId != nil && PaycheckLogic.job(for: e, settings: settings) != nil)
+            // An event marked "free" (a birthday, a reminder-style hold) doesn't block time unless it's a shift.
+            if e.isFree && !isShift { return nil }
             return ConflictBlock(id: e.id, title: e.title, start: e.start, end: e.end, kind: ConflictChecker.kind(title: e.title, isShift: isShift))
         }
     }

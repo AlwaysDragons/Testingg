@@ -139,7 +139,9 @@ struct OrdersView: View {
         var parts: [String] = []
         if let note = orders.lastScanNote { parts.append(note) }
         if let e = orders.lastTrackingError { parts.append(e) }
-        if parts.isEmpty, let d = orders.lastScan { parts.append("Gmail checked " + Summaries.relative(d, now: Date())) }
+        // Always say when Gmail was last read, so an old note never looks current.
+        if let d = orders.lastScanAttempt ?? orders.lastScan { parts.append("Gmail checked " + Summaries.relative(d, now: Date())) }
+        if let d = orders.lastTrack, USPSTracker.shared.isConfigured { parts.append("USPS checked " + Summaries.relative(d, now: Date())) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 

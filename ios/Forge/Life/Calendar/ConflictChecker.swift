@@ -83,10 +83,23 @@ enum ConflictChecker {
         let blocks = events.filter { $0.end > $0.start }.sorted { $0.start == $1.start ? $0.id < $1.id : $0.start < $1.start }
         var out: [String: [ConflictCandidate]] = [:]
         for item in items.sorted(by: { $0.start < $1.start }) {
-            guard let b = blocks.first(where: { overlaps(item.start, item.end, $0.start, $0.end) }) else { continue }
+            guard let b = blocks.first(where: { overlaps(item.start, item.end, $0.start, $0.end) && !isAbout(item, $0) }) else { continue }
             out[b.id, default: []].append(item)
         }
         return blocks.compactMap { b in out[b.id].map { ScheduleConflict(block: b, items: $0) } }
+    }
+
+    /// A reminder about the event itself ("Lifeguard" during "Lifeguard shift", "Leave for ENG 101" at class
+    /// time) isn't a conflict: one title holds the other.
+    static func isAbout(_ item: ConflictCandidate, _ block: ConflictBlock) -> Bool {
+        func fold(_ s: String) -> String {
+            let f = s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
+            let kept = f.unicodeScalars.map { CharacterSet.alphanumerics.contains($0) ? Character($0) : " " }
+            return String(kept).split(separator: " ").joined(separator: " ")
+        }
+        let a = fold(item.title), b = fold(block.title)
+        guard a.count >= 3, b.count >= 3 else { return false }
+        return a.contains(b) || b.contains(a)
     }
 
     /// The blocks one item would overlap (for the job editor's warning).

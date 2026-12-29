@@ -51,6 +51,29 @@ struct GmailClient {
         return list.messages ?? []
     }
 
+    /// One page of a search (ids only). Pass the previous page's `nextPageToken` to read on.
+    func listMessagePage(query: String?, pageSize: Int = 100, pageToken: String? = nil) async throws -> MessageList {
+        var items = [URLQueryItem(name: "maxResults", value: String(Swift.max(1, Swift.min(500, pageSize))))]
+        if let query, !query.isEmpty { items.append(URLQueryItem(name: "q", value: query)) }
+        if let pageToken, !pageToken.isEmpty { items.append(URLQueryItem(name: "pageToken", value: pageToken)) }
+        return try await get("messages", query: items)
+    }
+
+    /// Every match of a search, following `nextPageToken`, up to `maxPages` pages.
+    /// `complete` is false when pages were left unread, so callers don't treat the result as the whole mailbox.
+    func listAllMessages(query: String?, pageSize: Int = 100, maxPages: Int = 10) async throws -> (refs: [MessageRef], complete: Bool) {
+        var refs: [MessageRef] = []
+        var token: String?
+        var pages = 0
+        repeat {
+            let page = try await listMessagePage(query: query, pageSize: pageSize, pageToken: token)
+            refs += page.messages ?? []
+            pages += 1
+            token = page.nextPageToken.flatMap { $0.isEmpty ? nil : $0 }
+        } while token != nil && pages < Swift.max(1, maxPages)
+        return (refs, token == nil)
+    }
+
     /// format "metadata" (headers only, with snippet) or "full" (bodies).
     func message(_ id: String, full: Bool = false) async throws -> Message {
         var items = [URLQueryItem(name: "format", value: full ? "full" : "metadata")]
@@ -100,6 +123,12 @@ struct GmailClient {
 
     private struct Empty: Decodable {}
 
+    /// Pure: retry once for 429 / 500 / 502 / 503 / 504 on reads only.
+    nonisolated static func shouldRetry(status: Int, method: String?, alreadyRetried: Bool) -> Bool {
+        guard !alreadyRetried, (method ?? "GET").uppercased() == "GET" else { return false }
+        return status == 429 || [500, 502, 503, 504].contains(status)
+    }
+
     nonisolated static func pathSafe(_ id: String) -> String {
         id.addingPercentEncoding(withAllowedCharacters: .alphanumerics) ?? id
     }
@@ -125,15 +154,20 @@ struct GmailClient {
         return try await perform(req)
     }
 
-    /// Adds the bearer token; on a 401 refreshes once and retries.
-    private func perform<T: Decodable>(_ base: URLRequest, retried: Bool = false) async throws -> T {
+    /// Adds the bearer token; on a 401 refreshes once and retries. A read that hits Gmail's rate limit or a
+    /// passing server error is tried once more after a short pause (never a send or a draft: no doubles).
+    private func perform<T: Decodable>(_ base: URLRequest, retried: Bool = false, backedOff: Bool = false) async throws -> T {
         var req = base
         req.setValue("Bearer " + (try await auth.accessToken()), forHTTPHeaderField: "Authorization")
         let (data, resp) = try await URLSession.shared.data(for: req)
         let code = (resp as? HTTPURLResponse)?.statusCode ?? 0
         if code == 401, !retried {
             auth.invalidateAccessToken()
-            return try await perform(base, retried: true)
+            return try await perform(base, retried: true, backedOff: backedOff)
+        }
+        if Self.shouldRetry(status: code, method: base.httpMethod, alreadyRetried: backedOff) {
+            try await Task.sleep(nanoseconds: 1_200_000_000)
+            return try await perform(base, retried: retried, backedOff: true)
         }
         guard (200..<300).contains(code) else { throw GmailError.http(code) }
         if data.isEmpty || T.self == Empty.self { return try JSONDecoder().decode(T.self, from: Data("{}".utf8)) }

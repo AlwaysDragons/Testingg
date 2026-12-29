@@ -10,6 +10,8 @@ enum LBOp: Codable, Hashable, Sendable {
     case deleteJob(String)
     case setOneTime(jobId: String, value: Bool)
     case markDone([String])
+    /// Only the status of one job: a stale copy on screen never overwrites fields changed elsewhere.
+    case setJobStatus(jobId: String, status: String)
     case quoteUpdate(id: String, fields: [String: JSONValue])
     case leadStatus(postId: String, status: String)
     /// A new Quotes-sheet lead (`quote` post), shown under a temporary "local_" id until the server answers.
@@ -25,7 +27,7 @@ enum LBOp: Codable, Hashable, Sendable {
 
     var isJobChange: Bool {
         switch self {
-        case .upsertJob, .addJobs, .deleteJob, .setOneTime, .markDone: return true
+        case .upsertJob, .addJobs, .deleteJob, .setOneTime, .markDone, .setJobStatus: return true
         default: return false
         }
     }
@@ -80,6 +82,8 @@ enum LBOp: Codable, Hashable, Sendable {
         case .markDone(let ids):
             let set = Set(ids)
             return jobs.map { set.contains(id($0)) ? $0.setting("status", .string("completed")) : $0 }
+        case .setJobStatus(let jid, let status):
+            return jobs.map { id($0) == jid ? $0.setting("status", .string(status)) : $0 }
         default:
             return jobs
         }
@@ -218,6 +222,8 @@ final class LawnBrosStore {
             token = s.token
             who = s.who
             Keychain.set(s.token, for: Keys.token)
+            // Changes made before the session ended are still on this phone: send them now.
+            if pending.isEmpty { pending = LBCache.loadPending() }
             UserDefaults.standard.set(s.who, forKey: Keys.who)
             await refresh(force: true)
             if alertsOn { await NotificationScheduler.shared.requestPermission() }   // in context: lead alerts
@@ -230,14 +236,18 @@ final class LawnBrosStore {
     }
 
     /// Ends the session here and on the server; clears cached data and pending alerts.
-    func signOut(callServer: Bool = true) async {
+    /// `keepPending`: the session expired on its own, so unsaved changes stay queued (on this phone)
+    /// and go out after the PIN is entered again instead of being lost.
+    func signOut(callServer: Bool = true, keepPending: Bool = false) async {
         if callServer, isSignedIn { await client.signOut() }
         token = ""; who = ""
         Keychain.set("", for: Keys.token)
         UserDefaults.standard.removeObject(forKey: Keys.who)
-        data = LBAdminData(); quotes = []; leads = []; runs = []; pending = []
+        let kept = keepPending ? pending : []
+        data = LBAdminData(); quotes = []; leads = []; runs = []; pending = kept
         hasData = false; lastSync = nil; sync = .idle
         LBCache.clear()
+        if !kept.isEmpty { LBCache.savePending(kept) } else { uncertainQuotes = [] }
         let ids = await UNUserNotificationCenter.current().pendingNotificationRequests().map(\.identifier).filter { $0.hasPrefix("lawnbros.") }
         NotificationScheduler.shared.cancel(ids: ids)
     }
@@ -279,7 +289,7 @@ final class LawnBrosStore {
             sync = pending.isEmpty ? .idle : .offline
             saveCache()
         } catch LawnBrosClient.Failure.loginRequired {
-            await signOut(callServer: false)
+            await signOut(callServer: false, keepPending: true)
             notice = "Your Lawn Bros session ended. Enter your PIN again."
         } catch {
             sync = .offline
@@ -336,24 +346,33 @@ final class LawnBrosStore {
         while let op = pending.first {
             sync = .saving
             do {
-                let realId = try await send(op)
-                pending.removeFirst()
+                let realId = try await sendOnce(op)
+                // The queue can change while a change is in flight (a new lead deleted before it landed):
+                // drop exactly the change that was sent, never whatever happens to be first now.
+                let stillQueued = Self.removeSent(op, from: &pending)
                 if case .addQuote(let localId, _) = op, let realId, !realId.isEmpty {
-                    // Later changes to the new lead now go to its real row.
-                    pending = pending.map { $0.remappingQuote(from: localId, to: realId) }
-                    if let i = quotes.firstIndex(where: { $0.id == localId }) { quotes[i].id = realId }
-                    quoteAlias[localId] = realId
+                    uncertainQuotes.remove(localId)
+                    if stillQueued {
+                        // Later changes to the new lead now go to its real row.
+                        pending = pending.map { $0.remappingQuote(from: localId, to: realId) }
+                        if let i = quotes.firstIndex(where: { $0.id == localId }) { quotes[i].id = realId }
+                        quoteAlias[localId] = realId
+                    } else {
+                        // Deleted on this phone while it was being saved: remove the row it just made.
+                        pending.append(.deleteQuote(realId))
+                    }
                 }
                 LBCache.savePending(pending)
                 lastSync = Date()
             } catch LawnBrosClient.Failure.loginRequired {
-                await signOut(callServer: false)
-                notice = "Your Lawn Bros session ended. Enter your PIN again."
+                await signOut(callServer: false, keepPending: true)
+                notice = "Your Lawn Bros session ended. Enter your PIN again — your unsaved changes are kept on this phone."
                 return
             } catch LawnBrosClient.Failure.server(let e) {
                 // The server refused this change: drop it so the queue doesn't stick forever.
-                pending.removeFirst()
+                _ = Self.removeSent(op, from: &pending)
                 if case .addQuote(let localId, _) = op {
+                    uncertainQuotes.remove(localId)
                     // The lead never made it: its follow-up changes can't either.
                     pending.removeAll { $0.quoteId == localId }
                     quotes.removeAll { $0.id == localId }
@@ -361,6 +380,9 @@ final class LawnBrosStore {
                 LBCache.savePending(pending)
                 notice = "Couldn't save a change" + (e.isEmpty ? "." : ": \(e)")
             } catch {
+                // A weak signal can drop the reply after the sheet already saved a new lead: remember that,
+                // so the retry checks the sheet first instead of adding the lead twice.
+                if case .addQuote(let localId, _) = op { uncertainQuotes.insert(localId) }
                 sync = .offline
                 notice = "Offline. Your change is saved on this phone and will sync later."
                 return
@@ -368,6 +390,46 @@ final class LawnBrosStore {
         }
         sync = .idle
         saveCache()
+    }
+
+    /// Removes the change that was just sent (the first equal one). False when it was already taken out.
+    nonisolated static func removeSent(_ op: LBOp, from queue: inout [LBOp]) -> Bool {
+        guard let i = queue.firstIndex(of: op) else { return false }
+        queue.remove(at: i)
+        return true
+    }
+
+    /// New leads whose save may have reached the sheet even though no reply came back (kept across launches).
+    private var uncertainQuotes: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "lawnbros.uncertain_quotes") ?? []) {
+        didSet { UserDefaults.standard.set(Array(uncertainQuotes), forKey: "lawnbros.uncertain_quotes") }
+    }
+
+    /// Like `send`, but a new lead that may already be on the sheet is looked up first (no duplicate row).
+    private func sendOnce(_ op: LBOp) async throws -> String? {
+        if case .addQuote(let localId, let fields) = op, uncertainQuotes.contains(localId) {
+            let sheet = try await client.loadQuotes()
+            if let existing = Self.alreadySaved(localId: localId, fields: fields, in: sheet) { return existing.id }
+        }
+        return try await send(op)
+    }
+
+    /// Pure: the sheet row a new lead already made (same name, phone digits and address, added around the
+    /// time it was entered here). Nil when it isn't there, so it's sent again.
+    nonisolated static func alreadySaved(localId: String, fields: [String: JSONValue], in sheet: [LBQuote]) -> LBQuote? {
+        func norm(_ s: String) -> String { s.lowercased().split(whereSeparator: { $0.isWhitespace || $0 == "," || $0 == "." }).joined(separator: " ") }
+        let name = norm(fields["name"]?.lbText ?? "")
+        let phone = (fields["phone"]?.lbText ?? "").filter(\.isNumber)
+        let address = norm(fields["address"]?.lbText ?? "")
+        guard !name.isEmpty || !phone.isEmpty else { return nil }
+        let made = Double(localId.replacingOccurrences(of: "local_", with: "")).map { Date(timeIntervalSince1970: $0 / 1000) }
+        let iso = ISO8601DateFormatter()
+        let isoFrac = ISO8601DateFormatter()
+        isoFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return sheet.first { q in
+            guard !q.id.hasPrefix("local_"), norm(q.name) == name, q.phone.filter(\.isNumber) == phone, norm(q.address) == address else { return false }
+            guard let made, let at = iso.date(from: q.timestamp) ?? isoFrac.date(from: q.timestamp) else { return true }
+            return abs(at.timeIntervalSince(made)) < 2 * 86_400
+        }
     }
 
     /// Sends one change. Returns the server's id for a new lead.
@@ -421,11 +483,11 @@ final class LawnBrosStore {
     func deleteJob(_ id: String) async { await enqueue(.deleteJob(id)) }
     /// `askPaid`: after completing, ask "Paid?" on the screen showing `.lbPaidPrompt()` (off for chat actions).
     func setStatus(_ j: LBJob, _ status: String, askPaid: Bool = true) async {
-        var n = j
-        n.status = status
+        let current = job(j.id) ?? j   // the row on screen may be an older copy
+        guard current.status != status else { return }   // a second tap (or a slow list) never saves twice
         if status == "completed" { DS.Haptics.success() }
-        if askPaid && LBPaidLogic.shouldAsk(from: j.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
-        await enqueue(.upsertJob(n))
+        if askPaid && LBPaidLogic.shouldAsk(from: current.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
+        await enqueue(.setJobStatus(jobId: j.id, status: status))
         RouteDayActivityController.shared.refresh()   // route day Live Activity moves to the next stop
     }
     func markPastDone() async {

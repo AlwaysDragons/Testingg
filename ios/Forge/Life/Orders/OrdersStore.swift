@@ -15,6 +15,8 @@ final class OrdersStore {
     enum Keys {
         static let seen = "orders.seenMessages"
         static let lastScan = "orders.lastScan"
+        /// When a scan last finished (even one that couldn't move `lastScan` on): only used to throttle auto-scans.
+        static let lastScanAttempt = "orders.lastScanAttempt"
         static let lastTrack = "orders.lastTrack"
         static let alerts = "orders.alerts"
         static let autoScan = "orders.autoScan"
@@ -25,7 +27,9 @@ final class OrdersStore {
     /// "Read 24 emails · 3 orders updated", or why the last scan failed.
     private(set) var lastScanNote: String?
     private(set) var lastTrackingError: String?
+    /// The Gmail watermark: every order email up to here has been read. Only moves when a scan read everything it found.
     var lastScan: Date? { UserDefaults.standard.object(forKey: Keys.lastScan) as? Date }
+    var lastScanAttempt: Date? { UserDefaults.standard.object(forKey: Keys.lastScanAttempt) as? Date }
     var lastTrack: Date? { UserDefaults.standard.object(forKey: Keys.lastTrack) as? Date }
 
     /// Alerts when a package is out for delivery or delivered (on by default; the app's notification switch still applies).
@@ -41,6 +45,9 @@ final class OrdersStore {
     static let firstScanDays = 45
     private static let maxEmailsPerScan = 120
     private static let maxAICallsPerScan = 30
+    /// Pages of 100 ids per Gmail search (ids are cheap; bodies are capped by `maxEmailsPerScan`).
+    static let maxListPages = 10
+    static let seenCap = 3000
 
     @ObservationIgnored private var areaTask: Task<Area?, Never>?
 
@@ -177,7 +184,7 @@ final class OrdersStore {
     /// On app open: Gmail scan and USPS refresh, each at most every 30 minutes.
     func foreground(store: LifeStore, model: AppModel, now: Date = Date()) async {
         guard store.isConnected else { return }
-        if autoScan, GmailAuth.shared.isConnected, Self.isDue(lastScan, now: now) {
+        if autoScan, GmailAuth.shared.isConnected, Self.isDue(lastScanAttempt ?? lastScan, now: now) {
             await scanGmail(store: store, model: model)
         }
         if Self.isDue(lastTrack, now: now) { await refreshTracking(store: store) }
@@ -215,13 +222,23 @@ final class OrdersStore {
         let client = GmailClient(auth: GmailAuth.shared)
         let existing = orders(store)
         let known = Set(existing.flatMap(\.gmailMessageIds))
-        var seen = Set(UserDefaults.standard.stringArray(forKey: Keys.seen) ?? [])
+        let seenList = UserDefaults.standard.stringArray(forKey: Keys.seen) ?? []
+        let seen = Set(seenList)
+        var newlySeen: [String] = []
+        let previousWatermark = lastScan
+        defer { UserDefaults.standard.set(Date(), forKey: Keys.lastScanAttempt) }
         do {
+            // Follow every page of each search (Gmail returns at most a page at a time), deduped across searches.
             var refs: [GmailClient.MessageRef] = []
-            for q in Self.gmailQueries(since: lastScan, now: now) {
-                for r in try await client.listMessages(query: q, max: 100) where !refs.contains(where: { $0.id == r.id }) { refs.append(r) }
+            var listedIds = Set<String>()
+            var listComplete = true
+            for q in Self.gmailQueries(since: previousWatermark, now: now) {
+                let page = try await client.listAllMessages(query: q, pageSize: 100, maxPages: Self.maxListPages)
+                if !page.complete { listComplete = false }
+                for r in page.refs where listedIds.insert(r.id).inserted { refs.append(r) }
             }
-            let fresh = Array(refs.filter { !seen.contains($0.id) && !known.contains($0.id) }.prefix(Self.maxEmailsPerScan))
+            let unread = refs.filter { !seen.contains($0.id) && !known.contains($0.id) }
+            let fresh = Array(unread.prefix(Self.maxEmailsPerScan))
             var messages: [GmailClient.Message] = []
             var start = 0
             while start < fresh.count {
@@ -229,12 +246,13 @@ final class OrdersStore {
                 messages += await client.messages(chunk, full: true)
                 start += 15
             }
+            let fetchFailures = fresh.count - messages.count
             let key = model.claudeKey.trimmingCharacters(in: .whitespacesAndNewlines)
             let aiModel = OrderAI.model(fallback: model.aiModel)
             var aiCalls = 0
             var parsed: [ParsedOrderEmail] = []
             for m in messages {
-                seen.insert(m.id)
+                newlySeen.append(m.id)
                 let input = OrderEmailInput(id: m.id, from: m.header("From") ?? "", subject: m.header("Subject") ?? "",
                                             date: m.date ?? now, snippet: m.snippet ?? "",
                                             body: String((m.plainText ?? "").prefix(8000)), labels: m.labelIds ?? [])
@@ -256,11 +274,15 @@ final class OrdersStore {
             let changed = result.orders.filter { result.changed.contains($0.id) }
             let saved = await save(changed, store: store)
             if saved {
-                UserDefaults.standard.set(Array(seen.suffix(3000)), forKey: Keys.seen)
-                UserDefaults.standard.set(now, forKey: Keys.lastScan)
+                UserDefaults.standard.set(Self.mergeSeen(seenList, adding: newlySeen), forKey: Keys.seen)
+                let backlog = unread.count - fresh.count
+                if let mark = Self.scanWatermark(previous: previousWatermark, listComplete: listComplete,
+                                                 fetchFailures: fetchFailures, backlog: backlog, now: now) {
+                    UserDefaults.standard.set(mark, forKey: Keys.lastScan)
+                }
                 await notify(result.arrivals, orders: result.orders, settings: store.settings)
-                lastScanNote = "Read \(SiriSpeech.count(messages.count, "email")) · " +
-                    (changed.isEmpty ? "nothing new" : "\(SiriSpeech.count(changed.count, "order")) updated")
+                lastScanNote = Self.scanNote(read: messages.count, updated: changed.count,
+                                             unreadLeft: backlog + fetchFailures, listComplete: listComplete)
             } else {
                 lastScanNote = store.lastError ?? "Couldn't save orders."
             }
@@ -269,6 +291,33 @@ final class OrdersStore {
         } catch {
             lastScanNote = error.localizedDescription
         }
+    }
+
+    /// Pure: where the Gmail watermark goes after a scan. It only moves on (to `now`) when every email the
+    /// searches matched was listed, fetched and read; otherwise it stays, and the remembered message ids keep
+    /// the next scan from reading the same emails twice. Never moves backwards.
+    static func scanWatermark(previous: Date?, listComplete: Bool, fetchFailures: Int, backlog: Int, now: Date) -> Date? {
+        guard listComplete, fetchFailures <= 0, backlog <= 0 else { return previous }
+        if let previous, previous > now { return previous }
+        return now
+    }
+
+    /// Pure: the remembered message ids, oldest first, without repeats, capped to the newest `cap`.
+    static func mergeSeen(_ old: [String], adding new: [String], cap: Int = seenCap) -> [String] {
+        var keep = Set<String>()
+        var newestFirst: [String] = []
+        for id in Array(new.reversed()) + Array(old.reversed()) where keep.insert(id).inserted {
+            newestFirst.append(id)
+            if newestFirst.count >= max(0, cap) { break }
+        }
+        return Array(newestFirst.reversed())
+    }
+
+    /// Pure: the line under the list after a scan.
+    static func scanNote(read: Int, updated: Int, unreadLeft: Int, listComplete: Bool) -> String {
+        var s = "Read \(SiriSpeech.count(read, "email")) · " + (updated == 0 ? "nothing new" : "\(SiriSpeech.count(updated, "order")) updated")
+        if unreadLeft > 0 { s += " · \(unreadLeft) more next scan" } else if !listComplete { s += " · more emails than one scan reads" }
+        return s
     }
 
     // MARK: Carrier tracking
@@ -293,7 +342,8 @@ final class OrdersStore {
                 guard var o = orders(store).first(where: { $0.id == candidate.id }), o.isActive else { continue }
                 let before = o.status
                 if OrderMerge.apply(update, to: &o) {
-                    o.lastUpdated = now
+                    // "Updated" is when the package last moved (the carrier's time), not when we asked.
+                    if update.statusDate == nil { o.lastUpdated = max(o.lastUpdated, now) }
                     changed.append(o)
                     OrderMerge.noteArrival(o, before: before, at: update.statusDate ?? now, now: now, into: &arrivals)
                 }

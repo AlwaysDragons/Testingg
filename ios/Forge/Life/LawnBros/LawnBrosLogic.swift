@@ -45,6 +45,12 @@ enum LawnBrosLogic {
         return r.truncatingRemainder(dividingBy: 1) == 0 ? money(r) : "$" + String(format: "%.2f", r)
     }
 
+    /// A job's price field from a quote total, keeping cents ("42.50", "200"), never rounded to whole dollars.
+    static func priceField(_ n: Double) -> String {
+        let r = (max(0, n) * 100).rounded() / 100
+        return r.truncatingRemainder(dividingBy: 1) == 0 ? String(Int(r)) : String(format: "%.2f", r)
+    }
+
     // MARK: Days ("YYYY-MM-DD", compared as strings like app.js)
 
     static func day(_ d: Date, calendar: Calendar = .current) -> String {
@@ -517,7 +523,7 @@ enum LawnBrosLogic {
     /// The note saved on the lead after texting a quote.
     static func quoteNote(_ lines: [LBQuoteLine], now: Date = Date()) -> String {
         "Quoted \(quoteTotalText(lines)) on \(now.formatted(.dateTime.month(.abbreviated).day())): " +
-            lines.map { $0.name + ($0.unit.isEmpty ? "" : " ×\($0.qty.formatted())") + " $\($0.price.formatted())" }.joined(separator: "; ")
+            lines.map { $0.name + ($0.unit.isEmpty ? "" : " ×\($0.qty.formatted())") + " " + quoteMoney($0.price) }.joined(separator: "; ")
     }
 
     // MARK: Links (open apps; nothing is sent automatically)

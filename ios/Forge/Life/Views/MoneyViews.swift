@@ -104,9 +104,17 @@ struct MoneySection: View {
     private func budgetRing(_ c: BudgetStatus.Category) -> some View {
         let budget = c.budget ?? 0
         let over = c.spent > budget
+        let fraction = MoneyRing.fraction(spent: c.spent, budget: budget)
         return VStack(spacing: DS.Space.xs) {
             // Red only when a category is over budget (a problem); otherwise the Money gold.
-            DSRing(progress: budget > 0 ? c.spent / budget : 0, color: over ? DS.Palette.critical : accent, size: 48)
+            // The percent sits inside the ring so it reads at a glance without guessing the arc.
+            DSRing(progress: fraction, color: over ? DS.Palette.critical : accent, size: 56,
+                   accessibilityText: MoneyRing.percentText(spent: c.spent, budget: budget) + " of budget used") {
+                Text(MoneyRing.percentText(spent: c.spent, budget: budget))
+                    .font(DS.Typo.micro).monospacedDigit()
+                    .foregroundStyle(over ? DS.Palette.critical : DS.Palette.primary)
+                    .minimumScaleFactor(0.6).lineLimit(1)
+            }
             Text(c.category.capitalizedFirst).font(DS.Typo.caption).dsLineLimit(2).multilineTextAlignment(.center)
             Text(over ? Summaries.money(c.spent - budget, currency) + " over" : Summaries.money(c.left ?? 0, currency) + " left")
                 .font(DS.Typo.caption).monospacedDigit()
@@ -230,9 +238,11 @@ private struct ExpenseSheet: View {
     @Environment(\.dismiss) private var dismiss
     let categories: [String]
     @State private var amount = ""
-    @State private var category = "food"
+    /// Starts on the category used last time (most expenses repeat), so logging is amount → Save.
+    @State private var category = UserDefaults.standard.string(forKey: "money.lastCategory") ?? "food"
     @State private var note = ""
     @State private var saving = false
+    @FocusState private var amountFocused: Bool
 
     private var parsed: Double? { amount.positiveNumber }
 
@@ -241,6 +251,7 @@ private struct ExpenseSheet: View {
             Form {
                 Section {
                     TextField("Amount", text: $amount, prompt: Text.dsPrompt("Amount")).keyboardType(.decimalPad).font(DS.Typo.title)
+                        .focused($amountFocused)
                     Picker("Category", selection: $category) {
                         ForEach(categories, id: \.self) { c in Text(c.capitalizedFirst).tag(c) }
                     }
@@ -254,7 +265,11 @@ private struct ExpenseSheet: View {
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Expense")
-            .onAppear { money.lastError = nil }
+            .onAppear {
+                money.lastError = nil
+                if !categories.contains(category) { category = categories.contains("food") ? "food" : (categories.first ?? "other") }
+                amountFocused = true   // keyboard up right away
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -266,6 +281,7 @@ private struct ExpenseSheet: View {
                         Task {
                             defer { saving = false }
                             guard await money.addExpense(amount: v, category: c, note: n) else { return }   // keep the sheet; error shows
+                            UserDefaults.standard.set(c, forKey: "money.lastCategory")
                             await store.reload(["metrics"])
                             DS.Haptics.success()
                             dismiss()
@@ -432,5 +448,20 @@ private struct AddSavingsSheet: View {
             }
         }
         .presentationDetents([.medium])
+    }
+}
+
+/// Budget ring numbers (pure).
+enum MoneyRing {
+    /// 0...1 of the ring; a category with spending and no budget amount reads as full.
+    static func fraction(spent: Double, budget: Double) -> Double {
+        guard budget > 0 else { return spent > 0 ? 1 : 0 }
+        return min(1, max(0, spent / budget))
+    }
+
+    /// "45%", "120%", "—" without a budget.
+    static func percentText(spent: Double, budget: Double) -> String {
+        guard budget > 0, spent.isFinite else { return "—" }
+        return "\(Int((max(0, spent) / budget * 100).rounded()))%"
     }
 }
