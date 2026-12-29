@@ -226,10 +226,11 @@ struct LBRouteDaySheet: View {
             }
         } label: {
             HStack(spacing: DS.Space.m) {
+                // Big, bold stop number: readable in full sun at arm's length.
                 Text("\(number)")
-                    .font(DS.Typo.caption).monospacedDigit()
+                    .font(DS.Typo.smallNumber).monospacedDigit()
                     .foregroundStyle(s.isDone ? DS.Palette.secondary : accent)
-                    .frame(minWidth: 20)
+                    .frame(minWidth: 28)
                 ListRow(title: s.customer.nilIfEmpty ?? "(no name)",
                         subtitle: bits.joined(separator: " · ").nilIfEmpty,
                         symbol: s.isDone ? "checkmark.circle.fill" : ((s.hasAddress && (located || planning)) ? "mappin.circle" : "exclamationmark.triangle"),
@@ -240,7 +241,15 @@ struct LBRouteDaySheet: View {
             }
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Stop \(number), \(s.customer)")
+        // One swipe marks the stop done (then "Paid?"), without opening the menu.
+        .swipeActions(edge: .leading, allowsFullSwipe: true) {
+            if let id = s.jobId, !s.isDone, let j = lb.job(id) {
+                Button("Done", systemImage: "checkmark") { Task { await lb.setStatus(j, "completed") } }
+                    .tint(DS.Palette.positive)
+            }
+        }
+        .accessibilityLabel("Stop \(number), \(s.customer)" + (s.isDone ? ", done" : ""))
+        .accessibilityHint(s.isDone ? "" : "Swipe right to mark done. Double-tap for directions, call and text.")
     }
 
     private func driveText(_ list: [LBRouteStop]) -> String? {

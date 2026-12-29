@@ -490,3 +490,15 @@ Claude Duet (a scheduled Claude task, ~4:47 PM Central) finds shows near Birming
 - **Assistant**: one device-context line ("Concerts (from Claude Duet): 3 pending (next: Hozier · Oak Mountain · Sat, recommended); going: …") and the `list_concerts` tool.
 - Tests: `ConcertsTests` (decoding songs jsonb + tolerant rows, filters/sorting, iTunes URL + response fixture, decision and songs payloads, formatting, summary/assistant line, widget row text, glance expiry, deep link / widget kind / settings search).
 - **Manual steps (need your OK)**: apply `20261027000036_concerts.sql`; redeploy `ai-agent` and `forge-mcp`; then paste `ios/CONCERTS-MCP.md` into Claude Duet. Until the migration is applied the page shows "Couldn't load concerts" and nothing else changes.
+
+## Overnight: business & money (agent "n-biz")
+Bugs fixed (tests in `Tests/ForgeTests/OvernightBizMoneyTests.swift`):
+- Orders Gmail scan: searches now follow `nextPageToken` (up to 10 pages of 100 per search) instead of stopping at 100 results. The watermark (`orders.lastScan`) only moves on when every matched email was listed, downloaded and read; a capped or partly failed scan keeps it and the remembered ids stop re-reading. Auto-scan throttles on a separate `orders.lastScanAttempt`. Remembered ids keep their order (the old Set → Array suffix dropped random ids). Footer always says when Gmail (and USPS) was last checked, and how many emails are left for the next scan.
+- Orders: "updated" is the carrier's time, not the time we asked USPS; an older email read late never replaces a newer ETA.
+- Gmail: a read that hits 429/5xx is retried once after a pause (never sends or drafts).
+- Pay: a shift copied into two calendars, or overlapping another, is only paid for time not already counted (no second break); cancelled Calendar events are never paid.
+- Conflicts: cancelled and "free" events don't block time (unless a shift); a reminder about the event itself ("Lifeguard" during "Lifeguard shift") isn't a conflict.
+- Lawn Bros offline: a session that expires keeps the unsaved queue on the phone and sends it after the PIN; the queue removes exactly the change that was sent (an in-flight new lead deleted meanwhile could remove the wrong change or crash); a new lead whose reply was lost is looked up on the sheet before being sent again (no duplicate rows); sign-out warns how many changes would be lost.
+- Lawn Bros: status changes (Done, swipe, route, picker, chat) write only the status, so an old copy on screen can't overwrite a price/notes edited on the web, and a second tap doesn't save twice. "Book it" keeps cents (was rounded to whole dollars) and marks the website lead Won. Quote notes show "$12.50", not "$12.5".
+- Money: typed amounts read "$1,200" as 1200 (was 1.2), "1.200,50", "12,50" and currency signs.
+Ease of use: route stops swipe right to mark done (then Paid?), bigger stop numbers for sunlight; expense sheet opens with the keyboard up and the last category; budget rings show the percent inside and read full when spending exceeds a zero budget.
