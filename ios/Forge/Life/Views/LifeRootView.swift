@@ -96,16 +96,23 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
         .ordersRefresh()   // Gmail order scan + USPS tracking on open (Orders)
         // Connect (or disconnect) the dashboard whenever sign-in changes.
         .task(id: cloud.isSignedIn) {
-            await store.connect(cloud.supabase)
-            await chat.connect(cloud.supabase)
-            await captures.connect(cloud.supabase)
-            await everyday.connect(cloud.supabase)
-            await habits.connect(cloud.supabase)
+            // Independent stores load side by side (they used to wait for each other, so chat history,
+            // check-ins and money waited for the whole dashboard). Steps below need the dashboard loaded.
+            let client = cloud.supabase
+            let store = store, chat = chat, captures = captures, everyday = everyday, habits = habits,
+                measurements = measurements, money = money, smart = smart, admin = admin
+            await withTaskGroup(of: Void.self) { group in
+                group.addTask { await store.connect(client) }
+                group.addTask { await chat.connect(client) }
+                group.addTask { await captures.connect(client) }
+                group.addTask { await everyday.connect(client) }
+                group.addTask { await habits.connect(client) }
+                group.addTask { await measurements.connect(client) }
+                group.addTask { await money.connect(client) }
+                group.addTask { await smart.connect(client) }
+                group.addTask { await admin.connect(client) }
+            }
             await focus.connect(cloud.supabase, store: store)
-            await measurements.connect(cloud.supabase)
-            await money.connect(cloud.supabase)
-            await smart.connect(cloud.supabase)
-            await admin.connect(cloud.supabase)
             await SocialNudgeStore.shared.reload(client: cloud.supabase, people: admin.people, settings: store.settings, scheduleNotification: true)
             await LBSocialStore.shared.reload(repo: cloud.supabase == nil ? nil : store.repo)   // Lawn Bros → Social (assistant context too)
             if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
