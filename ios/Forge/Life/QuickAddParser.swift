@@ -206,7 +206,8 @@ enum QuickAddParser {
         let today = calendar.startOfDay(for: now)
 
         // Relative: "in 20 minutes", "in 2 hours", "in 3 days", "in 2 weeks".
-        if case let (m, r)? = matchWithRange(#"\bin\s+(\d{1,3})\s+(minutes?|mins?|hours?|hrs?|days?|weeks?)\b"#, s), let n = m[1].flatMap({ Int($0) }), let u = m[2]?.lowercased() {
+        // "an hour" / "a week" count as 1.
+        if case let (m, r)? = matchWithRange(#"\bin\s+(\d{1,3}|an?)\s+(minutes?|mins?|hours?|hrs?|days?|weeks?)\b"#, s), let n = m[1].flatMap({ (t: String) -> Int? in Int(t) ?? (t.lowercased().hasPrefix("a") ? 1 : nil) }), let u = m[2]?.lowercased() {
             if u.hasPrefix("min") || u.hasPrefix("h") {
                 let secs = Double(n) * (u.hasPrefix("min") ? 60 : 3600)
                 return FoundDate(date: ReminderDates.keepTimed(now.addingTimeInterval(secs), calendar: calendar), dateOnly: false, ranges: [r])
@@ -219,15 +220,26 @@ enum QuickAddParser {
 
         var day: Date?
         var tonight = false
-        if case let (m, r)? = matchWithRange(#"\b(today|tonight|tomorrow|tmrw|tmr)\b"#, s), let w = m[1]?.lowercased() {
+        if case let (m, r)? = matchWithRange(#"\b(today|tonight|tomorrow|tmrw|tmr|tmw|tomorow|tommorow|tommorrow|2moro|2morrow)\b"#, s), let w = m[1]?.lowercased() {
             day = w == "today" || w == "tonight" ? today : calendar.date(byAdding: .day, value: 1, to: today)
             tonight = w == "tonight"
             ranges.append(r)
-        } else if case let (m, r)? = matchWithRange(#"\b(?:(next|this|on)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun)\b"#, s),
-                  let w = m[2]?.lowercased(), let target = weekdays[w] {
+        } else if case let (m, r)? = weekdayMatch(in: s), let w = m[2]?.lowercased(), let target = weekdays[w] {
             let current = calendar.component(.weekday, from: today)
             var ahead = (target - current + 7) % 7
             if ahead == 0 { ahead = 7 }   // "Friday" said on a Friday means next week's (today is "today")
+            day = calendar.date(byAdding: .day, value: ahead, to: today)
+            ranges.append(r)
+        } else if case let (m, r)? = matchWithRange(#"\b(?:(this|next)\s+)?(weekend|week)\b"#, s), let w = m[2]?.lowercased(),
+                  w == "weekend" || m[1]?.lowercased() == "next" {
+            // "this weekend" → the coming Saturday (today when it's already the weekend); "next week" → next Monday.
+            let current = calendar.component(.weekday, from: today)
+            let ahead: Int
+            if w == "weekend" {
+                ahead = current == 7 || current == 1 ? 0 : 7 - current
+            } else {
+                ahead = (2 - current + 7) % 7 == 0 ? 7 : (2 - current + 7) % 7
+            }
             day = calendar.date(byAdding: .day, value: ahead, to: today)
             ranges.append(r)
         } else if case let (m, r)? = matchWithRange(#"\b(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b"#, s),
@@ -247,11 +259,25 @@ enum QuickAddParser {
         return detect(s, calendar: calendar)
     }
 
+    /// A weekday word. "sun", "sat" and "wed" are also ordinary words ("sat down with Sam"), so alone
+    /// they only count with "next/this/on" before them or a time somewhere in the text.
+    private static func weekdayMatch(in s: String) -> ([String?], Range<String.Index>)? {
+        guard case let (m, r)? = matchWithRange(#"\b(?:(next|this|on)\s+)?(monday|tuesday|wednesday|thursday|friday|saturday|sunday|mon|tues|tue|wed|thurs|thur|thu|fri|sat|sun)\b"#, s),
+              let w = m[2]?.lowercased() else { return nil }
+        if ["sun", "sat", "wed"].contains(w), m[1] == nil, time(in: s, explicitDay: true) == nil { return nil }
+        return (m, r)
+    }
+
     /// Adds the time (if any) to the day. Nil when the text had neither.
     private static func finish(day: Date, explicitDay: Bool, in s: String, ranges: [Range<String.Index>], now: Date, calendar: Calendar, defaultHour: Int? = nil) -> FoundDate? {
         var ranges = ranges
         var hm: (Int, Int)?
-        if case let (t, r)? = time(in: s, explicitDay: explicitDay) { hm = t; ranges.append(r) }
+        if case let (t, r)? = time(in: s, explicitDay: explicitDay) {
+            hm = t
+            // "tonight at 9" means 9 PM, not 9 AM.
+            if defaultHour != nil, (1...11).contains(t.0), !hasMeridiem(s, in: r) { hm = (t.0 + 12, t.1) }
+            ranges.append(r)
+        }
         else if let h = defaultHour { hm = (h, 0) }
         guard case let (h, mi)? = hm else {
             guard explicitDay else { return nil }
@@ -292,6 +318,12 @@ enum QuickAddParser {
         return nil
     }
 
+    /// True when the matched time spells out am/pm ("tonight 11am" stays as typed).
+    private static func hasMeridiem(_ s: String, in r: Range<String.Index>) -> Bool {
+        let t = s[r].lowercased()
+        return t.contains("am") || t.contains("pm") || t.contains("a.m") || t.contains("p.m")
+    }
+
     private static func guessHour(_ h: Int) -> Int {
         if h >= 13 || h == 0 { return h }
         if h == 12 { return 12 }
@@ -323,12 +355,7 @@ enum QuickAddParser {
 
     /// "Friday, Dec 26 at 5 PM" or "Friday, Dec 26" (12-hour, whatever the region setting).
     static func whenLabel(_ date: Date, dateOnly: Bool, calendar: Calendar = .current) -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.calendar = calendar
-        f.timeZone = calendar.timeZone
-        f.dateFormat = "EEEE, MMM d"
-        let day = f.string(from: date)
+        let day = FormatterCache.posix("EEEE, MMM d", calendar: calendar).string(from: date)
         return dateOnly ? day : day + " at " + ReminderDates.clock(date, calendar: calendar)
     }
 
