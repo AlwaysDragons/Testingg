@@ -3,7 +3,8 @@
 // Returns { reply, device_actions, tool_calls, changes, created, sources }: `changes` is one result card per row the turn
 // wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it),
 // `sources` the web pages behind the reply ([{ title, url }], at most 8, in the order of the reply's [n] markers;
-// empty when it didn't search).
+// empty when it didn't search), `charts` the show_chart specs (chart_tool.ts, at most 3) and `follow_ups` up to 3
+// short tap-to-send suggestions (cut off the reply's last line).
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -15,6 +16,7 @@ import Anthropic from "npm:@anthropic-ai/sdk@1.3.0";
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2.118.0";
 import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHistory, MAX_DEVICE_CONTEXT_CHARS, memoryBlock, nowLine, parseImage, parseThreadId, pickApiKey, runAgent, SYSTEM_PROMPT, webTools } from "./agent.ts";
 import { changeCards } from "./results.ts";
+import { chartsFrom, splitFollowUps } from "./chart_tool.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
 
@@ -122,6 +124,9 @@ Deno.serve(async (req) => {
     });
 
     // A turn that only called tools can end without text; never show an empty bubble.
+    // Follow-up chips come off the end of the text, so they're never shown, spoken or saved in the history.
+    const { reply: replyText, followUps } = splitFollowUps(result.reply);
+    result.reply = replyText;
     if (!result.reply) result.reply = result.toolCalls.some((c) => c.ok) ? "Done." : "I couldn't do that. Try rephrasing.";
     const { error: replyError } = await db.from("ai_messages").insert({
       role: "assistant",
@@ -136,6 +141,7 @@ Deno.serve(async (req) => {
     return json({
       reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
       changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
+      charts: chartsFrom(toolResults), follow_ups: followUps,
     });
   } catch (err) {
     // Log details server-side only; the app gets a generic error.

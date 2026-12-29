@@ -1,6 +1,7 @@
 import { assert, assertEquals, assertMatch } from "jsr:@std/assert@1";
 import { type ConfirmAction, DEVICE_ONLY_TOOLS, runTool, TOOL_DEFINITIONS } from "./tools.ts";
 import { runAgent, SYSTEM_PROMPT } from "./agent.ts";
+import { APP_DEVICE_TOOLS } from "./app_tools.ts";
 import { changeCards } from "./results.ts";
 import { createdRows, taskFor } from "./tasks.ts";
 import { MCP_TOOLS } from "../forge-mcp/mcp.ts";
@@ -31,7 +32,9 @@ Deno.test("device tools: listed for the assistant, all proposals", () => {
   }
   // Plus the Lawn Bros proposals (lawnbros_test.ts).
   // Plus the Gmail proposals (gmail_test.ts).
-  assertEquals([...DEVICE_ONLY_TOOLS].filter((n) => !n.startsWith("lawnbros_") && !n.startsWith("gmail_")).length, names.length);
+  // Plus the concert / package proposals (app_tools_test.ts).
+  assertEquals([...DEVICE_ONLY_TOOLS].filter((n) => !n.startsWith("lawnbros_") && !n.startsWith("gmail_")
+    && !(APP_DEVICE_TOOLS as readonly string[]).includes(n)).length, names.length);
   // Reminder tools stay database tools (they apply right away and sync to Apple Reminders).
   for (const n of ["create_reminder", "update_reminder", "complete_reminder", "delete_reminder"]) assert(!DEVICE_ONLY_TOOLS.has(n), n);
 });

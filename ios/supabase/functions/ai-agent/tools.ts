@@ -5,6 +5,9 @@ import { z } from "npm:zod@4.6.7";
 // Lawn Bros social (posting tasks report through the MCP connector): its own file, spread into TOOLS below.
 import { SOCIAL_TOOLS } from "./social_tools.ts";
 import { CONCERT_TOOLS } from "./concerts.ts";
+// AI round 3: charts in chat (chat only) and app areas the assistant can now change (concerts, packages, journal).
+import { CHART_TOOLS } from "./chart_tool.ts";
+import { type AppActionType, APP_TOOLS } from "./app_tools.ts";
 
 // Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
 // no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
@@ -39,7 +42,7 @@ export type Rpc = { fn: string; args: Record<string, unknown> };
 // Reminder actions mirror a row the tool already wrote. Hevy and Calendar actions are proposals: nothing is written
 // here, and the app runs them only after the user taps Confirm on the card (the Hevy key never leaves the phone).
 export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete"
-  | LawnBrosActionType | GmailActionType;
+  | LawnBrosActionType | GmailActionType | AppActionType;
 // Gmail (the user's own Google account, signed in on the phone; tokens never leave it). A draft is saved, or an email
 // sent, only after Confirm on the card; sending is its own card and can't be undone.
 export type GmailActionType = "gmail.draft.create" | "gmail.send";
@@ -73,6 +76,8 @@ type ToolSpec<S extends z.ZodType> = {
   deviceAction?: (result: any) => DeviceAction | null;
   /** Device-only tools (Hevy, Calendar): no database call; the app asks the user to confirm. */
   propose?: (input: z.infer<S>) => Proposal;
+  /** No database call and no phone action: the validated result goes straight back (show_chart). */
+  local?: (input: z.infer<S>) => unknown;
 };
 
 const tool = <S extends z.ZodType>(spec: ToolSpec<S>) => spec;
@@ -960,11 +965,20 @@ export const TOOLS = {
 
   // ---- Concerts (Claude Duet; see concerts.ts) ----
   ...CONCERT_TOOLS,
+
+  // ---- Charts in chat (chart_tool.ts) and concerts / packages / journal (app_tools.ts) ----
+  ...CHART_TOOLS,
+  ...APP_TOOLS,
 } satisfies Record<string, ToolSpec<any>>;
 
 /** Tools that only make sense with the phone (the app confirms and runs them); the MCP connector leaves them out. */
 export const DEVICE_ONLY_TOOLS: ReadonlySet<string> = new Set(
   Object.entries(TOOLS).filter(([, t]) => "propose" in t).map(([name]) => name),
+);
+
+/** Tools only the in-app chat can use (it draws charts; Claude chat over MCP can't), so the connector leaves them out too. */
+export const CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set(
+  Object.entries(TOOLS).filter(([, t]) => "local" in t).map(([name]) => name),
 );
 
 export type ToolName = keyof typeof TOOLS;
@@ -1007,6 +1021,7 @@ export async function runTool(
       deviceAction: action,
     };
   }
+  if (spec.local) return { ok: true, result: spec.local(parsed.data), deviceAction: null };
   if (!spec.toRpc) return { ok: false, error: `unknown_tool: ${name}` };
   const call = spec.toRpc(parsed.data);
   const { data, error } = await rpc(call.fn, call.args);
