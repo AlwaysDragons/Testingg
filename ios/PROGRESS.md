@@ -756,3 +756,13 @@ No migration, no server change, nothing written to Hevy. Not touched: one-tap se
 - **Plan the week**: weekly review suggestions already added as open items in that area show Added, so reopening the review and tapping Add / Add all no longer makes duplicates (`WeeklyPlan`).
 - Tests: `EverydayRound7Tests` (9) with the quick-add suites — 60 passed on Linux, Swift 6.0.3. SwiftUI/UserNotifications edits were not compiled here.
 - No migration, no server change. Manual steps: none. Edits outside the everyday files: one line in `LifeRootView` (check-in tap handler).
+
+## Round 8: everyday, visible touches (agent "life8": Today, reminders, check-ins, journal, inbox)
+- **Today header**: greeting ("Good morning"), the date, "3 left · 4 done" and a progress ring (to-dos and reminders due today or overdue, plus those finished today; habits left out). Turns green with "All done for today". Shows "Check-ins · 5 days in a row" when check-ins are on. `TodayProgress`, `TodayHeaderCard`.
+- **Heads up on Today**: birthdays in the next 2 days (People on), documents expiring within 2 weeks or expired in the last month (Documents on), and shows you said Yes to in the next 3 days ("Tonight · 8 PM · Iron City"). Max 5, soonest first, each opens the person / Documents / Concerts. Hidden when empty. `HeadsUp`, `TodayHeadsUpSection`.
+- **Reminders**: Upcoming is split by day — "Tomorrow", "Friday · Jan 1", "Later", "No date" (`UpcomingGroups`).
+- **Check-in sheet**: "Last morning · Yesterday · Mood good · energy low" above the scales (`CheckinLastTime`).
+- **Journal**: "5 days in a row · 42 entries" under Today; past entries dated "Yesterday", "Monday", "Sun, Dec 20" (full date for VoiceOver); live word count in the editor (`DayStreak`, `JournalDates`).
+- **Inbox**: "File 3 with suggestions" files every capture that has an on-device suggestion in one tap, with "Filing 2 of 3…"; stops at the first failure and says how many went through (`InboxBulk`).
+- Tests: `EverydayRound8Tests` (13), run on Linux with Swift 6.0.3 in two time zones, all pass. SwiftUI edits were not compiled here.
+- No migration, no server change, no widget files touched. New files: `Life/EverydayRound8.swift`, `Life/Views/TodayRound8Views.swift` (picked up by the `Forge` source folder).
