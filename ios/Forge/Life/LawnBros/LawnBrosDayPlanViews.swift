@@ -166,7 +166,7 @@ private struct LBJobActions: ViewModifier {
         let open = job.isOpen
         let first = LawnBrosLogic.firstName(job.customer)
         let svc = job.service.lowercased().nilIfEmpty ?? "service"
-        content
+        return content
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if job.status != "completed" && job.status != "cancelled" {
                     Button("Done", systemImage: "checkmark") { Task { await lb.setStatus(job, "completed") } }.tint(accent)

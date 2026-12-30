@@ -63,6 +63,7 @@ final class LawnBrosAssistantTests: XCTestCase {
         let reviews = [LBReview(raw: ["id": .string("rev_1"), "name": .string("Pat"), "rating": .int(5), "text": .string("Great")])]
         let s = LawnBrosContext.block(jobs: jobs, quotes: [], leads: [], reviews: reviews, goal: 500, now: now)
         XCTAssertTrue(s.contains("Jobs today: [job_1] 9:30 AM Linda Moore Leaf Removal $85"), s)
+        XCTAssertTrue(s.contains("today so far: 0 of 1 done · $0 of $85; up next [job_1] Linda Moore ("), s)   // the Up next card's numbers
         XCTAssertTrue(s.contains("tomorrow: [job_2] Christie Leaf Removal"), s)
         XCTAssertTrue(s.contains("later this week: [job_3] " + LawnBrosContext.shortDay(LawnBrosLogic.addDays(today, 3)) + " 2 PM Pat"), s)
         XCTAssertFalse(s.contains("Gone"), "cancelled jobs are left out")
