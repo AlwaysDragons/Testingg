@@ -20,6 +20,10 @@ struct TodayView: View {
     /// A bulk move of overdue to-dos is running.
     @State private var bulkBusy = false
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
+    /// Re-tapping Today in the tab bar closes pages opened from Today (`TabReselects`).
+    @Environment(\.tabReselects) private var reselects
+    @State private var atRoot = true
+    @State private var stackId = 0
 
     /// Items outside Face ID-locked areas (unless unlocked this session).
     private var lockedAreaIds: Set<UUID> { Set(store.areas.filter { !areaLock.isOpen($0) }.map(\.id)) }
@@ -72,11 +76,20 @@ struct TodayView: View {
                 }
             }
             .onAppear {
+                atRoot = true
                 undo.store = store
                 if useTimeline { calendar.reload() }
             }
-            .onDisappear { Task { await undo.commit() } }
+            .onDisappear {
+                atRoot = false
+                Task { await undo.commit() }
+            }
+            .onChange(of: reselects.count(.today)) { _, _ in
+                // Rebuilding the stack is the only way back past plain links; never while an Undo is showing.
+                if TabReselectAction.decide(atRoot: atRoot, pushed: false, busy: undo.pending != nil) == .popToRoot { stackId += 1 }
+            }
         }
+        .id(stackId)
     }
 
     @ViewBuilder

@@ -76,18 +76,30 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
     @Environment(\.scenePhase) private var phase
 
     @State private var tab: AppTab = .home
+    /// Re-taps of the selected tab: each tab pops to its first screen or scrolls to the top.
+    @State private var reselects = TabReselects()
 
     var body: some View {
         @Bindable var chat = chat
         @Bindable var captures = captures
         @Bindable var everyday = everyday
         @Bindable var focus = focus
-        TabView(selection: $tab) {
+        // The tab bar writes the selection on every tap, also on the tab that's already selected.
+        let selection = Binding<AppTab>(get: { tab }, set: { new in
+            var selected = tab
+            var counts = reselects
+            let changed = TabReselects.tap(new, selected: &selected, reselects: &counts)
+            if changed { DS.Haptics.selection() }
+            tab = selected
+            reselects = counts
+        })
+        TabView(selection: selection) {
             HomeView().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag(AppTab.home)
             TodayView().tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
             LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
         }
         .environment(\.selectTab) { t in withAnimation(DS.Motion.quick) { tab = t } }
+        .environment(\.tabReselects, reselects)
         .dsMinimizingTabBar()
         .dsAccentTint()   // buttons and links read as tappable, in the accent from Settings → Appearance
         .lawnBrosRefresh()   // Lawn Bros data + lead alerts (only when signed in)

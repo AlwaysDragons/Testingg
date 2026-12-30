@@ -209,12 +209,25 @@ enum DS {
 
     // MARK: Haptics
 
+    /// Every haptic in the app goes through here, so Settings → Appearance → Haptics turns them all off.
     @MainActor
     enum Haptics {
-        static func success() { UINotificationFeedbackGenerator().notificationOccurred(.success) }
-        static func tap() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
-        static func warning() { UINotificationFeedbackGenerator().notificationOccurred(.warning) }
-        static func selection() { UISelectionFeedbackGenerator().selectionChanged() }
+        private static func isEnabled() -> Bool { DSHapticsPreference.isEnabled() }
+
+        static func success() { guard isEnabled() else { return }; UINotificationFeedbackGenerator().notificationOccurred(.success) }
+        static func tap() { guard isEnabled() else { return }; UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+        static func warning() { guard isEnabled() else { return }; UINotificationFeedbackGenerator().notificationOccurred(.warning) }
+        static func selection() { guard isEnabled() else { return }; UISelectionFeedbackGenerator().selectionChanged() }
+    }
+}
+
+/// Settings → Appearance → Haptics. On unless the switch is turned off; `DS.Haptics` checks it every time.
+enum DSHapticsPreference {
+    /// UserDefaults key (`@AppStorage` in the Settings row).
+    static let key = "appearance.haptics"
+
+    static func isEnabled(_ defaults: UserDefaults = .standard) -> Bool {
+        defaults.object(forKey: key) as? Bool ?? true
     }
 }
 
