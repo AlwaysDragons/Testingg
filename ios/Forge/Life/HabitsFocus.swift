@@ -30,7 +30,20 @@ final class HabitsStore {
         guard let client else { streaks = [:]; return }
         // Offline: keep the streaks you had rather than showing every habit at zero.
         guard let list: [HabitStreak] = try? await LifeRepository(client: client).rpc("ai_streaks"), self.client === client else { return }   // offline, or signed out meanwhile
-        streaks = Dictionary(list.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
+        streaks = Self.merged(server: list, current: streaks, inFlight: inFlight)
+    }
+
+    /// Habits whose check is still on its way to the server. A reload that started before the write landed
+    /// (another habit's tap, a realtime event) would otherwise flip the check back off for a moment.
+    @ObservationIgnored private var inFlight: Set<UUID> = []
+
+    /// The server's streaks, except habits still being checked keep the optimistic value shown now.
+    nonisolated static func merged(server: [HabitStreak], current: [UUID: HabitStreak], inFlight: Set<UUID>) -> [UUID: HabitStreak] {
+        var out = Dictionary(server.map { ($0.itemId, $0) }, uniquingKeysWith: { a, _ in a })
+        for id in inFlight {
+            if let shown = current[id] { out[id] = shown }
+        }
+        return out
     }
 
     /// A streak after one more check today: unchanged when today already counts.
@@ -47,6 +60,9 @@ final class HabitsStore {
     /// One tap: done for today (idempotent on the server).
     func log(_ item: Item, store: LifeStore) async {
         guard let client else { store.lastError = "Sign in (Settings → Cloud sync) to check off habits."; return }
+        // A second tap while the first is still saving does nothing (the server call is idempotent anyway).
+        guard !inFlight.contains(item.id) else { return }
+        inFlight.insert(item.id)
         let before = streaks[item.id]
         // Optimistic, so the tap reads instantly; the server's numbers replace it after the reload.
         if let s = before { streaks[item.id] = Self.optimistic(s) }
@@ -55,10 +71,12 @@ final class HabitsStore {
             let _: JSONValue = try await LifeRepository(client: client).rpc("ai_log_habit", ["p_item_id": .of(item.id)])
         } catch {
             // Undo the optimistic check and say why (shown where the store's error is shown).
+            inFlight.remove(item.id)
             streaks[item.id] = before
             store.lastError = "Couldn't log \(item.title). Check your connection and try again."
             return
         }
+        inFlight.remove(item.id)
         await store.reload(["logs"])
         await reload()
     }

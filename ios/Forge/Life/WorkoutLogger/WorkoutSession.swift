@@ -158,7 +158,7 @@ final class WorkoutSession {
     }
 
     func deleteSet(_ exerciseId: UUID, _ setId: UUID) {
-        updateExercise(exerciseId) { $0.sets.removeAll { $0.id == setId } }
+        update { LiveWorkoutEngine.deleteSet(&$0, exerciseId: exerciseId, setId: setId) }
         pushLiveActivity()
     }
 
@@ -316,7 +316,14 @@ final class WorkoutSession {
     func didBecomeActive() {
         cancelRestNotification()
         if let end = restEndsAt {
-            if end <= Date() { update { $0.rest = nil }; restTask?.cancel(); restTask = nil } else if restTask == nil { armRestEnd() }
+            if end <= Date() {
+                let exercise = restExercise
+                update { $0.rest = nil }
+                restTask?.cancel()
+                restTask = nil
+                // The Lock Screen / Dynamic Island still showed the finished rest until the next change.
+                pushLiveActivity(exercise: exercise)
+            } else if restTask == nil { armRestEnd() }
         }
         Task { await retryAllPending() }
     }

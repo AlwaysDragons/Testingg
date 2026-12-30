@@ -195,6 +195,12 @@ struct NutritionLogSheet: View {
     @State private var saving = false
     @State private var failed = false
     @State private var pendingSupplements: Set<String> = []
+    /// Protein / calories already saved by a meal whose note didn't save: a retry writes the note with them
+    /// (the fields are cleared so the numbers aren't logged twice).
+    @State private var savedProtein: Double?
+    @State private var savedCalories: Double?
+    /// "Added 8 fl oz" or why a water tap failed, under the water buttons.
+    @State private var waterStatus: (text: String, failed: Bool)?
     /// Return moves meal → protein → calories, then logs: a meal is typed without leaving the keyboard.
     @FocusState private var field: MealField?
     private enum MealField: Hashable { case meal, protein, calories }
@@ -210,6 +216,11 @@ struct NutritionLogSheet: View {
                     ViewThatFits(in: .horizontal) {
                         HStack(spacing: DS.Space.s) { waterButtons }
                         VStack(spacing: DS.Space.s) { waterButtons }
+                    }
+                    if let waterStatus {
+                        Text(waterStatus.text).font(DS.Typo.caption)
+                            .foregroundStyle(waterStatus.failed ? DS.Palette.critical : DS.Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
                 .listRowBackground(DS.Palette.surface)
@@ -275,6 +286,21 @@ struct NutritionLogSheet: View {
 
     private var canLogMeal: Bool { !mealNote.isEmpty || protein.positiveNumber != nil || calories.positiveNumber != nil }
 
+    /// Water logs one entry per tap; it says so (or why it failed) instead of staying silent.
+    private func addWater(_ ml: Double) {
+        DS.Haptics.tap()
+        Task {
+            let text = WaterAmount.text(ml: ml, imperial: model.useLbs)
+            if await store.addWaterEntry(to: area, ml: ml) != nil {
+                waterStatus = ("Added \(text)", false)
+                UIAccessibility.post(notification: .announcement, argument: "Added \(text) water")
+            } else {
+                DS.Haptics.warning()
+                waterStatus = (store.lastError ?? "Couldn't add water. Try again.", true)
+            }
+        }
+    }
+
     /// "So far today: 85 g protein · 1,420 kcal", from what's logged (nothing is estimated); nil before anything is logged.
     private var todayLine: String? {
         let t = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
@@ -288,7 +314,7 @@ struct NutritionLogSheet: View {
 
     @ViewBuilder private var waterButtons: some View {
         ForEach(WaterAmount.quickAmounts(imperial: model.useLbs), id: \.label) { q in
-            Button(q.label) { log("water_ml", q.ml, "ml") }
+            Button(q.label) { addWater(q.ml) }
                 .buttonStyle(.dsSecondary(size: .small))
                 .frame(maxWidth: .infinity)
                 .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
@@ -304,27 +330,34 @@ struct NutritionLogSheet: View {
         saving = true
         Task {
             var ok = true
+            // The write's own result, not `lastError` (a failed reload afterwards made a saved value look failed).
             if let p {
-                await store.addMetric(to: area, name: "protein_g", value: p, unit: "g")
-                if store.lastError == nil { protein = "" } else { ok = false }   // cleared so a retry doesn't log it twice
+                if await store.addMetricChecked(to: area, name: "protein_g", value: p, unit: "g") {
+                    protein = ""   // cleared so a retry doesn't log it twice
+                    savedProtein = p
+                } else { ok = false }
             }
             if let c {
-                await store.addMetric(to: area, name: "calories", value: c, unit: "kcal")
-                if store.lastError == nil { calories = "" } else { ok = false }
+                if await store.addMetricChecked(to: area, name: "calories", value: c, unit: "kcal") {
+                    calories = ""
+                    savedCalories = c
+                } else { ok = false }
             }
             if !note.isEmpty {
-                // Protein and calories go on the meal log too, so Recent meals can repeat it exactly.
-                if await store.addLog(to: area, note: note, data: RecentMeals.logData(protein: p, calories: c)) { meal = "" } else { ok = false }
+                // Protein and calories go on the meal log too, so Recent meals can repeat it exactly
+                // (also on a retry, after the numbers were saved and their fields cleared).
+                let data = RecentMeals.logData(protein: p ?? savedProtein, calories: c ?? savedCalories)
+                if await store.addLog(to: area, note: note, data: data) {
+                    meal = ""
+                    savedProtein = nil
+                    savedCalories = nil
+                } else { ok = false }
             }
             saving = false
             if ok { DS.Haptics.success(); dismiss() } else { failed = true }
         }
     }
 
-    private func log(_ name: String, _ value: Double, _ unit: String) {
-        DS.Haptics.tap()
-        Task { await store.addMetric(to: area, name: name, value: value, unit: unit) }
-    }
 }
 
 extension LifeStore {
@@ -438,6 +471,7 @@ private struct PhotoThumb: View {
     @Environment(MeasurementStore.self) private var measurements
     let measurement: Measurement
     @State private var url: URL?
+    @State private var confirmDelete = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
@@ -450,8 +484,16 @@ private struct PhotoThumb: View {
             .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
             Text(measurement.recordedAt.formatted(date: .abbreviated, time: .omitted)).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
         }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Progress photo, \(measurement.recordedAt.formatted(date: .abbreviated, time: .omitted))")
         .task { url = await measurements.photoURL(measurement) }
-        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { Task { await measurements.delete(measurement) } } }
+        // Deleting removes the measurement and its photo: ask first (it used to delete on the menu tap).
+        .contextMenu { Button("Delete", systemImage: "trash", role: .destructive) { confirmDelete = true } }
+        .confirmationDialog("Delete this photo?", isPresented: $confirmDelete, titleVisibility: .visible) {
+            Button("Delete photo and measurement", role: .destructive) { Task { await measurements.delete(measurement) } }
+        } message: {
+            Text("The \(Summaries.label(forMetric: measurement.type).lowercased()) entry from \(measurement.recordedAt.formatted(date: .abbreviated, time: .omitted)) is deleted with it.")
+        }
     }
 }
 
@@ -475,7 +517,6 @@ private struct AddMeasurementSheet: View {
     @State private var saving = false
     @State private var savedIds: Set<UUID> = []
     private let types: [String] = ["waist", "chest", "arm", "thigh", "hips", "neck", "body_fat", "weight"]
-    private let units: [String] = ["in", "cm", "%", "lb", "kg"]
 
     private func parsed(_ r: Entry) -> Double? { r.value.positiveNumber }
     /// Empty rows are skipped; anything typed must be a valid number.
@@ -507,9 +548,11 @@ private struct AddMeasurementSheet: View {
                         ForEach(types, id: \.self) { t in Text(Summaries.label(forMetric: t)).tag(t) }
                     }
                     HStack {
-                        TextField("Value", text: $row.value, prompt: Text.dsPrompt("Value")).keyboardType(.decimalPad)
+                        TextField("Value", text: $row.value, prompt: Text.dsPrompt(placeholder(row))).keyboardType(.decimalPad)
+                            .accessibilityLabel("\(Summaries.label(forMetric: row.type)) in \(row.unit)")
+                        // Only units that fit the type (no "%" waist, no "kg" arm).
                         Picker("Unit", selection: $row.unit) {
-                            ForEach(units, id: \.self) { u in Text(u).tag(u) }
+                            ForEach(MeasurementUnits.choices(row.type), id: \.self) { u in Text(u).tag(u) }
                         }
                         .labelsHidden()
                     }
@@ -543,14 +586,16 @@ private struct AddMeasurementSheet: View {
         measurements.measurements.filter { $0.type == type }.max { $0.recordedAt < $1.recordedAt }
     }
 
-    /// A row in the user's units, prefilled with the last value of that type (converted when the unit differs).
+    /// A row in the user's units. The value starts empty: last time's number is the grey prompt only, so a row
+    /// you didn't touch is skipped instead of saving an old number as a new measurement.
     private func makeRow(_ type: String, id: UUID? = nil) -> Entry {
-        let unit = MeasurementUnits.defaultUnit(type, lbs: model.useLbs)
-        var value = ""
-        if let last = lastMeasurement(type), let v = MeasurementUnits.convert(last.value, from: last.unit, to: unit) {
-            value = Summaries.number(v)
-        }
-        return Entry(id: id ?? UUID(), type: type, value: value, unit: unit)
+        Entry(id: id ?? UUID(), type: type, value: "", unit: MeasurementUnits.defaultUnit(type, lbs: model.useLbs))
+    }
+
+    /// "Last: 32.5" (in the row's unit) or "Value".
+    private func placeholder(_ row: Entry) -> String {
+        guard let last = lastMeasurement(row.type), let v = MeasurementUnits.convert(last.value, from: last.unit, to: row.unit) else { return "Value" }
+        return "Last: " + Summaries.number(v)
     }
 
     private var photoLabel: some View {
@@ -586,8 +631,19 @@ private struct AddMeasurementSheet: View {
         }
     }
 
+    static func progressJPEG(_ img: UIImage) -> Data? {
+        let s = MeasurementUnits.scaledSize(width: Double(img.size.width), height: Double(img.size.height), maxLong: 2048)
+        guard s.width > 0, s.height > 0 else { return nil }
+        let size = CGSize(width: s.width, height: s.height)
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in img.draw(in: CGRect(origin: .zero, size: size)) }
+            .jpegData(compressionQuality: 0.75)
+    }
+
     private func loadPhoto(_ new: PhotosPickerItem?) async {
         guard let data = try? await new?.loadTransferable(type: Data.self), let img = UIImage(data: data) else { return }
-        photo = img.jpegData(compressionQuality: 0.7)
+        // At most 2048 px on the long side: a 12 MP original was 3-5 MB per photo on disk and upload.
+        photo = Self.progressJPEG(img)
     }
 }

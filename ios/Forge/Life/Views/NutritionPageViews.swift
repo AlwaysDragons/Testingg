@@ -16,6 +16,8 @@ struct NutritionPageSections: View {
     /// The water tap that can still be undone (only that entry, for a few seconds).
     @State private var waterUndo: WaterUndo?
     @State private var waterError: String?
+    /// A Repeat that failed says so under the meals (it used to show only on Home).
+    @State private var mealError: String?
 
     private var imperial: Bool { model.useLbs }
 
@@ -66,6 +68,9 @@ struct NutritionPageSections: View {
         if !meals.isEmpty {
             Section {
                 ForEach(meals) { meal in mealRow(meal) }
+                if let mealError {
+                    Text(mealError).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical).fixedSize(horizontal: false, vertical: true)
+                }
             } header: { SectionHeader(title: "Recent meals") } footer: {
                 Text("Repeat logs the meal again now, with the protein and calories it had.")
             }
@@ -173,11 +178,17 @@ struct NutritionPageSections: View {
         Task {
             var ok = true
             for e in plan.metrics where ok {
-                await store.addMetric(to: area, name: e.name, value: e.value, unit: e.unit)
-                ok = store.lastError == nil
+                ok = await store.addMetricChecked(to: area, name: e.name, value: e.value, unit: e.unit)
             }
             if ok { ok = await store.addLog(to: area, note: plan.note, data: plan.data) }
-            if ok { DS.Haptics.success() } else { DS.Haptics.warning() }
+            if ok {
+                DS.Haptics.success()
+                mealError = nil
+                UIAccessibility.post(notification: .announcement, argument: "Logged \(meal.note) again")
+            } else {
+                DS.Haptics.warning()
+                mealError = store.lastError ?? "Couldn't log that meal. Try again."
+            }
             repeating.remove(meal.id)
         }
     }
@@ -273,6 +284,17 @@ struct NutritionGoalsSheet: View {
 }
 
 extension LifeStore {
+    /// Adds one metric and says whether the WRITE worked. `addMetric` + `lastError == nil` can't tell:
+    /// the reload after it may fail (offline a moment later) and set `lastError` although the value
+    /// was saved, and a retry then logged the same protein twice.
+    @discardableResult
+    func addMetricChecked(to area: Area, name: String, value: Double, unit: String?) async -> Bool {
+        let ok = await perform { try await $0.addMetric(areaId: area.id, name: name, value: value, unit: unit, data: .emptyObject) }
+        await reload(["metrics"])
+        if ok { lastError = nil }
+        return ok
+    }
+
     /// Adds one water entry (ml) and returns its id so the tap can be undone; nil on failure (`lastError` says why).
     func addWaterEntry(to area: Area, ml: Double) async -> UUID? {
         var created: UUID?
