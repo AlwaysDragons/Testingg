@@ -360,7 +360,7 @@ export function historyFrom(rows: { role: string; content: string | null }[]): M
   return out;
 }
 
-type ImageBlock = Anthropic.Beta.Messages.BetaImageBlockParam;
+export type ImageBlock = Anthropic.Beta.Messages.BetaImageBlockParam;
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"] as const;
 /** Base64 length cap: about 3.7 MB of image, under Claude's 5 MB per-image limit. The app sends ~0.5 MB JPEGs. */
 export const MAX_IMAGE_BASE64 = 5_000_000;

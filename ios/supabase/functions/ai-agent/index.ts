@@ -24,9 +24,11 @@ import { changeCards } from "./results.ts";
 import { chartsFrom, splitFollowUps } from "./chart_tool.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
+import { storageSigner } from "./job_photos_tools.ts";
 import { CONFIRMED_DELETES, proposeDelete } from "./confirm_deletes.ts";
 import { linksFrom } from "./screen_tool.ts";
 import { streamLine } from "./progress.ts";
+import { parseQuoteImages, quoteLead, runQuote } from "./lb_quote.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
@@ -60,6 +62,10 @@ Deno.serve(async (req) => {
     global: { headers: { Authorization: auth } },
     auth: { persistSession: false, autoRefreshToken: false },
   });
+  // Private job photos are signed as the user (Storage applies the bucket's per-user-folder policies).
+  const toolExtras = {
+    signUrls: storageSigner(Deno.env.get("SUPABASE_URL")!, { Authorization: auth, apikey: Deno.env.get("SUPABASE_ANON_KEY")! }),
+  };
   // Checked alongside the history reads below (one round trip less before the model starts); nothing is
   // written and no model is called until it passes, and the reads themselves run as the user (RLS).
   const userCheck = db.auth.getUser(auth.slice(7)).then(({ data, error }) => !error && !!data.user, () => false);
@@ -73,6 +79,7 @@ Deno.serve(async (req) => {
   let image: ReturnType<typeof parseImage> = null;
   let stream = false;
   let confirmDeletes = false;
+  let quoteImages: unknown = undefined;
   try {
     const body = await req.json();
     message = typeof body?.message === "string" ? body.message.trim() : "";
@@ -85,6 +92,7 @@ Deno.serve(async (req) => {
     if (image === "invalid") return json({ error: "image_invalid" }, 400);
     stream = body?.stream === true;
     confirmDeletes = body?.confirm_deletes === true;
+    quoteImages = body?.images;
     if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
     return json({ error: "invalid_json" }, 400);
@@ -94,6 +102,20 @@ Deno.serve(async (req) => {
   const apiKey = pickApiKey(req.headers.get("x-anthropic-key"), ENV_KEY);
   if (!apiKey) return json({ error: "no_api_key", reply: "Add your Claude API key in Settings first." }, 400);
   const llm = apiKey === ENV_KEY ? anthropic : new Anthropic({ apiKey });
+  // Lawn Bros "Get AI quote": pictures + lead details → a priced draft (lb_quote.ts). Saves nothing, sends nothing.
+  if (mode === "lawnbros_quote") {
+    const images = parseQuoteImages(quoteImages);
+    if (typeof images === "string") return json({ error: images }, 400);
+    const lead = quoteLead.safeParse(params.lead ?? {});
+    if (!lead.success) return json({ error: "lead_invalid" }, 400);
+    if (!(await userCheck)) return unauthorized();
+    try {
+      const out = await runQuote((p) => llm.beta.messages.create(p), model, lead.data, images);
+      return out.ok ? json({ quote: out.quote }) : json({ error: out.error }, 502);
+    } catch (err) {
+      return failure(err);
+    }
+  }
   if (mode !== "chat") return (await userCheck) ? runTask(mode, params, db, llm) : unauthorized();
   // A photo alone is a fine message; history keeps a text marker (the photo itself is not stored).
   if (!message && image) message = "What's in this photo?";
@@ -129,7 +151,7 @@ Deno.serve(async (req) => {
   const chatTool = (name: string, input: unknown) =>
     confirmDeletes && CONFIRMED_DELETES[name]
       ? proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle())
-      : runTool(name, input, (fn, args) => db.rpc(fn, args));
+      : runTool(name, input, (fn, args) => db.rpc(fn, args), toolExtras);
 
   const turn = async (onProgress?: (labels: string[]) => void): Promise<{ status: number; body: Record<string, unknown> }> => {
     try {

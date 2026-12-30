@@ -4,6 +4,7 @@
 // Spread into TOOLS in tools.ts. Self-contained (no import from tools.ts, which imports this file).
 // Tables and functions: migrations/20261027000037_lawnbros_social.sql.
 import { z } from "npm:zod@4.6.7";
+import { signPostPhotos, type ToolExtras } from "./job_photos_tools.ts";
 
 export const SOCIAL_PLATFORMS = ["facebook", "instagram", "nextdoor", "tiktok", "google_business", "x", "youtube", "other"] as const;
 export type SocialPlatform = typeof SOCIAL_PLATFORMS[number];
@@ -46,6 +47,28 @@ const metrics = z.record(
 ).refine((m) => Object.keys(m).length <= 20, { message: "At most 20 metrics" })
   .describe("Counts as the platform reports them: views, likes, comments, shares, reach, clicks, leads, saves (only numbers you read; leave out what you don't know)");
 
+/**
+ * Platforms name the same counter differently (Nextdoor: "reactions" / hearts and "impressions"). Aliases land on
+ * the shared names the app and summaries read; several aliases of one name keep the largest. Mirrors
+ * lb_social_canonical_metrics (migration 39) and LBSocialLogic.metricAliases in the app.
+ */
+export const METRIC_ALIASES: Record<string, string> = {
+  reactions: "likes", reaction_count: "likes", reactions_count: "likes", hearts: "likes", heart_count: "likes", loves: "likes",
+  like_count: "likes", likes_count: "likes", thanks: "likes",
+  impressions: "views", impression_count: "views", view_count: "views", views_count: "views", video_views: "views", plays: "views", seen: "views",
+  comment_count: "comments", comments_count: "comments", replies: "comments",
+  share_count: "shares", shares_count: "shares", reposts: "shares",
+};
+export function canonicalMetrics(m: Record<string, number | null | undefined>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [k, v] of Object.entries(m)) {
+    if (typeof v !== "number" || !Number.isFinite(v)) continue;
+    const key = METRIC_ALIASES[k.toLowerCase()] ?? k;
+    out[key] = key in out ? Math.max(out[key], v) : v;
+  }
+  return out;
+}
+
 const text = (max: number) => z.string().trim().max(max);
 const url = z.string().trim().max(2000).refine((v) => /^https?:\/\/\S+$/i.test(v), { message: "Use a full http(s) URL" });
 const externalId = z.string().trim().min(1).max(200);
@@ -64,6 +87,9 @@ const post = z.strictObject({
   campaign: text(120).optional(),
   metrics: metrics.optional(),
   notes: text(4000).optional(),
+  photo_ids: z.array(z.uuid()).max(10).optional().describe("Ids from list_job_photos of the job photos used in this post (the picture is logged with the caption)"),
+  image_url: url.optional().describe("Link to the picture used, when it isn't a Forge job photo"),
+  image_note: text(1000).optional().describe("What the picture shows, e.g. 'Before/after of a front lawn edge on Oak St' or 'AI poster: fall cleanup special'"),
 });
 
 const metricsUpdate = z.strictObject({
@@ -81,6 +107,8 @@ const clean = (o: Record<string, unknown>) =>
     k,
     k === "platform" && typeof v === "string" ? normalizePlatform(v)
       : (k === "scheduled_for" || k === "posted_at" || k === "as_of") && typeof v === "string" ? normalizeTime(v)
+      : k === "metrics" && v && typeof v === "object" ? canonicalMetrics(v as Record<string, number>)
+      : k === "photo_ids" && Array.isArray(v) ? [...new Set(v)]
       : v,
   ]));
 
@@ -89,8 +117,8 @@ const clean = (o: Record<string, unknown>) =>
  * a number keeps the larger of old and new (counters only grow), keys only in the old object stay.
  */
 export function mergeMetrics(old: Record<string, number>, incoming: Record<string, number>): Record<string, number> {
-  const out = { ...old };
-  for (const [k, v] of Object.entries(incoming)) {
+  const out = canonicalMetrics(old);
+  for (const [k, v] of Object.entries(canonicalMetrics(incoming))) {
     if (v === null || v === undefined) continue;
     out[k] = typeof out[k] === "number" ? Math.max(out[k], v) : v;
   }
@@ -102,24 +130,25 @@ type SocialSpec<S extends z.ZodType> = {
   description: string;
   schema: S;
   toRpc: (input: z.infer<S>) => { fn: string; args: Record<string, unknown> };
+  after?: (result: unknown, extras: ToolExtras) => Promise<unknown>;
 };
 const tool = <S extends z.ZodType>(spec: SocialSpec<S>) => spec;
 
 export const SOCIAL_TOOLS = {
   log_social_posts: tool({
-    description: "Lawn Bros social media: record posts the user's posting tasks created, scheduled or posted (Facebook, Instagram, Nextdoor, TikTok, Google Business ...). Forge only records them, it never posts. One call per run with every post (max 50). Upserts by platform + external_id, else post_url, so re-sending a post updates it; fields you leave out keep their saved value and metrics only grow. Returns {inserted, updated, ids}.",
+    description: "Lawn Bros social media: record posts the user's posting tasks created, scheduled or posted (Facebook, Instagram, Nextdoor, TikTok, Google Business ...). Forge only records them, it never posts. One call per run with every post (max 50). Log the picture with the caption: photo_ids (Forge job photos from list_job_photos) and/or image_url, plus image_note describing what the picture shows. Upserts by platform + external_id, else post_url, so re-sending a post updates it; fields you leave out keep their saved value and metrics only grow. Returns {inserted, updated, ids}.",
     schema: z.strictObject({ posts: z.array(post).min(1).max(50) }),
     toRpc: (i) => ({ fn: "ai_log_social_posts", args: { p_posts: i.posts.map((p) => clean(p)) } }),
   }),
 
   update_social_metrics: tool({
-    description: "Lawn Bros social media: update the numbers of logged posts (views, likes, comments, shares, reach, clicks, leads). Find each post by id, platform + external_id, or post_url. Numbers only grow (a smaller number than saved is ignored). Returns {updated, not_found: [indexes]}.",
+    description: "Lawn Bros social media: update the numbers of logged posts (views, likes, comments, shares, reach, clicks, leads). Nextdoor reactions / hearts count as likes and impressions as views (either name works). Find each post by id, platform + external_id, or post_url. Numbers only grow (a smaller number than saved is ignored). Returns {updated, not_found: [indexes]}.",
     schema: z.strictObject({ updates: z.array(metricsUpdate).min(1).max(100) }),
     toRpc: (i) => ({ fn: "ai_update_social_metrics", args: { p_updates: i.updates.map((u) => clean(u)) } }),
   }),
 
   list_social_posts: tool({
-    description: "Lawn Bros social media: logged posts, newest first (captions cut to 300 characters). Posting tasks call it with since = 30 days ago before picking topics so they don't repeat; use it for \"how did my posts do\".",
+    description: "Lawn Bros social media: logged posts, newest first (captions cut to 300 characters), with each post's picture: photo_ids, image_url, image_note and photos (signed_url valid 1 hour). Posting tasks call it with since = 30 days ago before picking topics so they don't repeat; use it for \"how did my posts do\".",
     schema: z.strictObject({
       platform: platform.optional(),
       status: status.optional(),
@@ -130,6 +159,7 @@ export const SOCIAL_TOOLS = {
       fn: "ai_list_social_posts",
       args: { p_platform: i.platform ? normalizePlatform(i.platform) : null, p_status: i.status ?? null, p_since: i.since ? normalizeTime(i.since) : null, p_limit: i.limit ?? 30 },
     }),
+    after: signPostPhotos,
   }),
 
   get_social_summary: tool({

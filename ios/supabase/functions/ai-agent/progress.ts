@@ -31,6 +31,8 @@ const FIXED: Record<string, string> = {
   list_upcoming_birthdays: "Checking birthdays",
   get_social_summary: "Checking social posts",
   list_social_posts: "Checking social posts",
+  list_job_photos: "Checking job photos",
+  mark_job_photos_saved: "Updating job photos",
   list_concerts: "Checking concerts",
   list_concert_decisions: "Checking concerts",
   create_reminder: "Adding a reminder",

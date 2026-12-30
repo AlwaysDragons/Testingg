@@ -4,6 +4,9 @@
 import { z } from "npm:zod@4.6.7";
 // Lawn Bros social (posting tasks report through the MCP connector): its own file, spread into TOOLS below.
 import { SOCIAL_TOOLS } from "./social_tools.ts";
+// Lawn Bros job photos (before / after, quote photos): list with signed URLs, mark saved to the computer.
+import { JOB_PHOTO_TOOLS, type ToolExtras } from "./job_photos_tools.ts";
+export type { ToolExtras } from "./job_photos_tools.ts";
 import { CONCERT_TOOLS } from "./concerts.ts";
 // AI round 3: charts in chat (chat only) and app areas the assistant can now change (concerts, packages, journal).
 import { CHART_TOOLS } from "./chart_tool.ts";
@@ -80,6 +83,8 @@ type ToolSpec<S extends z.ZodType> = {
   propose?: (input: z.infer<S>) => Proposal;
   /** No database call and no phone action: the validated result goes straight back (show_chart). */
   local?: (input: z.infer<S>) => unknown;
+  /** Runs on the database result before it goes back (signed URLs for private job photos). */
+  after?: (result: unknown, extras: ToolExtras) => Promise<unknown>;
 };
 
 const tool = <S extends z.ZodType>(spec: ToolSpec<S>) => spec;
@@ -665,6 +670,8 @@ export const TOOLS = {
 
   // ---- Lawn Bros social: log_social_posts, update_social_metrics, list_social_posts, get_social_summary (social_tools.ts) ----
   ...SOCIAL_TOOLS,
+  // ---- Lawn Bros job photos: list_job_photos, mark_job_photos_saved (job_photos_tools.ts) ----
+  ...JOB_PHOTO_TOOLS,
 
   // ---- Hevy and Calendar (device-only: proposed in chat, applied on the phone after the user taps Confirm) ----
   hevy_update_workout: tool({
@@ -1006,6 +1013,7 @@ export async function runTool(
   name: string,
   input: unknown,
   rpc: (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>,
+  extras: ToolExtras = {},
 ): Promise<ToolOutcome> {
   const spec = (TOOLS as Record<string, ToolSpec<any>>)[name];
   if (!spec) return { ok: false, error: `unknown_tool: ${name}` };
@@ -1029,5 +1037,6 @@ export async function runTool(
   const call = spec.toRpc(parsed.data);
   const { data, error } = await rpc(call.fn, call.args);
   if (error) return { ok: false, error: error.message };
-  return { ok: true, result: data, deviceAction: spec.deviceAction?.(data) ?? null };
+  const result = spec.after ? await spec.after(data, extras) : data;
+  return { ok: true, result, deviceAction: spec.deviceAction?.(result) ?? null };
 }

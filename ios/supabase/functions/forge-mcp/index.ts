@@ -7,8 +7,15 @@
 // Every tool call runs in a transaction as the key's user (role authenticated + their uid), so RLS
 // and the ai_* functions behave exactly as they do for the in-app assistant. No service_role key.
 // Env: SUPABASE_DB_URL (injected by Supabase).
+// One narrow exception for Lawn Bros job photos (list_job_photos / list_social_posts): Storage signs download links
+// only with a JWT, and the connector has no user session, so those links are signed with SUPABASE_SERVICE_ROLE_KEY
+// (also injected by Supabase). It is used for nothing else: only the Storage "sign" call, only in the private
+// lb-job-photos bucket, only for paths the user's own RLS-scoped database call just returned, and only inside
+// "<their uid>/" (ownedPaths in ai-agent/job_photos_tools.ts). Links expire after an hour. Without the key the
+// photos come back without links.
 import postgres from "npm:postgres@3.4.7";
 import { runTool, type ToolOutcome } from "../ai-agent/tools.ts";
+import { storageSigner } from "../ai-agent/job_photos_tools.ts";
 import { dbErrorMessage, handleBody, keyFrom, MAX_BATCH, sha256Hex, RateLimiter } from "./mcp.ts";
 
 const sql = postgres(Deno.env.get("SUPABASE_DB_URL")!, { max: 3, prepare: false, idle_timeout: 20 });
@@ -38,13 +45,23 @@ async function rpcAs(uid: string, fn: string, args: Record<string, unknown>) {
   }
 }
 
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL");
+const SIGNING_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+
+/** Signed links for this user's own job photos only (see the note at the top). */
+function extrasFor(uid: string) {
+  if (!SUPABASE_URL || !SIGNING_KEY) return { userId: uid };
+  return { userId: uid, signUrls: storageSigner(SUPABASE_URL, { Authorization: `Bearer ${SIGNING_KEY}`, apikey: SIGNING_KEY }, fetch, uid) };
+}
+
 function callToolFor(uid: string) {
+  const extras = extrasFor(uid);
   return async (name: string, args: unknown): Promise<ToolOutcome> => {
     if (name === "get_context") {
       const { data, error } = await rpcAs(uid, "ai_get_context", {});
       return error ? { ok: false, error: error.message } : { ok: true, result: data, deviceAction: null };
     }
-    return runTool(name, args, (fn, a) => rpcAs(uid, fn, a));
+    return runTool(name, args, (fn, a) => rpcAs(uid, fn, a), extras);
   };
 }
 
