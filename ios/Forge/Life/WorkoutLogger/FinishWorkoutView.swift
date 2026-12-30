@@ -14,6 +14,8 @@ struct FinishWorkoutView: View {
     @State private var phase: Phase = .review
     @State private var savedUncounted = false
     @State private var confirmDiscard = false
+    /// Exercises with a record, counted when Save is tapped.
+    @State private var savedRecords = 0
 
     enum Phase: Equatable { case review, saving, saved, failed(String) }
 
@@ -68,7 +70,9 @@ struct FinishWorkoutView: View {
 
     @ViewBuilder
     private func review(_ w: LoggedWorkout) -> some View {
-        let prs = WorkoutLogMath.prs(w, history: model.workouts)
+        // Records and "vs last time" use counted workouts only: a "Not counted" session never sets the bar.
+        let prs = WorkoutLogMath.prs(w, history: model.countedWorkouts)
+        let compare = GymRecords.comparison(w, title: title, history: model.countedWorkouts).flatMap(GymRecords.comparisonLine)
         let unsendable = WorkoutLogMath.unsendable(w)
         let done = WorkoutLogMath.doneSets(w)
         let unchecked = WorkoutLogMath.totalSets(w) - done
@@ -85,6 +89,11 @@ struct FinishWorkoutView: View {
                 stat("Sets", "\(done)")
                 stat("Time", WorkoutLogMath.clock(Int(endedAt.timeIntervalSince(w.startedAt))))
                 stat("Volume", "\(LiveWorkoutEngine.grouped(WorkoutLogMath.volume(w))) \(w.lbs ? "lb" : "kg")")
+            }
+            if let compare {
+                Label(compare, systemImage: "arrow.left.arrow.right")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
             }
             if unchecked > 0 {
                 Label("\(SiriSpeech.count(unchecked, "unchecked set")) won't be saved", systemImage: "exclamationmark.circle")
@@ -177,6 +186,10 @@ struct FinishWorkoutView: View {
                     .accessibilityHidden(true)
                 Text(savedUncounted ? "Saved to Hevy, not counted" : "Saved to Hevy").font(DS.Typo.title)
                 Text(title).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary)
+                if let line = savedSummary {
+                    Text(line).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                        .multilineTextAlignment(.center)
+                }
             }
             .frame(maxWidth: .infinity)
             .padding(.vertical, DS.Space.l)
@@ -220,6 +233,17 @@ struct FinishWorkoutView: View {
         .listRowBackground(DS.Palette.surface)
     }
 
+    /// "12 sets · 42:10 · 2 records" for the saved screen, from the workout as it was saved.
+    private var savedSummary: String? {
+        guard let w = snapshot else { return nil }
+        var parts = [SiriSpeech.count(WorkoutLogMath.doneSets(w), "set"),
+                     WorkoutLogMath.clock(Int(endedAt.timeIntervalSince(w.startedAt)))]
+        // Counted when Save was tapped: after the sync the saved workout is in history and would hide its own records.
+        let records = savedUncounted ? 0 : savedRecords
+        if records > 0 { parts.append(SiriSpeech.count(records, "record")) }
+        return parts.joined(separator: " · ")
+    }
+
     // MARK: Actions
 
     private func save(uncounted: Bool) {
@@ -227,6 +251,7 @@ struct FinishWorkoutView: View {
         guard phase != .saving else { return }
         let session = WorkoutSession.shared
         if snapshot == nil { snapshot = session.workout }
+        if let w = snapshot { savedRecords = Set(WorkoutLogMath.prs(w, history: model.countedWorkouts).map(\.exercise)).count }
         phase = .saving
         Task {
             let ok = await session.finish(title: title, description: note, uncounted: uncounted, model: model)

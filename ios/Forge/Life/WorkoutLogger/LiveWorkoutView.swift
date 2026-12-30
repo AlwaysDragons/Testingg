@@ -183,6 +183,8 @@ struct LiveWorkoutView: View {
         let exMode = mode(e)
         let hist = history(e, w)
         let labels = WorkoutLogMath.setLabels(e.sets)
+        // Best working sets before today (counted workouts only), for the trophy on a record set.
+        let best = GymRecords.best(templateId: e.templateId, title: e.title, in: model.countedWorkouts, before: w.startedAt)
 
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             Button { focused = nil; showList = true } label: {
@@ -220,6 +222,7 @@ struct LiveWorkoutView: View {
                 LiveSetRow(set: s, label: labels[i], mode: exMode, lbs: w.lbs,
                            last: LiveWorkoutEngine.lastText(WorkoutLogMath.previous(for: e.sets, index: i, history: hist), mode: exMode, lbs: w.lbs),
                            isSelected: s.id == selected,
+                           isRecord: GymRecords.isRecord(s, lbs: w.lbs, best: best),
                            onSelect: { focused = nil; session.select(setId: s.id) },
                            onCheck: {
                                focused = nil
@@ -359,6 +362,8 @@ struct LiveSetRow: View {
     let lbs: Bool
     let last: String?
     let isSelected: Bool
+    /// A checked working set that beats every earlier session: a small trophy after the value.
+    var isRecord = false
     let onSelect: () -> Void
     let onCheck: () -> Void
 
@@ -375,6 +380,13 @@ struct LiveSetRow: View {
                         .foregroundStyle(DS.Palette.primary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
+                    if isRecord {
+                        Image(systemName: "trophy.fill")
+                            .font(DS.Typo.caption)
+                            .foregroundStyle(LiveWorkoutStyle.accent)
+                            .transition(.scale.combined(with: .opacity))
+                            .accessibilityHidden(true)
+                    }
                     Spacer(minLength: DS.Space.s)
                     if let last {
                         Text("Last \(last)")
@@ -389,7 +401,7 @@ struct LiveSetRow: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(LiveWorkoutEngine.accessibilityText(set, label: label, mode: mode, lbs: lbs))
+            .accessibilityLabel(LiveWorkoutEngine.accessibilityText(set, label: label, mode: mode, lbs: lbs) + (isRecord ? ", new record" : ""))
             .accessibilityValue(last.map { "Last time \($0)" } ?? "")
             .accessibilityHint(isSelected ? "Selected. Edit with the controls below" : "Selects this set")
             .accessibilityAddTraits(isSelected ? .isSelected : [])

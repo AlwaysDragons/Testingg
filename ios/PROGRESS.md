@@ -581,3 +581,13 @@ User ask: tap an artist and see their top songs, some shows had no playable song
 - Not done (noted): storage size/MIME limits on buckets (could refuse HEIC uploads), default privileges for future functions, incremental metric loading (20k-row cap still reloads in full on a metrics change).
 - Tests: `SyncFreshnessTests` (stale check incl. clock moved back, core tables, refresh without connection, retry rules for reads/writes/offline/auth errors, backoff, shifts from no estimates).
 - **Manual steps owed**: review and apply `20261027000038_hardening.sql` with `supabase db push` when you're ready (the app works the same without it).
+## Overhaul round 4: gym & health (agent "gym-health")
+One shared helper, `Forge/Life/Gym/GymRecords.swift` (pure, tests in `Tests/ForgeTests/GymRecordsTests.swift`), so every screen uses the same record rule as Finish (`WorkoutLogMath.prs`: working sets, a first time is never a record, beat by > 0.05 kg).
+- Live workout: a checked working set that beats every earlier session shows a small trophy after its value (VoiceOver: "new record"). One-tap logging, rest timer, minimize/resume and weight suggestions are unchanged (the row only got an `isRecord` flag).
+- Finish: "Volume +8% vs last time (Dec 12)" against the last workout with the same title (working sets, warm-ups out). The saved screen now says "12 sets · 42:10 · 2 records".
+- Fix: Finish records were measured against all workouts, including "Not counted" ones; now counted workouts only, as PROGRESS says they should be.
+- Workout detail (History → a workout): description, warm-ups shown and labelled, "PR" on the record set, footer "Records: … · Est. 1RM +3% vs last time", exercise notes, and "Exercise history" into the lift page.
+- Lift page: range control 30D / 90D / 1Y / All (remembered, `gym.liftRange`), "Personal records" (heaviest, best est. 1RM, most reps, best session volume, each dated), "Show all N sessions" past 20. Chart axis shows days when the range is under ~10 weeks.
+- Health → Overview: "This week vs last" (`Forge/Life/HealthTrends.swift`, `Views/HealthTrendViews.swift`, tests `HealthTrendsTests.swift`): sleep, HRV, resting HR, steps (today left out), bodyweight. Shown only when both weeks have 3+ readings; improvements green, bodyweight never coloured. Tap for a 14D / 30D / 60D chart with the average as a dashed line and tap-to-read. Read-only on `model.health`; HealthKitManager untouched.
+No migration, no server change. Not touched: Hevy sync, HealthKitManager, nutrition logging, habits/water (already had one-tap repeat meals and quick water).
+Needs a real iPhone: trophy spacing at large Dynamic Type, chart tap feel on the health trend page.

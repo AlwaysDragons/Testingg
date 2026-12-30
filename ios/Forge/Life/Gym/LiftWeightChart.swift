@@ -24,6 +24,12 @@ enum LiftWeightSeries {
         }
     }
 
+    /// Points spanning under 70 days: the axis shows days, not just months (which would repeat).
+    static func shortSpan(_ points: [Point]) -> Bool {
+        guard let first = points.map(\.date).min(), let last = points.map(\.date).max() else { return false }
+        return last.timeIntervalSince(first) < 70 * 86_400
+    }
+
     /// The session closest to a tapped date (nil with no points).
     static func nearest(_ points: [Point], to date: Date) -> Point? {
         points.min { abs($0.date.timeIntervalSince(date)) < abs($1.date.timeIntervalSince(date)) }
@@ -72,7 +78,7 @@ struct LiftWeightChart: View {
             .chartXAxis {
                 AxisMarks(values: .automatic(desiredCount: 4)) { _ in
                     AxisGridLine().foregroundStyle(DS.Palette.secondary.opacity(0.12))
-                    AxisValueLabel(format: .dateTime.month(.abbreviated))
+                    AxisValueLabel(format: axisFormat)
                 }
             }
             .chartYAxis {
@@ -121,6 +127,11 @@ struct LiftWeightChart: View {
             Text("Top set weight (\(unit)) · tap a session").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                 .frame(minHeight: 32, alignment: .leading)
         }
+    }
+
+    /// Month labels for long spans; "Dec 3" style when the points cover under about 10 weeks.
+    private var axisFormat: Date.FormatStyle {
+        LiftWeightSeries.shortSpan(points) ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated)
     }
 
     private var accessibilitySummary: String {
