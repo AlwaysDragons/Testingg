@@ -77,7 +77,11 @@ struct HomeView: View {
                                     let wide = areaWide
                                     let entries = home.entries
                                     let empty = home.empty
-                                    if entries.isEmpty && !editing {
+                                    if entries.isEmpty && !editing && !store.hasLoaded {
+                                        // The first load failed (offline, server down) with nothing saved: the sync line
+                                        // below says so; "Nothing on Home · Add widget" would be wrong here.
+                                        EmptyView()
+                                    } else if entries.isEmpty && !editing {
                                         DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
                                                      message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
                                             .dsCard()

@@ -139,6 +139,9 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
         .onChange(of: phase) { _, new in
             if new == .active {
                 calendar.reload()   // the day may have changed while the app was closed
+                // Payday may have passed, or Calendar access was just turned on in iOS Settings: the pay screen,
+                // Home's "Payday Fri" and the paycheck widgets used to keep the old estimate until reopened.
+                PaycheckStore.shared.reload()
                 Task {
                     await store.refreshIfStale()   // away 2+ min: fresh dashboard + widgets now, not after realtime reconnects
                     await store.syncTimezone()   // travel: keeps the assistant's "today" right
@@ -211,6 +214,10 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                                             after: { WatchBridge.shared.send(WidgetSnapshot.load()) })
                 FocusAreas.saveCatalog(store.areas)
                 Task { await NotificationScheduler.shared.flushPending() }
+                // Every full reload (pull to refresh, back after a while, back online, a Siri expense) refreshes
+                // the budget too: it only reloaded on realtime changes, so Money, Home's "$27/day left" and the
+                // Budget widget kept last hour's (or last month's) numbers. The newest reload wins (MoneyReloadOrder).
+                Task { await money.reload() }
             }]
             NotificationScheduler.shared.install()
             NetworkStatus.shared.start()   // Home's offline line + reload when back online

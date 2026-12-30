@@ -11,6 +11,9 @@ extension WidgetSnapshot {
         var spent: Double
         /// Monthly budget from the Money area; nil when none is set.
         var budget: Double?
+        /// Ids of queued expenses (Siri, Shortcuts) already counted in `spent`, so one is never added twice.
+        /// Nil in numbers straight from the server.
+        var queued: [String]? = nil
 
         static func monthKey(_ date: Date, calendar: Calendar = .current) -> String {
             let c = calendar.dateComponents([.year, .month], from: date)
@@ -92,6 +95,21 @@ enum MoneyGlanceText {
         guard let d = m.perDay(at: date, calendar: calendar) else { return head + " The budget is used up." }
         let forDays = days == 1 ? "for today" : "a day for \(days) days"
         return head + " \(amount(left, m.currency, locale: locale)) left, about \(amount(d, m.currency, locale: locale)) \(forDays)."
+    }
+}
+
+/// What Siri says after "Log an expense": the amount in the budget's currency, then what's left this month
+/// (from the snapshot, which already counts this expense). Never a guessed total.
+enum ExpenseSiriText {
+    static func logged(amount: Double, category: String, money m: WidgetSnapshot.Money?, at date: Date,
+                       calendar: Calendar = .current, locale: Locale = .current) -> String {
+        let current = m.flatMap { $0.isCurrent(at: date, calendar: calendar) ? $0 : nil }
+        let shown = current.map { MoneyGlanceText.amount(amount, $0.currency, cents: amount.rounded() != amount, locale: locale) }
+            ?? amount.formatted(.number.precision(.fractionLength(0...2)).locale(locale))
+        let head = "Logged \(shown) for \(category)."
+        guard let current, let left = current.left else { return head }
+        if left < 0 { return head + " That's " + MoneyGlanceText.amount(-left, current.currency, locale: locale) + " over budget this month." }
+        return head + " " + MoneyGlanceText.amount(left, current.currency, locale: locale) + " left this month."
     }
 }
 

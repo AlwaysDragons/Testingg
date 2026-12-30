@@ -147,7 +147,8 @@ enum WidgetBridge {
     static func updateMoney(_ m: WidgetSnapshot.Money?) {
         money = m
         guard var snap = WidgetSnapshot.load(), snap.line != WidgetSnapshot.empty.line else { return }
-        let shown = financeLocked ? nil : m
+        // Expenses still waiting to be sent (offline Siri) stay counted until the server has them.
+        let shown = financeLocked ? nil : PendingActions.load().withQueuedExpenses(m)
         guard snap.money != shown else { return }
         snap.money = shown
         if snap.save() { WidgetCenter.shared.reloadTimelines(ofKind: "ForgeBudget") }

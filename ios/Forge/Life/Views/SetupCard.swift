@@ -52,12 +52,21 @@ struct SetupCard: View {
         }
         .sheet(item: $open) { step in
             NavigationStack {
-                switch step {
-                case .cloud: CloudSettingsView()
-                case .claude, .hevy: APIKeysSettingsView()
-                case .health: TrainingSettingsView()
+                Group {
+                    switch step {
+                    case .cloud: CloudSettingsView()
+                    case .claude, .hevy: APIKeysSettingsView()
+                    case .health: TrainingSettingsView()
+                    }
+                }
+                .toolbar {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { open = nil } }
                 }
             }
+        }
+        // Signed in from the sheet: back to Home, where the dashboard is loading, instead of a sheet to swipe away.
+        .onChange(of: cloud.isSignedIn) { _, signedIn in
+            if signedIn, open == .cloud { open = nil }
         }
     }
 

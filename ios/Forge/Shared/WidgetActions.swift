@@ -104,6 +104,13 @@ struct PendingActionList: Codable, Equatable, Sendable {
     func overlay(_ snapshot: WidgetSnapshot, now: Date = Date()) -> WidgetSnapshot {
         drainOrder(now: now).reduce(snapshot) { $1.applied(to: $0, now: now) }
     }
+
+    /// This month's spending with the expenses still queued (Siri, Shortcuts) counted on top, for the
+    /// Budget widget's money patch after a budget load.
+    func withQueuedExpenses(_ money: WidgetSnapshot.Money?, now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot.Money? {
+        guard let money else { return nil }
+        return drainOrder(now: now).reduce(money) { $1.counting(in: $0, now: now, calendar: calendar) }
+    }
 }
 
 extension WidgetAction {
@@ -139,9 +146,23 @@ extension WidgetAction {
                 s.nutrition = WidgetSnapshot.NutritionToday(day: calendar.startOfDay(for: now), waterMl: amount, waterGoalMl: nil)
             }
         case .logExpense:
-            break   // no expense totals on widgets
+            // The Budget widget counts it at once (this month's numbers only; nothing while Money is locked,
+            // when the snapshot has no money). The app's next budget load replaces it with the server's total.
+            s.money = s.money.map { counting(in: $0, now: now, calendar: calendar) }
         }
         return s
+    }
+
+    /// `m` with this queued expense counted once (a snapshot that already counted it, e.g. the saved copy a
+    /// full write starts from, is left as is). Only for this month's numbers.
+    func counting(in m: WidgetSnapshot.Money, now: Date = Date(), calendar: Calendar = .current) -> WidgetSnapshot.Money {
+        guard kind == .logExpense, let amount, amount > 0, amount.isFinite,
+              m.isCurrent(at: now, calendar: calendar), m.isCurrent(at: createdAt, calendar: calendar),
+              !(m.queued ?? []).contains(id) else { return m }
+        var out = m
+        out.spent += amount
+        out.queued = (m.queued ?? []) + [id]
+        return out
     }
 
     private func removeTask(from s: inout WidgetSnapshot) {
