@@ -13,15 +13,23 @@ enum LBAIQuoteService {
         guard let supabase else { throw Failure.notSignedIn }
         let items = store.items(for: subject.photoSubject)
         let photos = items.filter { $0.kind == .quote }.sorted { $0.takenAt < $1.takenAt }
-        var images: [Data] = []
-        for i in LBJobPhotoLogic.spreadPicks(count: photos.count) {
-            if let d = await store.data(for: photos[i]), let img = UIImage(data: d), let small = small(img) { images.append(small) }
+        let picks = LBJobPhotoLogic.spreadPicks(count: photos.count).map { photos[$0] }
+        // Downloads at once (not one by one), and the video's frames alongside.
+        let video = items.filter { $0.kind == .quoteVideo }.max(by: { $0.takenAt < $1.takenAt })
+        async let framesTask = latestVideoFrames(video, store: store)
+        var raw: [(Int, Data)] = []
+        await withTaskGroup(of: (Int, Data?).self) { group in
+            for (i, p) in picks.enumerated() {
+                group.addTask { @MainActor in (i, await store.data(for: p)) }
+            }
+            for await (i, d) in group { if let d { raw.append((i, d)) } }
         }
-        var frames: [Data] = []
-        if let video = items.filter({ $0.kind == .quoteVideo }).max(by: { $0.takenAt < $1.takenAt }),
-           let url = await store.localVideoURL(for: video) {
-            frames = await videoFrames(url)
-        }
+        let ordered = raw.sorted { $0.0 < $1.0 }.map(\.1)
+        // Shrinking 2000 px photos is slow: off the main thread so the screen stays smooth.
+        let images: [Data] = await Task.detached(priority: .userInitiated) {
+            ordered.compactMap { d in UIImage(data: d).flatMap { LBAIQuoteService.small($0) } }
+        }.value
+        let frames = await framesTask
         guard !(images.isEmpty && frames.isEmpty) else { throw Failure.noPictures }
         let all = images + frames
         let lead = LBAIQuoteLogic.leadParams(subject, photoCount: images.count, videoFrames: frames.count, today: LawnBrosLogic.day(Date()))
@@ -40,6 +48,13 @@ enum LBAIQuoteService {
         }
         struct Reply: Decodable { var quote: LBAIQuote }
         return try LifeCoding.decoder.decode(Reply.self, from: data).quote
+    }
+
+    /// The latest quote video's frames (none without a video).
+    @MainActor
+    private static func latestVideoFrames(_ video: LBPhotoItem?, store: LBJobPhotoStore) async -> [Data] {
+        guard let video, let url = await store.localVideoURL(for: video) else { return [] }
+        return await videoFrames(url)
     }
 
     /// Short words for any failure.

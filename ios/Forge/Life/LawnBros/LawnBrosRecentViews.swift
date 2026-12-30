@@ -28,7 +28,7 @@ struct LBRecentSection: View {
     }
 
     @ViewBuilder private var recentRow: some View {
-        let row = recents.row.filter { sheet($0) != nil }
+        let row = recents.row { sheet($0) != nil }
         if !row.isEmpty {
             Section {
                 ScrollView(.horizontal, showsIndicators: false) {

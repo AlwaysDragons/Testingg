@@ -33,10 +33,49 @@ final class LBJobPhotoStore {
     @ObservationIgnored private var repo: LifeRepository?
     @ObservationIgnored private var signed: [String: (url: URL, at: Date)] = [:]
     @ObservationIgnored private var generation = 0
+    /// A flush was asked for while one was running (a camera session just ended): run another pass after it.
+    @ObservationIgnored private var again = false
+    @ObservationIgnored private var againForced = false
+    /// Wakes the queue when the next failed photo is due for a retry (it used to wait for the next app launch).
+    @ObservationIgnored private var retryTask: Task<Void, Never>?
+    @ObservationIgnored private var activeObserver: NSObjectProtocol?
 
     init() {
         queue = LBJobPhotoLogic.releasingStale(Self.loadQueue())
+        // Back in the app: try what's queued right away (the network may have come back while away).
+        activeObserver = NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in await self?.flush(force: true) }
+        }
+        watchNetwork()
     }
+
+    /// Offline → online: send what's queued without waiting out the retry delay.
+    private func watchNetwork() {
+        withObservationTracking {
+            _ = NetworkStatus.shared.isOnline
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                self.watchNetwork()
+                if NetworkStatus.shared.isOnline { await self.flush(force: true) }
+            }
+        }
+    }
+
+    /// Sleeps until the next queued photo is due, then flushes (replaces any earlier wait).
+    private func scheduleRetry() {
+        retryTask?.cancel()
+        retryTask = nil
+        guard repo != nil, let wait = LBJobPhotoLogic.nextRetry(queue) else { return }
+        retryTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(min(wait, 600) * 1_000_000_000))
+            guard !Task.isCancelled else { return }
+            await self?.flush()
+        }
+    }
+
+    /// "Upload now" (Job photos screen): tries everything queued right away.
+    func retryNow() async { await flush(force: true) }
 
     // MARK: Loading
 
@@ -129,12 +168,39 @@ final class LBJobPhotoStore {
     // MARK: Upload queue
 
     /// Sends what's due, oldest first. A photo that fails waits (5 s, 10 s ... 10 min); the others still go.
-    func flush() async {
-        guard !flushing, let repo else { return }
-        guard let uid = await repo.client.userId else { return }
+    /// `force` skips the wait (connection back, app opened, "Upload now"). Asked while a pass is running, it runs
+    /// another pass right after, so photos released mid-upload don't wait for the next launch.
+    func flush(force: Bool = false) async {
+        guard let repo else { return }
+        guard !flushing else {
+            again = true
+            againForced = againForced || force
+            return
+        }
         flushing = true
-        defer { flushing = false }
-        for item in LBJobPhotoLogic.due(queue) {
+        var forced = force
+        var sentAny = false
+        repeat {
+            again = false
+            sentAny = await flushPass(repo: repo, force: forced) || sentAny
+            forced = againForced
+            againForced = false
+        } while again && self.repo?.client === repo.client
+        flushing = false
+        // Sent ones show from the table now (only re-read when something went up).
+        if sentAny, let rows: [LBJobPhoto] = try? await repo.get(LBJobPhotoLogic.table, ["select": "*", "order": "taken_at.desc,id.asc", "limit": "500"]) {
+            photos = rows
+        }
+        scheduleRetry()
+    }
+
+    /// One pass over what's due. True when at least one photo was sent.
+    private func flushPass(repo: LifeRepository, force: Bool) async -> Bool {
+        guard let uid = await repo.client.userId else { return false }
+        // Offline: nothing would get through, and failing would only grow the retry wait.
+        guard NetworkStatus.shared.isOnline else { return false }
+        var sentAny = false
+        for item in LBJobPhotoLogic.due(queue, ignoringWait: force) {
             guard queue.contains(where: { $0.id == item.id }) else { continue }
             let path = LBJobPhotoLogic.storagePath(userId: uid, item)
             do {
@@ -151,6 +217,7 @@ final class LBJobPhotoStore {
                                            body: try JSONEncoder().encode([LBJobPhotoLogic.row(item, path: path)]),
                                            prefer: "resolution=ignore-duplicates,return=minimal")
                 drop(item.id)
+                sentAny = true
                 available = true
                 lastError = nil
             } catch APIError.http(let code, _) where code == 400 || code == 404 {
@@ -165,10 +232,7 @@ final class LBJobPhotoStore {
                 lastError = "Some photos couldn't upload yet. They're saved on this phone and will retry."
             }
         }
-        // Sent ones show from the table now.
-        if let rows: [LBJobPhoto] = try? await repo.get(LBJobPhotoLogic.table, ["select": "*", "order": "taken_at.desc,id.asc", "limit": "500"]) {
-            photos = rows
-        }
+        return sentAny
     }
 
     private func mark(_ id: UUID, _ change: (inout LBPendingPhoto) -> Void) {
@@ -189,7 +253,7 @@ final class LBJobPhotoStore {
         Self.markSent(file)
     }
 
-    var queueLine: String? { LBJobPhotoLogic.queueLine(queue, online: NetworkStatus.shared.isOnline) }
+    var queueLine: String? { LBJobPhotoLogic.queueLine(queue, online: NetworkStatus.shared.isOnline, available: available) }
 
     // MARK: Showing
 

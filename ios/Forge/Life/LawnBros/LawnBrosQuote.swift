@@ -108,8 +108,11 @@ struct LBQuoteBuilder: View {
 
     @ViewBuilder private var picker: some View {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
-        let leads = lb.quotes.filter { l in q.isEmpty || [l.name, l.phone, l.address, l.services].joined(separator: " ").lowercased().contains(q) }.prefix(q.isEmpty ? 8 : 30)
-        let custs = q.isEmpty ? [] : Array(lb.customers.filter { [$0.name, $0.phone, $0.address].joined(separator: " ").lowercased().contains(q) }.prefix(8))
+        // Newest first (latest request or your last touch here), so the lead you're quoting is at the top.
+        let recents = LBRecents.shared
+        let matching = lb.quotes.filter { l in LBRecency.matches(q, name: l.name, address: l.address, phone: l.phone, extra: [l.services]) }
+        let leads = LBRecency.newestFirst(matching) { LBRecency.activity($0, touched: recents.touched(.quote, $0.id)) }.prefix(q.isEmpty ? 8 : 30)
+        let custs = q.isEmpty ? [] : Array(lb.customers.filter { LBRecency.matches(q, name: $0.name, address: $0.address, phone: $0.phone) }.prefix(8))
         Section {
             TextField("Search leads and customers", text: $search)
         } header: { SectionHeader(title: "Who's this quote for?", prominent: true) }
@@ -254,8 +257,8 @@ struct LBQuoteBuilder: View {
         guard !recorded else { return }
         recorded = true
         let note = LawnBrosLogic.quoteNote(lines)
-        LBRecents.shared.touch(prefill?.recentKind ?? (c.leadId == nil ? .customer : .quote),
-                               key: prefill?.recentKey ?? c.leadId ?? c.name, name: c.name)
+        let touch = LBRecency.quoteTouch(prefillKind: prefill?.recentKind, prefillKey: prefill?.recentKey, customer: c)
+        LBRecents.shared.touch(touch.kind, key: touch.key, name: c.name)
         Task {
             if let id = c.leadId, let lead = lb.quote(id) {
                 await lb.updateQuote(lead, status: "quoted", adminNotes: [lead.adminNotes, note].filter { !$0.isEmpty }.joined(separator: "\n"))

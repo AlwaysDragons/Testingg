@@ -38,16 +38,26 @@ enum LBRecency {
     }
 
     /// The Recent row: newest first, one per person (same name across a lead and a job shows once), blank names left out.
-    static func row(_ list: [LBRecentEntry], limit: Int = rowLimit) -> [LBRecentEntry] {
+    /// `valid` drops entries that no longer open anything (a deleted job) before they take a slot or hide the
+    /// same person's other entry.
+    static func row(_ list: [LBRecentEntry], limit: Int = rowLimit, valid: (LBRecentEntry) -> Bool = { _ in true }) -> [LBRecentEntry] {
         var seen = Set<String>()
         var out: [LBRecentEntry] = []
         for e in list.sorted(by: { $0.at > $1.at }) {
             let name = e.name.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-            guard !name.isEmpty, seen.insert(name).inserted else { continue }
+            guard !name.isEmpty, valid(e), seen.insert(name).inserted else { continue }
             out.append(e)
             if out.count == limit { break }
         }
         return out
+    }
+
+    /// The Recent entry a sent quote touches: what the AI quote was for, else the website lead, else the customer
+    /// under the same key the Customers list uses (digits of the phone, or the name), so tapping it opens them.
+    static func quoteTouch(prefillKind: LBRecentKind?, prefillKey: String?, customer c: LBQuoteCustomer) -> (kind: LBRecentKind, key: String) {
+        if let k = prefillKind, let key = prefillKey?.trimmingCharacters(in: .whitespacesAndNewlines), !key.isEmpty { return (k, key) }
+        if let id = c.leadId?.nilIfBlank { return (.quote, id) }
+        return (.customer, LawnBrosLogic.customerKey(name: c.name, phone: c.phone))
     }
 
     /// Latest of the given times (nil when none).
@@ -119,6 +129,9 @@ final class LBRecents {
     }
 
     var row: [LBRecentEntry] { LBRecency.row(entries) }
+
+    /// The Recent row with only entries that still open something.
+    func row(valid: (LBRecentEntry) -> Bool) -> [LBRecentEntry] { LBRecency.row(entries, valid: valid) }
 
     /// Signing out of Lawn Bros forgets them.
     func clear() {

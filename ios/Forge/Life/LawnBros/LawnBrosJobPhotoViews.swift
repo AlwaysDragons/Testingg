@@ -628,6 +628,11 @@ struct LBJobPhotosSheet: View {
                             .font(DS.Typo.caption).foregroundStyle(DS.Palette.warning)
                     }
                     .listRowBackground(DS.Palette.surface)
+                } else if let e = photos.lastError {
+                    Section {
+                        Label(e, systemImage: "exclamationmark.icloud").font(DS.Typo.caption).foregroundStyle(DS.Palette.warning)
+                    }
+                    .listRowBackground(DS.Palette.surface)
                 }
                 if groups.isEmpty {
                     Section {
@@ -666,8 +671,20 @@ struct LBJobPhotosSheet: View {
             }
             .safeAreaInset(edge: .bottom) {
                 if let line = photos.queueLine {
-                    Text(line).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
-                        .padding(DS.Space.s).frame(maxWidth: .infinity).background(.bar)
+                    HStack(spacing: DS.Space.s) {
+                        if photos.flushing { ProgressView().controlSize(.small) }
+                        Text(line).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                        if !photos.flushing && photos.available {
+                            Button("Upload now") { Task { await photos.retryNow() } }
+                                .font(DS.Typo.caption.weight(.semibold))
+                                .frame(minHeight: DS.Layout.minTouch)
+                                .accessibilityHint("Tries the photos saved on this phone again")
+                        }
+                    }
+                    .padding(.horizontal, DS.Space.m).padding(.vertical, DS.Space.xs)
+                    .frame(maxWidth: .infinity).background(.bar)
+                    .accessibilityElement(children: .contain)
                 }
             }
             .fullScreenCover(item: $camera) { LBJobCameraFlow(mode: $0) }

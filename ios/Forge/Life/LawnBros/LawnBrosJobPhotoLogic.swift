@@ -270,12 +270,22 @@ enum LBJobPhotoLogic {
         return min(600, 5 * pow(2, Double(min(attempts, 10) - 1)))
     }
 
-    /// Ready to send now: not held by an open camera session, and past its retry wait. Oldest first.
-    static func due(_ queue: [LBPendingPhoto], now: Date = Date()) -> [LBPendingPhoto] {
+    /// Ready to send now: not held by an open camera session, and past its retry wait (unless `ignoringWait`: the
+    /// connection just came back, the app opened, or "Upload now"). Oldest first.
+    static func due(_ queue: [LBPendingPhoto], now: Date = Date(), ignoringWait: Bool = false) -> [LBPendingPhoto] {
         queue.filter { p in
-            !p.held && (p.lastTry.map { now.timeIntervalSince($0) >= retryDelay(attempts: p.attempts) } ?? true)
+            !p.held && (ignoringWait || p.lastTry.map { now.timeIntervalSince($0) >= retryDelay(attempts: p.attempts) } ?? true)
         }
         .sorted { $0.takenAt < $1.takenAt }
+    }
+
+    /// Seconds until the next queued photo is due for a retry (at least 1); nil when nothing is waiting to be sent.
+    static func nextRetry(_ queue: [LBPendingPhoto], now: Date = Date()) -> TimeInterval? {
+        let waits = queue.filter { !$0.held }.map { p -> TimeInterval in
+            guard let last = p.lastTry else { return 0 }
+            return retryDelay(attempts: p.attempts) - now.timeIntervalSince(last)
+        }
+        return waits.min().map { max(1, $0) }
     }
 
     /// Items held by a session that never ended (the app was closed): released after 10 minutes.
@@ -287,12 +297,16 @@ enum LBJobPhotoLogic {
         }
     }
 
-    /// "3 photos waiting to upload" / nil when the queue is empty.
-    static func queueLine(_ queue: [LBPendingPhoto], online: Bool) -> String? {
+    /// "3 photos uploading" / "… waiting for a connection" / "… saved on this phone, will retry"; nil when nothing
+    /// is queued. Videos count as photos here.
+    static func queueLine(_ queue: [LBPendingPhoto], online: Bool, available: Bool = true) -> String? {
         guard !queue.isEmpty else { return nil }
         let n = queue.count
         let what = n == 1 ? "1 photo" : "\(n) photos"
-        return online ? "\(what) uploading" : "\(what) waiting for a connection"
+        if !available { return "\(what) saved on this phone · they upload once the database update is applied" }
+        if !online { return "\(what) waiting for a connection" }
+        if queue.allSatisfy({ $0.attempts > 0 }) { return "\(what) saved on this phone · retrying soon" }
+        return "\(what) uploading"
     }
 
     // MARK: Quote sessions
