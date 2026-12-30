@@ -191,4 +191,32 @@ final class QuickAddParserRound4Tests: XCTestCase {
         let sunday = QuickAddParser.quickTimes(now: date(2026, 12, 27, 22), calendar: cal)
         XCTAssertEqual(sunday.map(\.label), ["In 1 hour", "Tomorrow 9 AM"])
     }
+
+    // MARK: Reminders screen quick add
+
+    private func reminder(_ s: String) -> QuickAddDraft? {
+        QuickAddParser.reminderDraft(s, now: now, calendar: cal, useSystemDetector: false)
+    }
+
+    func testRemindersLineReadsTimeAndRepeat() {
+        let d = reminder("call Sam fri 5pm")
+        XCTAssertEqual(d?.title, "Call Sam")
+        XCTAssertEqual(d?.date, date(2026, 12, 25, 17))
+        let r = reminder("trash out every tuesday 7pm")
+        XCTAssertEqual(r?.title, "Trash out")
+        XCTAssertEqual(r?.repeatRule, "FREQ=WEEKLY;BYDAY=TU")
+        XCTAssertEqual(r?.date, date(2026, 12, 29, 19))
+    }
+
+    func testRemindersLineWithoutTimeKeepsTitle() {
+        // Always a reminder, even text the Home parser would call an expense or a guess; no date means the default slot.
+        let d = reminder("spent too long on email")
+        XCTAssertEqual(d?.kind, .reminder)
+        XCTAssertEqual(d?.title, "Spent too long on email")
+        XCTAssertNil(d?.date)
+        let name = reminder("weekly review")
+        XCTAssertEqual(name?.title, "Weekly review")
+        XCTAssertNil(name?.repeatRule)
+        XCTAssertNil(reminder("   "))
+    }
 }

@@ -128,6 +128,30 @@ enum QuickAddParser {
         return QuickAddDraft(kind: .assistant, title: capitalized(raw), sure: false, raw: raw)
     }
 
+    /// The Reminders screen's quick add: always a reminder. Reads a day/time and repeat from the text
+    /// ("call Sam friday 5pm", "trash out every tuesday"); `date` stays nil when none was typed.
+    static func reminderDraft(_ text: String, now: Date = Date(), calendar: Calendar = .current, useSystemDetector: Bool = true) -> QuickAddDraft? {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        let (afterRepeat, rule, repeatIsName) = extractRepeat(raw)
+        let (body, _) = stripReminderPrefix(afterRepeat.isEmpty ? raw : afterRepeat)
+        var d = QuickAddDraft(kind: .reminder, title: capitalized(body), raw: raw)
+        if let found = findDate(in: body, now: now, calendar: calendar, useSystemDetector: useSystemDetector) {
+            let title = cleanTitle(removing: found.ranges, from: body)
+            if !title.isEmpty { d.title = title }
+            d.date = found.date
+            d.dateOnly = found.dateOnly
+        } else if let rule, !repeatIsName, let day = firstListedDay(rule, now: now, calendar: calendar) {
+            d.date = day
+            d.dateOnly = true
+        }
+        if let rule, !repeatIsName || d.date != nil {
+            d.repeatRule = rule.string
+            if let at = d.date { d.date = align(at, dateOnly: d.dateOnly, to: rule, now: now, calendar: calendar) }
+        }
+        return d
+    }
+
     // MARK: Priority and repeat
 
     /// Removes priority words and returns the level: "!!!", "urgent", "asap", "p1", "high priority" → 3;
@@ -536,7 +560,7 @@ enum QuickAddParser {
 
     /// Last resort for other phrasings ("Dec 28th, 2027 at 3"): Foundation's detector (device time zone).
     private static func detect(_ s: String, calendar: Calendar) -> FoundDate? {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
+        guard let detector = QuickAddRegexCache.shared.dateDetector else { return nil }
         let ns = s as NSString
         guard let result = detector.firstMatch(in: s, options: [], range: NSRange(location: 0, length: ns.length)),
               let date = result.date, let r = Range(result.range, in: s) else { return nil }
@@ -718,6 +742,8 @@ final class QuickAddRegexCache: @unchecked Sendable {
     static let shared = QuickAddRegexCache()
     private let lock = NSLock()
     private var compiled: [String: NSRegularExpression] = [:]
+    /// Foundation's date detector, made once (it is slow to create).
+    let dateDetector: NSDataDetector? = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
 
     func regex(_ pattern: String) -> NSRegularExpression? {
         lock.lock()
