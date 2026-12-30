@@ -391,8 +391,10 @@ struct QuickAddSheet: View {
             let before = Set(store.reminders.map(\.id))
             let mode = store.settings?.defaultNotifyMode ?? "app"
             // Asked in context, like the Reminders screen's quick add (quick add never asked before).
-            let allowed = mode == "app" && store.settings?.notificationsEnabled == true
-                ? await NotificationScheduler.shared.requestPermission() : true
+            var allowed = true
+            if mode == "app" && store.settings?.notificationsEnabled == true {
+                allowed = await NotificationScheduler.shared.requestPermission()
+            }
             guard await store.createReminder(title: t, at: at, area: area, repeatRule: repeatRule) else { return nil }
             let id = store.reminders.first { !before.contains($0.id) && $0.title == t }?.id
             let repeats = SimpleRRule(repeatRule).map { " · " + $0.label } ?? ""

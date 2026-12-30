@@ -85,4 +85,57 @@ final class EverydayRound7Tests: XCTestCase {
         XCTAssertNil(CheckinAlertPlan.type(fromNotificationId: "checkin.other"))
         XCTAssertNil(CheckinAlertPlan.type(fromNotificationId: "review.weekly"))
     }
+
+    // MARK: Birthday reminder → person
+
+    private func person(_ name: String, phone: String? = nil) -> Person {
+        Person(id: UUID(), name: name, birthday: "1998-03-03", lastContacted: nil, notes: nil,
+               giftIdeas: .array([.string("Vinyl")]), contactEveryDays: nil, phone: phone)
+    }
+
+    func testBirthdayReminderTitle() {
+        XCTAssertEqual(BirthdayReminder.personName(fromTitle: "Jake Miller's birthday tomorrow"), "Jake Miller")
+        XCTAssertEqual(BirthdayReminder.personName(fromTitle: "Jake’s birthday tomorrow"), "Jake")
+        XCTAssertEqual(BirthdayReminder.personName(fromTitle: "  Ana's Birthday "), "Ana")
+        XCTAssertNil(BirthdayReminder.personName(fromTitle: "Buy Jake's birthday gift"))
+        XCTAssertNil(BirthdayReminder.personName(fromTitle: "'s birthday tomorrow"))
+        XCTAssertNil(BirthdayReminder.personName(fromTitle: "Call mom"))
+    }
+
+    func testBirthdayReminderFindsPerson() {
+        let jake = person("Jáke  Miller", phone: "205-555-0101")
+        let people = [person("Sam"), jake]
+        XCTAssertEqual(BirthdayReminder.person(for: "jake miller's birthday tomorrow", in: people)?.id, jake.id)
+        XCTAssertNil(BirthdayReminder.person(for: "Pat's birthday tomorrow", in: people))
+        XCTAssertNotNil(BirthdayLabels.messageURL(phone: jake.phone, name: jake.name))
+    }
+
+    // MARK: Concerts: Yes → Add to Calendar offer
+
+    func testConcertCalendarOffer() {
+        let c = Concert(artist: "Hozier", venue: "Legacy Arena", showDate: "2027-02-10")
+        XCTAssertTrue(ConcertCalendarOffer.shouldOffer(c, today: "2026-12-30"))
+        XCTAssertTrue(ConcertCalendarOffer.shouldOffer(c, today: "2027-02-10"))   // tonight's show
+        XCTAssertFalse(ConcertCalendarOffer.shouldOffer(c, today: "2027-02-11"))  // past
+        var yes = c; yes.decision = .yes
+        XCTAssertFalse(ConcertCalendarOffer.shouldOffer(yes, today: "2026-12-30"))   // was already a yes
+        var bad = c; bad.showDate = ""
+        XCTAssertFalse(ConcertCalendarOffer.shouldOffer(bad, today: "2026-12-30"))
+    }
+
+    // MARK: Weekly review suggestions
+
+    func testWeeklyPlanAlreadyAdded() {
+        let area = UUID(), other = UUID()
+        func item(_ t: String, _ a: UUID, done: Bool = false) -> Item {
+            Item(id: UUID(), areaId: a, parentId: nil, title: t, status: done ? "done" : "not_started", progress: 0, priority: 0,
+                 dueDate: nil, recurrence: nil, tags: [], data: .emptyObject, completedAt: nil, createdAt: Date(), updatedAt: Date())
+        }
+        let items = [item("Plan meals ", area), item("Call bank", area, done: true), item("Stretch", other)]
+        XCTAssertTrue(WeeklyPlan.alreadyAdded(title: "plan meals", areaId: area, items: items))
+        XCTAssertFalse(WeeklyPlan.alreadyAdded(title: "Call bank", areaId: area, items: items))   // done: suggest again
+        XCTAssertFalse(WeeklyPlan.alreadyAdded(title: "Stretch", areaId: area, items: items))     // other area
+        XCTAssertTrue(WeeklyPlan.alreadyAdded(title: "Stretch", areaId: nil, items: items))
+        XCTAssertFalse(WeeklyPlan.alreadyAdded(title: "  ", areaId: nil, items: items))
+    }
 }

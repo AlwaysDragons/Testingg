@@ -319,6 +319,8 @@ struct UndoBar: View {
 struct ReminderRow: View {
     @Environment(LifeStore.self) private var store
     @Environment(ReminderUndo.self) private var undo: ReminderUndo?
+    /// People, for the yearly birthday reminder's "Text happy birthday" (optional: not every screen has it).
+    @Environment(AdminStore.self) private var admin: AdminStore?
     let reminder: Reminder
     /// The timeline shows the time in its own left column instead of the trailing label.
     var timeColumn: String?
@@ -391,6 +393,17 @@ struct ReminderRow: View {
                         }
                     }
                     Button("Pick a date…", systemImage: "calendar.badge.clock") { onTap() }
+                }
+            }
+            // "Jake's birthday tomorrow": a Messages draft (you send it) and the gift ideas saved for them.
+            if let person = admin.flatMap({ BirthdayReminder.person(for: reminder.title, in: $0.people) }) {
+                Section(person.name) {
+                    if let url = BirthdayLabels.messageURL(phone: person.phone, name: person.name) {
+                        Link(destination: url) { Label("Text happy birthday", systemImage: "message") }
+                    }
+                    ForEach(person.gifts.prefix(3), id: \.self) { gift in
+                        Label(gift, systemImage: "gift")
+                    }
                 }
             }
             Button("Delete", systemImage: "trash", role: .destructive) { delete() }

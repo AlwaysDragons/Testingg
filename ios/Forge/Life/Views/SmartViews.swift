@@ -16,6 +16,8 @@ struct SearchView: View {
     @State private var didActivate = false
     /// False while a result is pushed on top, so leaving for a result never closes Search.
     @State private var onScreen = false
+    /// A reminder result opens that reminder (it used to open the whole Reminders list).
+    @State private var editingReminder: Reminder?
     @Environment(\.dismiss) private var dismiss
     /// Last few searches, newest first (on this device only).
     @AppStorage("search.recents") private var recentsRaw = ""
@@ -127,6 +129,7 @@ struct SearchView: View {
             await smart.search(query)
         }
         .onSubmit(of: .search) { remember(query) }
+        .sheet(item: $editingReminder, onDismiss: { onScreen = true }) { ReminderEditor(reminder: $0) }
     }
 
     private func chip(_ title: String, selected: Bool, action: @escaping () -> Void) -> some View {
@@ -148,6 +151,16 @@ struct SearchView: View {
         if r.type == "item", let item = store.items.first(where: { $0.id == r.id }) {
             NavigationLink { ItemDetailView(item: item) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
                 .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
+        } else if r.type == "reminder", let reminder = store.reminders.first(where: { $0.id == r.id }) {
+            Button {
+                remember(query)
+                onScreen = false   // a sheet over Search must not read as "Cancel" and close it
+                editingReminder = reminder
+            } label: {
+                ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type), isDone: reminder.isDone)
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint("Opens the reminder")
         } else if r.type == "reminder" {
             NavigationLink { RemindersView() } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
                 .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
