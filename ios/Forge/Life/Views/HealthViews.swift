@@ -195,6 +195,9 @@ struct NutritionLogSheet: View {
     @State private var saving = false
     @State private var failed = false
     @State private var pendingSupplements: Set<String> = []
+    /// Return moves meal → protein → calories, then logs: a meal is typed without leaving the keyboard.
+    @FocusState private var field: MealField?
+    private enum MealField: Hashable { case meal, protein, calories }
 
     var body: some View {
         NavigationStack {
@@ -210,12 +213,20 @@ struct NutritionLogSheet: View {
                     }
                 }
                 .listRowBackground(DS.Palette.surface)
-                Section("Meal") {
+                Section {
                     TextField("What did you eat?", text: $meal, prompt: Text.dsPrompt("What did you eat?"))
+                        .focused($field, equals: .meal)
+                        .submitLabel(.next)
+                        .onSubmit { field = .protein }
                     TextField("Protein (g)", text: $protein, prompt: Text.dsPrompt("Protein (g)")).keyboardType(.decimalPad)
+                        .focused($field, equals: .protein)
                     TextField("Calories", text: $calories, prompt: Text.dsPrompt("Calories")).keyboardType(.numberPad)
+                        .focused($field, equals: .calories)
                     Button("Log meal") { logMeal() }
-                        .disabled(saving || (mealNote.isEmpty && protein.positiveNumber == nil && calories.positiveNumber == nil))
+                        .disabled(saving || !canLogMeal)
+                        .dsLoading(saving)
+                } header: { Text("Meal") } footer: {
+                    if let line = todayLine { Text(line) }
                 }
                 .listRowBackground(DS.Palette.surface)
                 let supplements = Nutrition.supplements(config: area.config)
@@ -246,9 +257,33 @@ struct NutritionLogSheet: View {
             .dsScreen()
             .navigationTitle("Log nutrition")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                // Number pads have no return key: "Next" / "Log" sit above the keyboard.
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    if field == .protein {
+                        Button("Next") { field = .calories }
+                    } else if field == .calories {
+                        Button("Log meal") { logMeal() }.disabled(saving || !canLogMeal)
+                    }
+                }
+            }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var canLogMeal: Bool { !mealNote.isEmpty || protein.positiveNumber != nil || calories.positiveNumber != nil }
+
+    /// "So far today: 85 g protein · 1,420 kcal", from what's logged (nothing is estimated); nil before anything is logged.
+    private var todayLine: String? {
+        let t = Nutrition.targets(config: area.config, metrics: store.metrics(in: area))
+        let parts = t.filter { $0.metric != "water_ml" && $0.today > 0 }
+            .map { (x: Nutrition.Target) -> String in
+                let unit = x.metric == "protein_g" ? "g protein" : x.unit
+                return Summaries.number(x.today) + " " + unit
+            }
+        return parts.isEmpty ? nil : "So far today: " + parts.joined(separator: " · ")
     }
 
     @ViewBuilder private var waterButtons: some View {

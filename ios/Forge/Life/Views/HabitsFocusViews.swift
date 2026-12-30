@@ -35,7 +35,19 @@ struct HabitsSection: View {
                     .accessibilityValue(done ? "Done today" : "Not done")
                     .accessibilityHint(done ? "" : "Mark done today")
                 }
-            } header: { SectionHeader(title: "Habits today") }
+            } header: {
+                let doneCount = list.filter { item in
+                    (habits.streaks[item.id]?.doneToday ?? Summaries.isLoggedToday(item, store.logs, now: Date(), calendar: .current)) || logging.contains(item.id)
+                }.count
+                HStack(alignment: .firstTextBaseline) {
+                    SectionHeader(title: "Habits today")
+                    if let line = HabitDayProgress.line(done: doneCount, total: list.count) {
+                        Text(line).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                }
+                .accessibilityElement(children: .combine)
+            }
             .listRowBackground(DS.Palette.surface)
         }
     }

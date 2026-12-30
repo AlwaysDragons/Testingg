@@ -46,7 +46,7 @@ final class HabitsStore {
 
     /// One tap: done for today (idempotent on the server).
     func log(_ item: Item, store: LifeStore) async {
-        guard let client else { return }
+        guard let client else { store.lastError = "Sign in (Settings → Cloud sync) to check off habits."; return }
         let before = streaks[item.id]
         // Optimistic, so the tap reads instantly; the server's numbers replace it after the reload.
         if let s = before { streaks[item.id] = Self.optimistic(s) }

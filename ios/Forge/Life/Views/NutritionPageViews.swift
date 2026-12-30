@@ -13,6 +13,9 @@ struct NutritionPageSections: View {
     /// Meals being re-logged, so a double tap can't log one twice before the store reloads.
     @State private var repeating: Set<UUID> = []
     @State private var pendingSupplements: Set<String> = []
+    /// The water tap that can still be undone (only that entry, for a few seconds).
+    @State private var waterUndo: WaterUndo?
+    @State private var waterError: String?
 
     private var imperial: Bool { model.useLbs }
 
@@ -38,6 +41,23 @@ struct NutritionPageSections: View {
             ViewThatFits(in: .horizontal) {
                 HStack(spacing: DS.Space.s) { waterButtons }
                 VStack(spacing: DS.Space.s) { waterButtons }
+            }
+            if let undo = waterUndo {
+                HStack {
+                    Text("Added \(WaterAmount.text(ml: undo.ml, imperial: imperial))").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    Spacer()
+                    Button("Undo") { undoWater(undo) }.font(DS.Typo.caption.weight(.semibold))
+                        .accessibilityLabel("Undo adding \(WaterAmount.text(ml: undo.ml, imperial: imperial)) water")
+                }
+                .transition(.opacity)
+                .task(id: undo.metricId) {
+                    // Closes by itself; a newer tap replaces it (and restarts this).
+                    try? await Task.sleep(nanoseconds: UInt64(WaterUndo.window * 1_000_000_000))
+                    if waterUndo?.metricId == undo.metricId { withAnimation { waterUndo = nil } }
+                }
+            }
+            if let waterError {
+                Text(waterError).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical).fixedSize(horizontal: false, vertical: true)
             }
         } header: { SectionHeader(title: "Water") }
         .listRowBackground(DS.Palette.surface)
@@ -78,13 +98,37 @@ struct NutritionPageSections: View {
 
     @ViewBuilder private var waterButtons: some View {
         ForEach(WaterAmount.quickAmounts(imperial: imperial), id: \.label) { q in
-            Button(q.label) {
-                DS.Haptics.tap()
-                Task { await store.addMetric(to: area, name: "water_ml", value: q.ml, unit: "ml") }
-            }
+            Button(q.label) { addWater(q.ml) }
             .buttonStyle(.dsSecondary(accent, size: .small))
             .frame(maxWidth: .infinity)
             .accessibilityLabel("Add " + String(q.label.dropFirst()) + " water")
+        }
+    }
+
+    /// One tap, one entry. A failure says so here (it used to show only on Home).
+    private func addWater(_ ml: Double) {
+        DS.Haptics.tap()
+        waterError = nil
+        Task {
+            if let id = await store.addWaterEntry(to: area, ml: ml) {
+                withAnimation { waterUndo = WaterUndo(metricId: id, ml: ml, at: Date()) }
+                UIAccessibility.post(notification: .announcement, argument: "Added \(WaterAmount.text(ml: ml, imperial: imperial)) water")
+            } else {
+                DS.Haptics.warning()
+                waterError = store.lastError ?? "Couldn't add water. Try again."
+            }
+        }
+    }
+
+    /// Removes only the entry that tap wrote, and only while the undo is still open.
+    private func undoWater(_ undo: WaterUndo) {
+        guard undo.isOpen() else { withAnimation { waterUndo = nil }; return }
+        withAnimation { waterUndo = nil }
+        Task {
+            if await store.undoQuickMetric(undo.metricId) { DS.Haptics.tap() } else {
+                DS.Haptics.warning()
+                waterError = store.lastError ?? "Couldn't undo. Try again."
+            }
         }
     }
 
@@ -225,5 +269,22 @@ struct NutritionGoalsSheet: View {
             saving = false
             if store.lastError == nil { DS.Haptics.success(); dismiss() }
         }
+    }
+}
+
+extension LifeStore {
+    /// Adds one water entry (ml) and returns its id so the tap can be undone; nil on failure (`lastError` says why).
+    func addWaterEntry(to area: Area, ml: Double) async -> UUID? {
+        var created: UUID?
+        let ok = await perform { created = try await $0.addMetric(areaId: area.id, name: "water_ml", value: ml, unit: "ml").id }
+        await reload(["metrics"])
+        return ok ? created : nil
+    }
+
+    /// Undo of a quick tap: deletes that one entry the user just added. Never used for anything older.
+    func undoQuickMetric(_ id: UUID) async -> Bool {
+        let ok = await perform { try await $0.delete("metrics", id: id) }
+        await reload(["metrics"])
+        return ok
     }
 }

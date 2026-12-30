@@ -99,7 +99,7 @@ final class AppModel {
             }
             lastHevySync = Date()
         } catch {
-            errorMessage = "Hevy: " + error.localizedDescription
+            errorMessage = HevySyncPolicy.message(error, cachedWorkouts: workouts.count)   // plain sentence, still starts with "Hevy"
         }
     }
 

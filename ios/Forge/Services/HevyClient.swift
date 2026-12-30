@@ -17,12 +17,31 @@ struct HevyClient {
         req.setValue(apiKey, forHTTPHeaderField: "api-key")
         req.setValue("application/json", forHTTPHeaderField: "accept")
         req.timeoutInterval = 30
-        let (data, resp) = try await URLSession.shared.data(for: req)
-        guard let http = resp as? HTTPURLResponse else { throw APIError.badResponse }
-        guard (200..<300).contains(http.statusCode) else {
-            throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self))
+        // Reads only: a busy (429/5xx) or dropped request is tried again a couple of times (HevySyncPolicy).
+        var attempt = 0
+        while true {
+            let pair: (Data, URLResponse)
+            do {
+                pair = try await URLSession.shared.data(for: req)
+            } catch let e as URLError {
+                attempt += 1
+                guard let wait = HevySyncPolicy.retryDelay(attempt: attempt, urlErrorCode: e.code) else { throw e }
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                continue
+            }
+            let (data, resp) = pair
+            guard let http = resp as? HTTPURLResponse else { throw APIError.badResponse }
+            guard (200..<300).contains(http.statusCode) else {
+                attempt += 1
+                if let wait = HevySyncPolicy.retryDelay(attempt: attempt, status: http.statusCode,
+                                                        retryAfter: http.value(forHTTPHeaderField: "Retry-After")) {
+                    try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                    continue
+                }
+                throw APIError.http(http.statusCode, String(decoding: data, as: UTF8.self))
+            }
+            return try JSONCoding.api.decode(T.self, from: data)
         }
-        return try JSONCoding.api.decode(T.self, from: data)
     }
 
     func workoutCount() async throws -> Int {

@@ -627,3 +627,15 @@ The design system was already applied everywhere (tokens, skeletons on first loa
 - **Goals**: ticking a milestone updates the goal's progress on screen at once (same rule as the `rollup_parent_progress` trigger).
 - Tests: `QuickAddParserRound4Tests`, `ReminderAlertCleanupTests`, `GlobalSearchTests`, `GoalRollupTests`, `ConcertPlayAllTests` (in ConcertMusicTests.swift). The pure ones were compiled and run on Linux with a Swift 6.0.3 toolchain (plus the existing quick-add, reminder/document search and concert music tests, all passing); SwiftUI/UserNotifications/AVFoundation edits were not compiled here.
 - No migrations, no server changes. Manual steps: none.
+
+## Round 5: gym & health (Hevy sync, routines, water, meals, habits)
+Pure logic in `Forge/Life/Gym/HevySyncPolicy.swift`, tests in `Tests/ForgeTests/GymHealthRound5Tests.swift` (11, pass on the Linux harness).
+- Hevy read sync retries: a 429 / 5xx / timeout / dropped connection on a GET is tried again up to 2 times (1 s, 3 s; honours `Retry-After` up to 10 s). Rejected key, other 4xx, no internet and cancel are not retried. Writes to Hevy are untouched (HevyWriter and the workout upload keep their exactly-once rules). Edit is inside `HevyClient.get` only.
+- Hevy errors are one plain sentence that still starts with "Hevy" (Settings checks that prefix): "Hevy: you're offline. Showing workouts from your last sync." instead of "Request failed (502): <html…>". One line in `AppModel.syncHevy`.
+- Gym → Today: a row at the top only when the last Hevy sync failed (with Try again) or the last good sync is 2+ days old (`GymSyncStatusViews.swift`, one line in `AreaDetailView.gymToday`).
+- Routines picker: most recently done first (matched by workout title), each row shows its first 3 exercises and "Last done …", search by routine or exercise once there are 6+, skeleton while loading, plain error with Try again, real empty state.
+- Nutrition page water: failures now show under the buttons (were silent); after a tap, "Added 8 fl oz · Undo" for 8 s. Undo deletes only the entry that tap just wrote (user-initiated), never anything older. VoiceOver announces the add.
+- Log nutrition sheet: Return moves meal → protein → calories, Next / Log meal above the number pads, "So far today: 85 g protein · 1,420 kcal" under the meal fields (logged values only).
+- Habits today header: "2 of 5 done" / "All 5 done". Signed out, a habit tap now says why instead of doing nothing.
+No migration, no server change. Not touched: one-tap set logging, rest timer, minimize/resume, weight-suggestion rules, HealthKitManager.
+Needs a real iPhone: keyboard toolbar on the meal sheet, undo row animation, routine search bar.

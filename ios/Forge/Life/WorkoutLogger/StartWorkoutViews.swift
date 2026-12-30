@@ -71,38 +71,52 @@ struct StartFromNextSessionRow: View {
 }
 
 /// Your Hevy routines; tap one to start a workout with its exercises, sets and rest.
+/// Most recently done first, each with its first exercises, and a search once there are more than a few.
 struct RoutinePickerView: View {
     @Environment(AppModel.self) private var model
     let accent: Color
     @State private var routines: [[String: Any]] = []
     @State private var loading = true
     @State private var error: String?
+    @State private var query = ""
 
     var body: some View {
+        let entries = RoutineCatalog.entries(routines, workouts: model.workouts)
+        let shown = RoutineCatalog.filter(entries, query: query)
         List {
             if loading {
-                Section { ProgressView().frame(maxWidth: .infinity) }.listRowBackground(DS.Palette.surface)
+                Section { DSSkeleton(lines: 4).padding(.vertical, DS.Space.s) }.listRowBackground(DS.Palette.surface)
             } else if let error {
-                Section { Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                Section {
+                    DSErrorState(title: "Couldn't load your routines", message: error) { await load() }
+                }
+                .listRowBackground(DS.Palette.surface)
             } else if routines.isEmpty {
-                Section { EmptyState(symbol: "list.bullet.rectangle", title: "No routines in Hevy") }.listRowBackground(DS.Palette.surface)
+                Section {
+                    DSEmptyState(symbol: "list.bullet.rectangle", title: "No routines in Hevy",
+                                 message: "Make a routine in Hevy, or start an empty workout.", color: accent)
+                }
+                .listRowBackground(DS.Palette.surface)
+            } else if shown.isEmpty {
+                Section { EmptyState(symbol: "magnifyingglass", title: "No routine matches \"\(query)\"") }.listRowBackground(DS.Palette.surface)
             } else {
                 Section {
-                    ForEach(routines.indices, id: \.self) { i in
-                        let r = routines[i]
-                        let count = (r["exercises"] as? [[String: Any]])?.count ?? 0
+                    ForEach(shown) { entry in
                         Button {
                             let session = WorkoutSession.shared
                             if session.workout == nil {
-                                session.start(WorkoutLogMath.fromRoutine(r, lbs: model.useLbs))
+                                session.start(WorkoutLogMath.fromRoutine(routines[entry.index], lbs: model.useLbs))
                             } else {
                                 session.isPresented = true
                             }
                         } label: {
-                            ListRow(title: (r["title"] as? String) ?? "Routine", subtitle: "\(count) exercises",
-                                    symbol: "play.circle", accent: accent)
+                            ListRow(title: entry.title, subtitle: subtitle(entry), symbol: "play.circle", accent: accent)
+                                .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
+                        .accessibilityLabel(entry.title)
+                        .accessibilityValue(subtitle(entry))
+                        .accessibilityHint(WorkoutSession.shared.workout == nil ? "Starts this routine" : "Resumes the running workout")
                     }
                 } footer: {
                     if WorkoutSession.shared.workout != nil { Text("A workout is already running: tapping a routine resumes it.") }
@@ -114,8 +128,14 @@ struct RoutinePickerView: View {
         .dsScreen()
         .navigationTitle("Routines")
         .navigationBarTitleDisplayMode(.inline)
+        .modifier(RoutineSearch(enabled: routines.count > 5, query: $query))
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// "Squat, Leg Press, RDL +2 · Last done 3 days ago"
+    private func subtitle(_ e: RoutineCatalog.Entry) -> String {
+        [e.summary, e.lastDone.map { "Last done " + Summaries.relative($0, now: Date()) }].compactMap { $0 }.joined(separator: " · ")
     }
 
     private func load() async {
@@ -124,8 +144,24 @@ struct RoutinePickerView: View {
         do {
             routines = try await HevyRoutineList.fetch(apiKey: model.hevyKey)
             error = nil
+        } catch let e as HevyWriter.WriteError {
+            self.error = e.errorDescription ?? "Try again in a minute."
         } catch {
-            self.error = error.localizedDescription
+            self.error = PlainError.message(error)
+        }
+    }
+}
+
+/// Search on the routine list only when it's long enough to need it.
+private struct RoutineSearch: ViewModifier {
+    let enabled: Bool
+    @Binding var query: String
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.searchable(text: $query, prompt: "Routine or exercise")
+        } else {
+            content
         }
     }
 }

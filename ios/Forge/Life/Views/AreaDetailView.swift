@@ -256,6 +256,7 @@ struct AreaDetailView: View {
         // One "Next workout" card (GymPlan: same workout and numbers as Home and the assistant), Start / Resume,
         // Other routine and Empty workout. Lifts, balance, gaps, PRs, physique, recovery, readiness, coach and
         // the classic view moved to Progress (see PROGRESS.md "Gym Today redesign").
+        GymSyncStatusSection()   // only when the Hevy sync failed or is days old
         GymNextWorkoutCard(accent: accent)
         GymSorenessCard(accent: accent)   // one tap, only while today's soreness is missing
         GymWeeklyGoalCard(area: current, accent: accent)
