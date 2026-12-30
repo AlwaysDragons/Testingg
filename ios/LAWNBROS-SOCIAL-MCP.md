@@ -91,10 +91,24 @@ Never put the Lawn Bros PIN, passwords, API keys or any other secret in anything
 
 | Tool | Input | Returns |
 | --- | --- | --- |
-| `log_social_posts` | `{ posts: [{ platform, status?, title?, caption?, media_urls?, post_url?, external_id?, scheduled_for?, posted_at?, task_name?, campaign?, metrics?, notes? }] }` (1-50) | `{ inserted, updated, ids }` |
+| `log_social_posts` | `{ posts: [{ platform, status?, title?, caption?, media_urls?, photo_ids?: uuid[] (≤10), image_url?, image_note?, post_url?, external_id?, scheduled_for?, posted_at?, task_name?, campaign?, metrics?, notes? }] }` (1-50) | `{ inserted, updated, ids }` |
 | `update_social_metrics` | `{ updates: [{ id? \| platform + external_id? \| post_url?, metrics, as_of? }] }` (1-100) | `{ updated, not_found: [indexes] }` |
-| `list_social_posts` | `{ platform?, status?, since?: YYYY-MM-DD or date-time, limit?: 1-100 (30) }` | posts, newest first, captions cut to 300 chars |
+| `list_social_posts` | `{ platform?, status?, since?: YYYY-MM-DD or date-time, limit?: 1-100 (30) }` | posts, newest first, captions cut to 300 chars, with photo_ids / image_url / image_note and `photos` (signed URLs, 1 h) |
+| `list_job_photos` | `{ job?, kind?: before\|after\|other\|quote\|quote_video, since?, not_saved_only?, limit? }` | `{ photos: [{ id, kind, job_label, job_date, taken_at, note, file_name, suggested_folder, signed_url, url_expires_at }], count }` |
+| `mark_job_photos_saved` | `{ ids: uuid[], folder_note? }` | `{ updated, not_found }` |
 | `get_social_summary` | `{ days?: 1-365 (7) }` | `{ posted, by_platform: {platform: {status: n}}, metric_totals, scheduled_upcoming }` |
 
 Upsert key: `platform + external_id`, else `platform + post_url`, else a new row. On update, empty fields never
 blank saved ones, metrics keep the larger number per key, and a posted post never goes back to scheduled/draft/idea.
+
+## Job photos (migration 39)
+
+Before / after and quote photos taken in the app (Lawn Bros → camera) go to the private `lb-job-photos` bucket and
+the `lb_job_photos` table. `list_job_photos` returns them with signed URLs made on the server (1 hour; the bucket is
+never public). A posting task can download them to "Lawn Bros/Before and After/<date> <job>/before|after" on the
+computer, then call `mark_job_photos_saved`. Logging a post with `photo_ids` links the photos to it, and the app
+shows that picture on the post. Nextdoor hearts / reactions are stored as `likes`, impressions as `views`; numbers
+never go down and a null or missing number never replaces a saved one.
+
+The copy-paste add-on for an existing posting task is in `build-out/forge-claude-kit/scheduled-tasks/lawn-bros-posting.md`
+("ADD-ON PROMPT FOR AN EXISTING POSTING TASK").

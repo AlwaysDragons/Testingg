@@ -206,12 +206,22 @@ struct LBLeadsSections: View {
     let open: (LBSheet) -> Void
     @AppStorage("lawnbros.leadSeg") private var seg = "nd"
     @AppStorage("lawnbros.leadFilter") private var filter = "open"
+    /// "newest" (latest request / contact / quote / open first, the default) or "priority".
+    @AppStorage("lawnbros.leadSort") private var sort = "newest"
     @State private var showHandled = false
+    @MainActor private var recents: LBRecents { LBRecents.shared }
+
+    private var newest: Bool { sort != "priority" }
+    private var sortTitle: String { newest ? "Newest first" : "By priority" }
+    private func toggleSort() {
+        DS.Haptics.selection()
+        withAnimation(DS.Motion.quick) { sort = newest ? "priority" : "newest" }
+    }
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
-    private func matches(_ parts: [String]) -> Bool {
-        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        return q.isEmpty || parts.joined(separator: " ").lowercased().contains(q)
+    /// Name, address, phone (any format) and the other text.
+    private func matches(name: String, address: String, phone: String, _ extra: [String]) -> Bool {
+        LBRecency.matches(query, name: name, address: address, phone: phone, extra: extra)
     }
 
     var body: some View {
@@ -260,12 +270,13 @@ struct LBLeadsSections: View {
     }
 
     @ViewBuilder private var website: some View {
-        let list = LBLeadLogic.sorted(lb.quotes, testIds: LBLocalLeads.shared.testIds).filter { q in
+        let ranked = LBLeadLogic.sorted(lb.quotes, testIds: LBLocalLeads.shared.testIds).filter { q in
             let s = q.status
             if filter == "open" && !["new", "contacted", "quoted"].contains(s) { return false }
             if filter != "open" && filter != "all" && s != filter { return false }
-            return matches([q.name, q.address, q.services, q.notes, q.phone])
+            return matches(name: q.name, address: q.address, phone: q.phone, [q.services, q.notes])
         }
+        let list = newest ? LBRecency.newestFirst(ranked) { LBRecency.activity($0, touched: recents.touched(.quote, $0.id)) } : ranked
         Section {
             Picker("Show", selection: $filter) {
                 Text("Open").tag("open")
@@ -277,14 +288,15 @@ struct LBLeadsSections: View {
             ForEach(list) { q in
                 leadRow(id: LBLeadLogic.id(quote: q), phone: q.phone, text: LBLeadLogic.leadText(q), open: { open(.quote(q.id)) }) { LBWebLeadRow(quote: q) }
             }
-        } header: { SectionHeader(title: "\(list.count) lead\(list.count == 1 ? "" : "s") · by priority") }
+        } header: { SectionHeader(title: "\(list.count) lead\(list.count == 1 ? "" : "s")", actionTitle: sortTitle, action: toggleSort) }
         .listRowBackground(DS.Palette.surface)
     }
 
     @ViewBuilder private var nextdoor: some View {
         let flags = LBLocalLeads.shared
-        let all = LBLeadLogic.sorted(lb.leads, localDone: lb.localDone, quoted: flags.quoted, testIds: flags.testIds)
-            .filter { matches([$0.author, $0.location, $0.services, $0.content]) }
+        let ranked = LBLeadLogic.sorted(lb.leads, localDone: lb.localDone, quoted: flags.quoted, testIds: flags.testIds)
+            .filter { matches(name: $0.author, address: $0.location, phone: $0.phone, [$0.services, $0.content]) }
+        let all = newest ? LBRecency.newestFirst(ranked) { LBRecency.activity($0, touched: recents.touched(.nextdoor, $0.key)) } : ranked
         let open = all.filter { !LawnBrosLogic.isHandled($0, localDone: lb.localDone) && !flags.isTest($0) }
         let done = all.filter { LawnBrosLogic.isHandled($0, localDone: lb.localDone) && !flags.isTest($0) }
         let tests = all.filter { flags.isTest($0) }
@@ -299,7 +311,7 @@ struct LBLeadsSections: View {
         Section {
             if open.isEmpty { EmptyState(symbol: "house", title: "No open Nextdoor leads", message: "New posts from the scraper show up here.") }
             ForEach(open) { l in ndRow(l) }
-        } header: { SectionHeader(title: open.isEmpty ? "Open" : "Open · by priority") }
+        } header: { SectionHeader(title: "Open", actionTitle: open.isEmpty ? nil : sortTitle, action: toggleSort) }
         .listRowBackground(DS.Palette.surface)
         if !done.isEmpty {
             Section {
@@ -329,8 +341,10 @@ struct LBJobsSections: View {
     let query: String
     let accent: Color
     let open: (LBSheet) -> Void
-    @State private var view = "upcoming"
+    /// "recent" (newest first: last opened here, else the job's day; the default), "upcoming", "past" or "all".
+    @AppStorage("lawnbros.jobView") private var view = "recent"
     @State private var day: String?
+    @MainActor private var recents: LBRecents { LBRecents.shared }
     @State private var confirmPastDone = false
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
@@ -343,17 +357,21 @@ struct LBJobsSections: View {
     var body: some View {
         let t = lb.today
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let base = day.map { LawnBrosLogic.allJobs(on: $0, lb.jobs) } ?? LawnBrosLogic.jobList(lb.jobs, view: view, today: t)
+        let recentView = day == nil && view == "recent"
+        let base = day.map { LawnBrosLogic.allJobs(on: $0, lb.jobs) }
+            ?? (recentView ? LBRecency.newestFirst(lb.jobs) { LBRecency.activity($0, touched: recents.touched(.job, $0.id)) }
+                           : LawnBrosLogic.jobList(lb.jobs, view: view, today: t))
         let list = base.filter { j in
-            q.isEmpty || [j.customer, j.address, j.service, j.notes, j.phone].joined(separator: " ").lowercased().contains(q)
+            q.isEmpty || LBRecency.matches(q, name: j.customer, address: j.address, phone: j.phone, extra: [j.service, j.notes])
         }
+        let recentList = Array(list.prefix(q.isEmpty ? 40 : 100))
         let overdue = LawnBrosLogic.overdueOpen(lb.jobs, today: t)
         let groups = Dictionary(grouping: list, by: \.date)
         let order = Self.dayOrder(list)
 
         Section {
             Picker("Jobs", selection: $view) {
-                Text("Upcoming").tag("upcoming"); Text("Past").tag("past"); Text("All").tag("all")
+                Text("Recent").tag("recent"); Text("Upcoming").tag("upcoming"); Text("Past").tag("past"); Text("All").tag("all")
             }
             .pickerStyle(.segmented)
             .listRowBackground(Color.clear)
@@ -364,7 +382,7 @@ struct LBJobsSections: View {
             LBDayStrip(jobs: lb.jobs, today: t, accent: accent, selected: $day)
         } footer: { if day != nil { Text("Showing one day. Tap it again for the full list.") } }
         .listRowBackground(DS.Palette.surface)
-        if day == nil && view == "upcoming" && !overdue.isEmpty {
+        if day == nil && (view == "upcoming" || view == "recent") && !overdue.isEmpty {
             Section {
                 Button { confirmPastDone = true } label: {
                     ListRow(title: "\(overdue.count) past job\(overdue.count == 1 ? " is" : "s are") still open", subtitle: "Mark them done", symbol: "clock.badge.exclamationmark", accent: DS.Palette.warning)
@@ -380,24 +398,36 @@ struct LBJobsSections: View {
             Section { EmptyState(symbol: "calendar", title: "No jobs here", message: "Add one with the plus button.") }
                 .listRowBackground(DS.Palette.surface)
         }
-        ForEach(order, id: \.self) { d in
+        if recentView && !recentList.isEmpty {
+            // Newest first in one list: the jobs you opened or saved last, then by day.
+            Section {
+                ForEach(recentList) { j in jobButton(j, showDay: true) }
+            } header: { SectionHeader(title: "Newest first") }
+            .listRowBackground(DS.Palette.surface)
+        }
+        ForEach(recentView ? [] : order, id: \.self) { d in
             let js = groups[d] ?? []
             let sum = js.filter(\.isActive).reduce(0) { $0 + $1.price }
             Section {
-                ForEach(js) { j in
-                    Button { open(.job(j.id)) } label: { LBJobRow(job: j) }
-                        .buttonStyle(.plain)
-                        .swipeActions(edge: .leading) {
-                            if j.status != "completed" {
-                                Button("Done", systemImage: "checkmark") { Task { await lb.setStatus(j, "completed") } }.tint(accent)
-                            }
-                        }
-                }
+                ForEach(js) { j in jobButton(j, showDay: false) }
             } header: {
                 SectionHeader(title: LawnBrosLogic.dayLabel(d) + " · \(js.count) job\(js.count == 1 ? "" : "s")" + (sum > 0 ? " · " + LawnBrosLogic.money(sum) : ""))
             }
             .listRowBackground(DS.Palette.surface)
         }
+    }
+}
+
+extension LBJobsSections {
+    /// A job row: tap opens it, swipe right marks it done.
+    @MainActor func jobButton(_ j: LBJob, showDay: Bool) -> some View {
+        Button { open(.job(j.id)) } label: { LBJobRow(job: j, showDay: showDay) }
+            .buttonStyle(.plain)
+            .swipeActions(edge: .leading) {
+                if j.status != "completed" {
+                    Button("Done", systemImage: "checkmark") { Task { await LawnBrosStore.shared.setStatus(j, "completed") } }.tint(accent)
+                }
+            }
     }
 }
 
@@ -413,13 +443,16 @@ struct LBCustomersSections: View {
 
     var body: some View {
         let q = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let all = lb.customers.filter { c in q.isEmpty || ([c.name, c.address, c.phone] + c.services).joined(separator: " ").lowercased().contains(q) }
+        let all = lb.customers.filter { c in LBRecency.matches(q, name: c.name, address: c.address, phone: c.phone, extra: c.services) }
         let rebook = LawnBrosLogic.rebookList(all)
         let sorted: [LBCustomer] = {
             switch sort {
             case "spent": return all.sorted { $0.spent > $1.spent }
             case "name": return all.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
-            default: return all.sorted { ($0.next.isEmpty ? $0.last : $0.next) > ($1.next.isEmpty ? $1.last : $1.next) }
+            default:
+                // Newest first: opened / quoted here last, then the latest visit.
+                let byDay = all.sorted { ($0.next.isEmpty ? $0.last : $0.next) > ($1.next.isEmpty ? $1.last : $1.next) }
+                return LBRecency.newestFirst(byDay) { LBRecents.shared.touched(.customer, $0.key) }
             }
         }()
 

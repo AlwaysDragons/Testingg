@@ -79,6 +79,11 @@ struct LBSocialPost: Codable, Identifiable, Hashable, Sendable {
     var notes: String?
     var createdAt: Date
     var updatedAt: Date?
+    /// The picture (migration 39): Forge job photos used, a link to another picture, and what it shows.
+    /// Optional so rows from before the migration still decode.
+    var photoIds: [UUID]? = nil
+    var imageUrl: String? = nil
+    var imageNote: String? = nil
 
     var platformKind: LBSocialPlatform { LBSocialPlatform(raw: platform) }
     var statusKind: LBSocialStatus { LBSocialStatus(raw: status) }
@@ -86,8 +91,11 @@ struct LBSocialPost: Codable, Identifiable, Hashable, Sendable {
     var when: Date { postedAt ?? scheduledFor ?? createdAt }
     var media: [URL] { (mediaUrls ?? []).compactMap { $0.string.flatMap(URL.init(string:)) } }
     var link: URL? { postUrl.flatMap(URL.init(string:)) }
-    /// A metric as a number; nil when the task never reported it.
-    func metric(_ key: String) -> Double? { metrics?[key]?.double }
+    /// A metric as a number; nil when the task never reported it. Platform names count too (Nextdoor
+    /// "reactions" / hearts are likes, "impressions" are views), and "1.2K" / "1,234" read as numbers.
+    func metric(_ key: String) -> Double? { LBSocialLogic.metric(metrics ?? [:], key) }
+    var picture: URL? { imageUrl.flatMap(URL.init(string:)) }
+    var hasPicture: Bool { !(photoIds ?? []).isEmpty || picture != nil || !media.isEmpty }
 
     /// Title, else the caption's first line, else the platform.
     var headline: String {
@@ -122,6 +130,53 @@ enum LBSocialLogic {
     /// The metrics shown on rows and in the header, in order.
     static let keyMetrics = ["views", "likes", "comments", "shares", "leads"]
 
+    // MARK: Metric names
+
+    /// Other names platforms use for the same counter. Same list as lb_social_canonical_metrics (migration 39)
+    /// and canonicalMetrics in social_tools.ts.
+    static let metricAliases: [String: String] = [
+        "reactions": "likes", "reaction_count": "likes", "reactions_count": "likes", "hearts": "likes", "heart_count": "likes",
+        "loves": "likes", "like_count": "likes", "likes_count": "likes", "thanks": "likes",
+        "impressions": "views", "impression_count": "views", "view_count": "views", "views_count": "views",
+        "video_views": "views", "plays": "views", "seen": "views",
+        "comment_count": "comments", "comments_count": "comments", "replies": "comments",
+        "share_count": "shares", "shares_count": "shares", "reposts": "shares",
+    ]
+
+    /// The shared name for a metric key ("Reactions" → "likes").
+    static func canonical(_ key: String) -> String {
+        let k = key.lowercased()
+        return metricAliases[k] ?? k
+    }
+
+    /// "1250", "1,250", "1.2K", "3M" → numbers; anything else nil.
+    static func number(_ v: JSONValue?) -> Double? {
+        guard let v else { return nil }
+        if case .string(let s) = v {
+            var t = s.trimmingCharacters(in: .whitespaces).lowercased().replacingOccurrences(of: ",", with: "")
+            var mult = 1.0
+            if t.hasSuffix("k") { mult = 1000; t.removeLast() } else if t.hasSuffix("m") { mult = 1_000_000; t.removeLast() }
+            guard let d = Double(t), d.isFinite, d >= 0 else { return nil }
+            return d * mult
+        }
+        guard let d = v.double, d.isFinite else { return nil }
+        return d
+    }
+
+    /// Every reported number under its shared name; aliases of one name keep the largest.
+    static func canonicalMetrics(_ m: [String: JSONValue]) -> [String: Double] {
+        var out: [String: Double] = [:]
+        for (k, v) in m {
+            guard let d = number(v) else { continue }
+            let c = canonical(k)
+            out[c] = max(out[c] ?? d, d)
+        }
+        return out
+    }
+
+    /// One metric by its shared name.
+    static func metric(_ m: [String: JSONValue], _ key: String) -> Double? { canonicalMetrics(m)[canonical(key)] }
+
     // MARK: Sections
 
     static func section(_ p: LBSocialPost) -> LBSocialSection {
@@ -148,7 +203,7 @@ enum LBSocialLogic {
     }
 
     private static func matches(_ p: LBSocialPost, _ q: String) -> Bool {
-        [p.title, p.caption, p.campaign, p.taskName, p.notes, p.platformKind.name].contains { $0?.lowercased().contains(q) == true }
+        [p.title, p.caption, p.campaign, p.taskName, p.notes, p.imageNote, p.platformKind.name].contains { $0?.lowercased().contains(q) == true }
     }
 
     // MARK: Week over week
@@ -203,12 +258,19 @@ enum LBSocialLogic {
 
     /// Every reported metric for the detail screen, known ones first.
     static func allMetrics(_ p: LBSocialPost) -> [LBSocialMetric] {
-        let m = p.metrics ?? [:]
-        let known = (keyMetrics + ["reach", "clicks", "saves"]).filter { m[$0]?.double != nil }
-        let rest = m.keys.filter { !known.contains($0) && m[$0]?.double != nil }.sorted()
+        let m = canonicalMetrics(p.metrics ?? [:])
+        let known = (keyMetrics + ["reach", "clicks", "saves"]).filter { m[$0] != nil }
+        let rest = m.keys.filter { !known.contains($0) }.sorted()
         return (known + rest).map { k in
-            LBSocialMetric(name: k.replacingOccurrences(of: "_", with: " ").capitalized, value: formatCount(m[k]?.double))
+            LBSocialMetric(name: label(k, platform: p.platformKind), value: formatCount(m[k]))
         }
+    }
+
+    /// "views" → "Views"; Nextdoor says hearts for likes, so its posts show "Likes (hearts)".
+    static func label(_ key: String, platform: LBSocialPlatform? = nil) -> String {
+        if platform == .nextdoor && key == "likes" { return "Likes (hearts)" }
+        if platform == .nextdoor && key == "views" { return "Views (impressions)" }
+        return key.replacingOccurrences(of: "_", with: " ").capitalized
     }
 
     /// "just now", "5m ago", "2h ago", "3d ago".

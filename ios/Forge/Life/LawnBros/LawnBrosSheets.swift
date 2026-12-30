@@ -127,6 +127,7 @@ struct LBJobSheet: View {
                         }
                     }
                     .listRowBackground(DS.Palette.surface)
+                    LBJobPhotosSection(job: j, accent: accent)   // before / after photos (LawnBrosJobPhotoViews)
                     Section {
                         LBJobTimerButton(job: j)   // Lawn job timer + Live Activity (WidgetHub)
                         Button("Edit job") { editing = j }
@@ -138,6 +139,7 @@ struct LBJobSheet: View {
                 }
                 .lbSheet("Job")
                 .lbPaidPrompt()   // "Paid?" after setting Completed
+                .onAppear { LBRecents.shared.touch(.job, key: j.id, name: j.customer) }
                 .sheet(item: $editing) { LBJobEditor(job: $0, isNew: false).tint(accent) }
                 .sheet(isPresented: $showRepeat) { LBRepeatSheet(job: j).tint(accent) }
                 .sheet(isPresented: $showInvoice) { LBInvoiceSheet(jobId: j.id, accent: accent).tint(accent) }
@@ -251,6 +253,7 @@ struct LBJobEditor: View {
         j.oneTime = oneTime
         if j.id.isEmpty { j.id = "job_\(Int(Date().timeIntervalSince1970 * 1000))" }
         let done = onSaved
+        LBRecents.shared.touch(.job, key: j.id, name: j.customer)   // a job you just saved is at the top of Recent
         dismiss()
         Task {
             await lb.saveJob(j)
@@ -352,6 +355,9 @@ struct LBWebLeadSheet: View {
                         }
                     }
                     .listRowBackground(DS.Palette.surface)
+                    LBQuotePhotosSection(subject: LBQuoteSubjectInfo(source: .website, ref: q.id, name: q.name, phone: q.phone, address: q.address,
+                                                                     services: q.services, notes: [q.notes, q.adminNotes].filter { !$0.isEmpty }.joined(separator: "\n")),
+                                         accent: accent)
                     Section {
                         Button("Build a quote") {
                             quoting = LBQuoteCustomer(name: q.name, phone: q.phone, address: q.address, services: q.services, leadId: q.id)
@@ -367,7 +373,10 @@ struct LBWebLeadSheet: View {
                     LBTestLeadToggle(id: LBLeadLogic.id(quote: q))
                 }
                 .lbSheet("Website lead")
-                .onAppear { if !loadedNotes { notes = q.adminNotes; loadedNotes = true } }
+                .onAppear {
+                    if !loadedNotes { notes = q.adminNotes; loadedNotes = true }
+                    LBRecents.shared.touch(.quote, key: q.id, name: q.name)
+                }
                 .sheet(item: $booking) { j in
                     LBJobEditor(job: j, isNew: true) { Task { await lb.updateQuote(q, status: "booked") } }.tint(accent)
                 }
@@ -459,6 +468,9 @@ struct LBNextdoorSheet: View {
                     } header: { SectionHeader(title: "Status") }
                     .listRowBackground(DS.Palette.surface)
 
+                    LBQuotePhotosSection(subject: LBQuoteSubjectInfo(source: .nextdoor, ref: leadKey, name: l.author, phone: l.phone, address: l.location,
+                                                                     services: l.services.nilIfEmpty ?? l.intent, notes: String(l.content.prefix(1500))),
+                                         accent: accent)
                     Section {
                         Menu {
                             ForEach(LBConst.nextdoorTemplates, id: \.label) { t in
@@ -483,7 +495,10 @@ struct LBNextdoorSheet: View {
                     LBTestLeadToggle(id: LBLeadLogic.id(lead: l))
                 }
                 .lbSheet("Nextdoor lead")
-                .onAppear { if !loaded { message = LawnBrosLogic.draft(for: l); loaded = true } }
+                .onAppear {
+                    if !loaded { message = LawnBrosLogic.draft(for: l); loaded = true }
+                    LBRecents.shared.touch(.nextdoor, key: leadKey, name: l.author)
+                }
                 .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
                 .confirmationDialog("Delete this Nextdoor lead from the sheet?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) { Task { if await lb.deleteLead(l) { dismiss() } } }
@@ -551,12 +566,17 @@ struct LBCustomerSheet: View {
                         }
                     } footer: { if !c.last.isEmpty { Text("One-time customers don't show in Rebook. Their job history stays.") } }
                     .listRowBackground(DS.Palette.surface)
+                    LBQuotePhotosSection(subject: LBQuoteSubjectInfo(source: .customer, ref: customerKey, name: c.name, phone: c.phone, address: c.address,
+                                                                     services: c.services.joined(separator: ", "), notes: "",
+                                                                     existingRate: c.jobs.first.map { [$0.service, $0.priceText].filter { !$0.isEmpty }.joined(separator: " ") } ?? ""),
+                                         accent: accent)
                     Section {
                         ForEach(c.jobs) { j in Button { openJob = j.id } label: { LBJobRow(job: j, showDay: true) }.buttonStyle(.plain) }
                     } header: { SectionHeader(title: "History") }
                     .listRowBackground(DS.Palette.surface)
                 }
                 .lbSheet("Customer")
+                .onAppear { LBRecents.shared.touch(.customer, key: customerKey, name: c.name) }
                 .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
                 .sheet(item: Binding(get: { quoting.map { LBQuoteTarget(customer: $0) } }, set: { quoting = $0?.customer })) { t in
                     LBQuoteBuilder(customer: t.customer, accent: accent).tint(accent)

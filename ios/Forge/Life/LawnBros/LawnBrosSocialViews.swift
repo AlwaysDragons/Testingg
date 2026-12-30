@@ -118,6 +118,7 @@ struct LBSocialRow: View {
                     .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
             }
             Spacer(minLength: DS.Space.s)
+            if post.hasPicture { LBSocialPicture(post: post, size: 44) }   // the picture that went with it
             DSChip(post.statusKind.label, color: LBSocialFormat.color(post.statusKind, accent: accent))
         }
         .padding(.vertical, DS.Space.s)
@@ -189,6 +190,21 @@ struct LBSocialPostSheet: View {
                                 copied = true
                             }
                         } header: { SectionHeader(title: "Caption") }
+                        .listRowBackground(DS.Palette.surface)
+                    }
+
+                    if !(p.photoIds ?? []).isEmpty || p.picture != nil || !(p.imageNote ?? "").isEmpty {
+                        Section {
+                            if !(p.photoIds ?? []).isEmpty || p.picture != nil {
+                                ScrollView(.horizontal, showsIndicators: false) {
+                                    HStack(spacing: DS.Space.s) {
+                                        ForEach(p.photoIds ?? [], id: \.self) { id in LBSocialPicture(post: p, photoId: id, size: 160) }
+                                        if (p.photoIds ?? []).isEmpty { LBSocialPicture(post: p, size: 160) }
+                                    }
+                                }
+                            }
+                            if let n = p.imageNote, !n.isEmpty { Text(n).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+                        } header: { SectionHeader(title: "Picture") }
                         .listRowBackground(DS.Palette.surface)
                     }
 
@@ -349,5 +365,46 @@ struct LBSocialTodayRow: View {
                 .listRowBackground(DS.Palette.surface)
             }
         }
+    }
+}
+
+/// A post's picture: one of your job photos (signed link, made when shown), else the image link the task logged,
+/// else its first media link. A plain placeholder when it can't load.
+struct LBSocialPicture: View {
+    let post: LBSocialPost
+    var photoId: UUID? = nil
+    var size: CGFloat = 44
+    @State private var url: URL?
+    @State private var resolved = false
+    @MainActor private var photos: LBJobPhotoStore { LBJobPhotoStore.shared }
+
+    var body: some View {
+        ZStack {
+            DS.Palette.raised
+            if let url {
+                AsyncImage(url: url) { phase in
+                    if let image = phase.image { image.resizable().scaledToFill() } else if phase.error != nil { placeholder } else { ProgressView() }
+                }
+            } else if resolved {
+                placeholder
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: DS.Radius.control, style: .continuous))
+        .accessibilityLabel(post.imageNote.map { "Picture: " + $0 } ?? "Post picture")
+        .task(id: (photoId ?? post.photoIds?.first)?.uuidString ?? post.imageUrl ?? "") { await resolve() }
+    }
+
+    private var placeholder: some View {
+        Image(systemName: "photo").foregroundStyle(DS.Palette.secondary)
+    }
+
+    private func resolve() async {
+        if let id = photoId ?? post.photoIds?.first, let row = photos.photo(id), let u = await photos.url(for: LBPhotoItem(row)) {
+            url = u
+        } else {
+            url = post.picture ?? post.media.first
+        }
+        resolved = true
     }
 }
