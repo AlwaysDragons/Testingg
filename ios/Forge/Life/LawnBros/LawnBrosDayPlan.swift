@@ -114,3 +114,53 @@ enum LBDayPlan {
             + " · " + (j.customer.isEmpty ? "job" : j.customer)
     }
 }
+
+/// New job: typing a name you've worked for before offers that customer, and one tap fills in their
+/// phone, address, usual service and last price (only fields still empty, never over what you typed).
+enum LBCustomerFill {
+    struct Fill: Equatable, Sendable {
+        var phone: String
+        var address: String
+        var service: String
+        var price: String
+    }
+
+    /// Up to `limit` known customers for what's typed: a name word starting with it, or 3+ phone digits.
+    /// Most recent visit first. Nothing until 2 letters are typed.
+    static func suggestions(_ typed: String, customers: [LBCustomer], limit: Int = 3) -> [LBCustomer] {
+        let q = typed.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        guard q.count >= 2 else { return [] }
+        let qd = q.filter(\.isNumber)
+        let hits = customers.filter { c in
+            let name = c.name.lowercased()
+            if name == q { return true }
+            let words = name.split(whereSeparator: { $0 == " " || $0 == "-" }).map(String.init)
+            if name.hasPrefix(q) || words.contains(where: { $0.hasPrefix(q) }) { return true }
+            return qd.count >= 3 && qd.count == q.count && LawnBrosLogic.digits(c.phone).contains(qd)
+        }
+        return Array(hits.sorted { a, b in
+            let la = a.jobs.first?.date ?? "", lb = b.jobs.first?.date ?? ""
+            return la != lb ? la > lb : a.name < b.name
+        }.prefix(limit))
+    }
+
+    /// What one tap fills: their phone and address, the service of their latest job and the price of
+    /// their latest finished job for that service (else their latest job's price).
+    static func fill(from c: LBCustomer) -> Fill {
+        let latest = c.jobs.first { $0.isActive } ?? c.jobs.first
+        let service = latest?.service ?? ""
+        let paid = c.jobs.first { $0.status == "completed" && $0.service == service && $0.price > 0 }
+            ?? c.jobs.first { $0.isActive && $0.price > 0 }
+        return Fill(phone: c.phone, address: c.address, service: service, price: paid?.priceText ?? "")
+    }
+
+    /// The suggestion's second line: "Lawn Mowing $45 · 12 Oak St · last Dec 3".
+    static func summary(_ c: LBCustomer, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let f = fill(from: c)
+        let price = LawnBrosLogic.amount(f.price)
+        return [f.service + (price > 0 ? " " + LawnBrosLogic.quoteMoney(price) : ""),
+                LawnBrosLogic.shortAddress(c.address),
+                c.last.isEmpty ? "" : "last " + LawnBrosLogic.dayLabel(c.last, now: now, calendar: calendar)]
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+}

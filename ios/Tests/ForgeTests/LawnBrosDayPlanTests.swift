@@ -97,4 +97,35 @@ final class LawnBrosDayPlanTests: XCTestCase {
         XCTAssertEqual(LBDayPlan.shortWhen(job("a", "Bo Lee", date: "2026-12-31", time: "09:00"), now: at(12), calendar: cal), "Tomorrow 9 AM · Bo Lee")
         XCTAssertEqual(LBDayPlan.shortWhen(job("a", "", date: "2026-12-31"), now: at(12), calendar: cal), "Tomorrow · job")
     }
+
+    // MARK: New job: fill from a known customer
+
+    private func cjob(_ id: String, _ name: String, phone: String = "(205) 555-0142", date: String, service: String = "Lawn Mowing",
+                      status: String = "completed", price: String = "45") -> LBJob {
+        LBJob(raw: ["id": .string(id), "customer": .string(name), "phone": .string(phone), "address": .string("12 Oak St, Hoover"),
+                    "date": .string(date), "status": .string(status), "service": .string(service), "price": .string(price)])
+    }
+
+    func testSuggestionsMatchNameWordsAndPhone() {
+        let jobs = [cjob("a", "Ann Smith", date: "2026-11-01"), cjob("b", "Bo Lee", phone: "2055550199", date: "2026-12-01"),
+                    cjob("c", "Annie Hall", phone: "", date: "2026-12-10")]
+        let cs = LawnBrosLogic.customers(jobs, today: today)
+        XCTAssertEqual(LBCustomerFill.suggestions("a", customers: cs), [])                        // 2 letters first
+        XCTAssertEqual(LBCustomerFill.suggestions("an", customers: cs).map(\.name), ["Annie Hall", "Ann Smith"])   // newest visit first
+        XCTAssertEqual(LBCustomerFill.suggestions("smi", customers: cs).map(\.name), ["Ann Smith"])  // any word
+        XCTAssertEqual(LBCustomerFill.suggestions("0199", customers: cs).map(\.name), ["Bo Lee"])    // phone digits
+        XCTAssertEqual(LBCustomerFill.suggestions("zz", customers: cs), [])
+        XCTAssertEqual(LBCustomerFill.suggestions("an", customers: cs, limit: 1).count, 1)
+    }
+
+    func testFillUsesLatestServiceAndItsLastPaidPrice() {
+        let jobs = [cjob("old", "Ann Smith", date: "2026-10-01", price: "40"),
+                    cjob("paid", "Ann Smith", date: "2026-11-01", price: "45"),
+                    cjob("next", "Ann Smith", date: "2027-01-05", status: "scheduled", price: ""),
+                    cjob("x", "Ann Smith", date: "2027-02-01", service: "Leaf Cleanup", status: "cancelled", price: "300")]
+        let c = LawnBrosLogic.customers(jobs, today: today)[0]
+        let f = LBCustomerFill.fill(from: c)
+        XCTAssertEqual(f, LBCustomerFill.Fill(phone: "(205) 555-0142", address: "12 Oak St, Hoover", service: "Lawn Mowing", price: "45"))
+        XCTAssertEqual(LBCustomerFill.summary(c, now: at(12), calendar: cal), "Lawn Mowing $45 · 12 Oak St · last " + LawnBrosLogic.dayLabel("2026-11-01", now: at(12), calendar: cal))
+    }
 }

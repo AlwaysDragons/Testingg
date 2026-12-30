@@ -213,6 +213,8 @@ struct LBJobEditor: View {
     @State private var oneTime = false
     @State private var notes = ""
     @State private var loaded = false
+    /// A known customer was picked from the suggestions (they stop showing).
+    @State private var picked = false
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
     var body: some View {
@@ -220,6 +222,17 @@ struct LBJobEditor: View {
             Form {
                 Section {
                     TextField("Customer", text: $customer).textContentType(.name)
+                    if isNew && !picked {
+                        // Someone you've worked for: one tap fills phone, address, usual service and last price.
+                        ForEach(LBCustomerFill.suggestions(customer, customers: lb.customers)) { c in
+                            Button { use(c) } label: {
+                                ListRow(title: c.name.nilIfEmpty ?? "Customer", subtitle: LBCustomerFill.summary(c).nilIfEmpty,
+                                        symbol: "person.crop.circle.badge.checkmark", accent: DS.Palette.accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Fills in their phone, address, service and last price")
+                        }
+                    }
                     TextField("Phone", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
                     TextField("Address", text: $address).textContentType(.fullStreetAddress)
                 }
@@ -257,6 +270,20 @@ struct LBJobEditor: View {
             }
             .onAppear(perform: fill)
         }
+    }
+
+    /// Fills from a known customer; only empty fields (and the default service) change.
+    private func use(_ c: LBCustomer) {
+        let f = LBCustomerFill.fill(from: c)
+        withAnimation(DS.Motion.quick) {
+            customer = c.name
+            if phone.trimmingCharacters(in: .whitespaces).isEmpty { phone = f.phone }
+            if address.trimmingCharacters(in: .whitespaces).isEmpty { address = f.address }
+            if !f.service.isEmpty && (service == job.service || service == "Lawn Mowing") { service = f.service }
+            if price.trimmingCharacters(in: .whitespaces).isEmpty { price = f.price }
+            picked = true
+        }
+        DS.Haptics.selection()
     }
 
     private func fill() {
