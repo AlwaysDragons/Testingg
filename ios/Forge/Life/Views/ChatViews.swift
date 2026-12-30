@@ -107,7 +107,10 @@ struct ChatSheet: View {
     /// Chips after a reply (the same source as before).
     private var suggestions: [String] {
         // The shared overdue rule (a date-only reminder isn't late until its day ends), same number as Home.
-        Self.suggestedStarters(overdue: store.today.allOverdue, hasGym: hasGym, hour: hour)
+        // Round 8: your two newest saved prompts come first (when the assistant sent no follow-ups of its own).
+        ChatSavedPrompts.merged(saved: Array(chat.savedPrompts.items.prefix(2)),
+                                suggestions: Self.suggestedStarters(overdue: store.today.allOverdue, hasGym: hasGym, hour: hour),
+                                max: 4)
     }
 
     /// Starter prompts for an empty chat, from the areas you have.
@@ -221,6 +224,9 @@ private struct ChatEmptyState: View {
                     .font(DS.Typo.body)
                     .foregroundStyle(DS.Palette.secondary)
             }
+            if !chat.savedPrompts.items.isEmpty {
+                savedRow
+            }
             VStack(spacing: DS.Space.s) {
                 ForEach(starters, id: \.self) { s in
                     Button {
@@ -253,6 +259,35 @@ private struct ChatEmptyState: View {
         .padding(.horizontal, DS.Space.m)
         .padding(.top, DS.Space.xl)
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// Round 8: prompts you saved (long-press one of your messages → Save prompt), one tap to send.
+    private var savedRow: some View {
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            Label("Saved", systemImage: "bookmark")
+                .font(DS.Typo.caption)
+                .foregroundStyle(DS.Palette.secondary)
+                .accessibilityAddTraits(.isHeader)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: DS.Space.s) {
+                    ForEach(chat.savedPrompts.items, id: \.self) { s in
+                        Button(s) { DS.Haptics.tap(); chat.submit(s) }
+                            .buttonStyle(.dsSecondary(size: .small))
+                            .lineLimit(1)
+                            .contextMenu {
+                                Button("Edit before sending", systemImage: "pencil") { chat.draft = s }
+                                Button("Remove from saved", systemImage: "bookmark.slash", role: .destructive) {
+                                    DS.Haptics.selection()
+                                    withAnimation(DS.Motion.quick) { chat.removeSavedPrompt(s) }
+                                }
+                            }
+                            .accessibilityHint("Sends this message")
+                            .accessibilityAction(named: "Remove from saved") { chat.removeSavedPrompt(s) }
+                    }
+                }
+            }
+            .scrollClipDisabled()
+        }
     }
 }
 
@@ -567,6 +602,9 @@ private struct MessageRow: View {
         .accessibilityElement(children: .combine)
         .accessibilityLabel("You said" + (hasPhoto ? ", with a photo" : "") + ": " + shown + (message.notSent ? ". Not sent" : ""))
         .accessibilityAction(named: "Edit") { edit() }
+        .accessibilityAction(named: Text(chat.savedPrompts.contains(shown) ? "Remove from saved" : "Save prompt")) {
+            if chat.savedPrompts.contains(shown) { chat.removeSavedPrompt(shown) } else { chat.savePrompt(shown) }
+        }
     }
 
     // The assistant's reply with its sources and cards.
@@ -654,6 +692,14 @@ private struct MessageRow: View {
         }
         ShareLink(item: copy) { Label("Share", systemImage: "square.and.arrow.up") }
         if isUser { Button("Edit", systemImage: "pencil") { edit() } }
+        // Round 8: keep a message you send often; it shows on every new chat.
+        if isUser, ChatSavedPrompts.cleaned(copy) != nil {
+            if chat.savedPrompts.contains(copy) {
+                Button("Remove from saved", systemImage: "bookmark.slash") { DS.Haptics.selection(); chat.removeSavedPrompt(copy) }
+            } else {
+                Button("Save prompt", systemImage: "bookmark") { DS.Haptics.success(); chat.savePrompt(copy) }
+            }
+        }
         if !isUser && canRetry { Button("Ask again", systemImage: "arrow.clockwise") { DS.Haptics.tap(); chat.retry(message) } }
     }
 
@@ -899,6 +945,25 @@ private struct ChatComposer: View {
                 Text(error).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.horizontal, DS.Space.l)
+            } else if !NetworkStatus.shared.isOnline {
+                // Round 8: say it before you send, not after it fails. What you type stays in the field.
+                Label("You're offline. The assistant needs a connection.", systemImage: "wifi.slash")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, DS.Space.l)
+                    .transition(.opacity)
+            }
+            if let counter = ChatLength.counter(chat.draft.count) {
+                // Near the 4,000-character limit: how much room is left, red once it's over.
+                Text(counter)
+                    .font(DS.Typo.caption.monospacedDigit())
+                    .foregroundStyle(ChatLength.isOver(chat.draft.count) ? DS.Palette.critical : DS.Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, DS.Space.l)
+                    .accessibilityLabel(ChatLength.isOver(chat.draft.count)
+                                        ? "Message too long: \(chat.draft.count) of \(ChatStore.maxChars) characters"
+                                        : "\(chat.draft.count) of \(ChatStore.maxChars) characters")
             }
             VStack(alignment: .leading, spacing: DS.Space.xs) {
                 if let data = chat.attachment, let img = UIImage(data: data) {
@@ -948,6 +1013,7 @@ private struct ChatComposer: View {
         .animation(DS.Motion.quick, value: chipList)
         .animation(DS.Motion.quick, value: chat.attachment != nil)
         .animation(DS.Motion.quick, value: holding)
+        .animation(DS.Motion.quick, value: NetworkStatus.shared.isOnline)
         .onChange(of: screen.focusRequest) { _, _ in focused = true }
         .onChange(of: photoItem) { _, item in
             guard let item else { return }
@@ -1136,28 +1202,22 @@ struct ChatHistoryView: View {
     var body: some View {
         NavigationStack {
             List {
-              Section {
-                if !loaded && chat.threads.isEmpty {
+              if !loaded && chat.threads.isEmpty {
+                Section {
                     ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 1, showsBadge: false).padding(.vertical, DS.Space.xs) }
                 }
-                ForEach(shown) { t in
-                    Button { open(t.id) } label: {
-                        ListRow(title: t.title, subtitle: t.updatedAt.formatted(.relative(presentation: .named))) {
-                            if t.id == chat.threadId { DSChip("Open", color: DS.Palette.accent) }
-                        }
-                    }
-                    .buttonStyle(.plain)
-                    .swipeActions(edge: .trailing) {
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
-                    }
-                    .swipeActions(edge: .leading) {
-                        Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
-                    }
-                    .contextMenu {
-                        Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
-                        Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
-                    }
+                .listRowBackground(DS.Palette.surface)
+              }
+              // Round 8: Today, Yesterday, Previous 7 days, then by month.
+              ForEach(ChatHistoryGroups.group(shown), id: \.title) { g in
+                Section {
+                    ForEach(g.threads) { t in threadRow(t) }
+                } header: {
+                    Text(g.title)
                 }
+                .listRowBackground(DS.Palette.surface)
+              }
+              Section {
                 if showsDefault {
                     // Messages from before chat history existed (and any sent without a chat).
                     Button { open(nil) } label: {
@@ -1219,6 +1279,25 @@ struct ChatHistoryView: View {
             } message: { _ in
                 Text("Its messages are removed for good. Anything the assistant saved or changed stays.")
             }
+        }
+    }
+
+    private func threadRow(_ t: ChatThread) -> some View {
+        Button { open(t.id) } label: {
+            ListRow(title: t.title, subtitle: t.updatedAt.formatted(.relative(presentation: .named))) {
+                if t.id == chat.threadId { DSChip("Open", color: DS.Palette.accent) }
+            }
+        }
+        .buttonStyle(.plain)
+        .swipeActions(edge: .trailing) {
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
+        }
+        .swipeActions(edge: .leading) {
+            Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
+        }
+        .contextMenu {
+            Button("Rename", systemImage: "pencil") { renameText = t.title; renaming = t }
+            Button("Delete", systemImage: "trash", role: .destructive) { deleting = t }
         }
     }
 

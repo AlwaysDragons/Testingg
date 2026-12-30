@@ -23,8 +23,10 @@ struct AgentClient {
         var links: [ChatLink]? = nil
         /// Reminders the turn changed, with their values before, for the "Done" row's Undo (AutoApply.swift). Nil from an older server.
         var edits: [ChatEdit]? = nil
+        /// Round 8: a short name for a brand-new chat, already saved to chat_threads by the server. Nil otherwise.
+        var title: String? = nil
 
-        enum CodingKeys: String, CodingKey { case reply, deviceActions, toolCalls, changes, created, sources, charts, followUps, links, edits }
+        enum CodingKeys: String, CodingKey { case reply, deviceActions, toolCalls, changes, created, sources, charts, followUps, links, edits, title }
 
         /// Tolerant (round 6): by the time a reply arrives the turn ran and was saved, so one odd entry (a reminder row
         /// with a missing column, a card of a kind this build doesn't know) drops only that entry. It used to fail the
@@ -41,6 +43,7 @@ struct AgentClient {
             followUps = Self.list(c, .followUps)
             links = Self.list(c, .links)
             edits = Self.list(c, .edits)
+            title = (try? c.decodeIfPresent(String.self, forKey: .title)).flatMap(ChatTitles.cleaned)
         }
 
         /// The entries that decode; nil when the key is missing or isn't a list.
@@ -146,13 +149,16 @@ struct AgentClient {
     /// `image`: an optional JPEG sent with the message (not stored on the server; only a "[Photo]" marker is).
     /// `onProgress`: live steps while the turn runs (the function streams NDJSON; an older one answers plain JSON).
     /// `confirmDeletes`: dashboard deletes come back as Confirm cards this app runs (DashboardDeletes) instead of running.
+    /// `nameThread`: the title just saved for a new chat; the reply's `title` replaces it (round 8).
     /// `autoApplyEdits`: Settings → Assistant → "Apply edits without asking" (Hevy and calendar edits run without the card).
     func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil, image: Data? = nil,
-              confirmDeletes: Bool = false, autoApplyEdits: Bool = false,
+              confirmDeletes: Bool = false, autoApplyEdits: Bool = false, nameThread: String? = nil,
               onProgress: (@MainActor ([String]) -> Void)? = nil) async throws -> Reply {
         var fields: [String: JSONValue] = ["message": .string(message)]
         if confirmDeletes { fields["confirm_deletes"] = .bool(true) }
         if autoApplyEdits { fields["auto_apply_edits"] = .bool(true) }
+        // Round 8: the first message of a new chat asks the assistant to name it (only while it has this title).
+        if let nameThread, !nameThread.isEmpty, threadId != nil { fields["name_thread"] = .string(nameThread) }
         if let threadId { fields["thread_id"] = .string(threadId.uuidString.lowercased()) }
         // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the 3-week look-ahead comes last, so it is what a cut trims.
         if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = .string(String(deviceContext.prefix(Self.maxDeviceContext))) }

@@ -291,6 +291,25 @@ final class ChatStore {
         await switchTo(r.id, carry: true)   // the question carries over to the chat you continue
     }
 
+    // MARK: Saved prompts (round 8)
+
+    /// Messages you saved from a long-press, newest first (this phone only).
+    private(set) var savedPrompts = ChatSavedPrompts.load()
+
+    func savePrompt(_ text: String) {
+        var p = savedPrompts
+        guard p.add(text) else { return }
+        savedPrompts = p
+        p.save()
+    }
+
+    func removeSavedPrompt(_ text: String) {
+        var p = savedPrompts
+        p.remove(text)
+        savedPrompts = p
+        p.save()
+    }
+
     /// Renames a saved chat. Returns false when it couldn't be saved.
     @discardableResult
     func rename(_ id: UUID, to title: String) async -> Bool {
@@ -448,6 +467,8 @@ final class ChatStore {
         isSending = true
         progress = []
         defer { isSending = false; progress = [] }   // `sendTask` is cleared by the task itself (see `submit`)
+        // Round 8: the title a new chat was saved with; the assistant's short name replaces it (ChatRound8.swift).
+        var nameThread: String?
         do {
             // A new chat is saved with its first message, titled after it.
             if let thread, thread == unsavedThreadId {
@@ -457,6 +478,7 @@ final class ChatStore {
                     ])
                     threads.removeAll { $0.id == saved.id }
                     threads.insert(saved, at: 0)
+                    nameThread = saved.title
                 } catch APIError.http(409, _) {
                     await loadThreads()   // saved by an earlier attempt that was stopped
                 }
@@ -471,9 +493,16 @@ final class ChatStore {
             let reply = try await AgentClient(supabase: client).send(message, deviceContext: context.isEmpty ? nil : context,
                                                                      threadId: threadsAvailable ? thread : nil, image: photo,
                                                                      confirmDeletes: true, autoApplyEdits: autoEdits,
+                                                                     nameThread: threadsAvailable ? nameThread : nil,
                                                                      onProgress: { [weak self] labels in self?.addProgress(labels, thread: thread) })
             sentPhoto = true
             for handler in onDeviceActions { await handler(reply.deviceActions) }
+            // The server already saved the new name; show it unless you renamed the chat meanwhile.
+            if let thread, let saved = nameThread, let title = reply.title,
+               let i = threads.firstIndex(where: { $0.id == thread }),
+               ChatTitles.shouldApply(current: threads[i].title, saved: saved, new: title) {
+                threads[i].title = title
+            }
             // You switched chats while waiting: the reply is saved in its own chat.
             guard thread == threadId else { return }
             let replyText = reply.reply.trimmingCharacters(in: .whitespacesAndNewlines)
