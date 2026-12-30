@@ -191,7 +191,13 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
         }
         // Back online: refresh what was shown from the saved copy (reloads that overlap join the running one).
         .onChange(of: NetworkStatus.shared.isOnline) { was, now in
-            if NetworkStatus.shouldReload(wasOnline: was, isOnline: now), store.isConnected { Task { await store.reloadAll() } }
+            if NetworkStatus.shouldReload(wasOnline: was, isOnline: now), store.isConnected {
+                Task {
+                    // Expenses and widget taps saved without signal go up first, so the reload already has them.
+                    await WidgetActionSync.shared.drain()
+                    await store.reloadAll()
+                }
+            }
         }
         .onReceive(NotificationCenter.default.publisher(for: FocusAreas.changed)) { _ in store.focusVisible = FocusAreas.visible() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name(IntentEvents.Event.dashboardChanged.rawValue))) { _ in

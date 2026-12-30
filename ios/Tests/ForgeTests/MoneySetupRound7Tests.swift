@@ -101,6 +101,19 @@ final class MoneySetupRound7Tests: XCTestCase {
                        "Logged 9 for other.", "last month's budget isn't spoken")
     }
 
+    // MARK: Offline expenses
+
+    func testOfflineExpenseMonthAndWaitingLine() {
+        let now = date(2026, 12, 17)
+        XCTAssertTrue(MoneyOffline.isThisMonth("2026-12-01", now: now, calendar: cal), "the budget RPC's month is a date")
+        XCTAssertTrue(MoneyOffline.isThisMonth("2026-12", now: now, calendar: cal))
+        XCTAssertFalse(MoneyOffline.isThisMonth("2026-11-01", now: now, calendar: cal))
+        XCTAssertFalse(MoneyOffline.isThisMonth("2025-12-01", now: now, calendar: cal))
+        XCTAssertNil(MoneyOffline.waitingLine(0))
+        XCTAssertEqual(MoneyOffline.waitingLine(1), "1 expense saved offline · syncs when you're back online")
+        XCTAssertEqual(MoneyOffline.waitingLine(3), "3 expenses saved offline · syncs when you're back online")
+    }
+
     // MARK: Sign-in fields
 
     func testSignInEmailCheck() {

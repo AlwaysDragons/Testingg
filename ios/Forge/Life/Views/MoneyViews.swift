@@ -64,6 +64,10 @@ struct MoneySection: View {
                             .dsLineLimit(2)
                             .accessibilityLabel(hot ? pace + ". On pace to go over budget." : pace)
                     }
+                    if let waiting = MoneyOffline.waitingLine(money.queuedExpenses) {
+                        Label(waiting, systemImage: "icloud.and.arrow.up")
+                            .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                    }
                 }
                 .padding(.vertical, DS.Space.xs)
                 .dsSkeleton(s == nil && !store.hasLoaded)   // placeholder blocks until the first load, not a $0
