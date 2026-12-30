@@ -35,33 +35,39 @@ struct MoneySection: View {
     private var monthSection: some View {
         let s = money.status
         Section {
-            VStack(alignment: .leading, spacing: DS.Space.sm) {
-                HStack(alignment: .top, spacing: DS.Space.sm) {
-                    DSIconBadge(symbol: DSArea.money.symbol, color: accent)
-                    Text("Spent this month").font(DS.Typo.headline)
-                    Spacer(minLength: DS.Space.s)
-                    if let s, let budget = s.monthlyBudget, s.spent > budget { DSChip(urgency: .urgent, text: "Over budget") }
+            if s == nil, money.statusFailed {
+                // Never a made-up $0: say it didn't load, with one way to retry.
+                DSErrorState(title: "Couldn't load this month", message: "Spending and budgets show here once it loads.",
+                             compact: true, retryTitle: "Retry") { await money.reload() }
+            } else {
+                VStack(alignment: .leading, spacing: DS.Space.sm) {
+                    HStack(alignment: .top, spacing: DS.Space.sm) {
+                        DSIconBadge(symbol: DSArea.money.symbol, color: accent)
+                        Text("Spent this month").font(DS.Typo.headline)
+                        Spacer(minLength: DS.Space.s)
+                        if let s, let budget = s.monthlyBudget, s.spent > budget { DSChip(urgency: .urgent, text: "Over budget") }
+                    }
+                    DSNumber(value: Summaries.money(s?.spent ?? 0, currency))
+                    if let s, let budget = s.monthlyBudget, budget > 0 {
+                        DSProgressBar(progress: s.spent / budget, color: s.spent > budget ? DS.Palette.critical : accent,
+                                      accessibilityText: "\(Summaries.money(s.spent, currency)) of \(Summaries.money(budget, currency))")
+                        Text("of \(Summaries.money(budget, currency)) · " + SiriSpeech.count(s.daysLeft ?? 0, "day") + " left")
+                            .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                    }
+                    // Month-to-date pace and what's left per day, from the numbers above (never guessed).
+                    if let s, let pace = MoneyInsights.paceLine(spent: s.spent, budget: s.monthlyBudget, daysLeft: s.daysLeft, now: Date(),
+                                                                money: { Summaries.money($0, currency) }) {
+                        let hot = MoneyInsights.onPaceToOverspend(spent: s.spent, budget: s.monthlyBudget, now: Date())
+                        Text(pace)
+                            .font(DS.Typo.caption).monospacedDigit()
+                            .foregroundStyle(hot ? DS.Palette.warning : DS.Palette.secondary)
+                            .dsLineLimit(2)
+                            .accessibilityLabel(hot ? pace + ". On pace to go over budget." : pace)
+                    }
                 }
-                DSNumber(value: Summaries.money(s?.spent ?? 0, currency))
-                if let s, let budget = s.monthlyBudget, budget > 0 {
-                    DSProgressBar(progress: s.spent / budget, color: s.spent > budget ? DS.Palette.critical : accent,
-                                  accessibilityText: "\(Summaries.money(s.spent, currency)) of \(Summaries.money(budget, currency))")
-                    Text("of \(Summaries.money(budget, currency)) · " + SiriSpeech.count(s.daysLeft ?? 0, "day") + " left")
-                        .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
-                }
-                // Month-to-date pace and what's left per day, from the numbers above (never guessed).
-                if let s, let pace = MoneyInsights.paceLine(spent: s.spent, budget: s.monthlyBudget, daysLeft: s.daysLeft, now: Date(),
-                                                            money: { Summaries.money($0, currency) }) {
-                    let hot = MoneyInsights.onPaceToOverspend(spent: s.spent, budget: s.monthlyBudget, now: Date())
-                    Text(pace)
-                        .font(DS.Typo.caption).monospacedDigit()
-                        .foregroundStyle(hot ? DS.Palette.warning : DS.Palette.secondary)
-                        .dsLineLimit(2)
-                        .accessibilityLabel(hot ? pace + ". On pace to go over budget." : pace)
-                }
+                .padding(.vertical, DS.Space.xs)
+                .dsSkeleton(s == nil && !store.hasLoaded)   // placeholder blocks until the first load, not a $0
             }
-            .padding(.vertical, DS.Space.xs)
-            .dsSkeleton(s == nil && !store.hasLoaded)   // placeholder blocks until the first load, not a $0
             Button("Add expense", systemImage: "plus") { showExpense = true }
                 .buttonStyle(.dsPrimary(accent))
                 .listRowSeparator(.hidden)
