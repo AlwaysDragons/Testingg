@@ -95,6 +95,7 @@ extension WidgetSnapshot {
                                     leads: [.init(id: "a", isQuote: false, name: "Sam", detail: "Lawn mowing"), .init(id: "b", isQuote: true, name: "Jo", detail: "Mulch")],
                                     jobsToday: [.init(id: "j", time: "9 AM", customer: "Alex", service: "Lawn Mowing", done: false)])
         s.shifts = [ShiftWindow(id: "s", jobName: "Lifeguard", start: now.addingTimeInterval(-3600), end: now.addingTimeInterval(3 * 3600), pay: 60, paidHours: 4)]
+        s.money = WidgetSnapshot.Money(month: WidgetSnapshot.Money.monthKey(now), currency: "USD", spent: 1088, budget: 1500)
         return s
     }
 }

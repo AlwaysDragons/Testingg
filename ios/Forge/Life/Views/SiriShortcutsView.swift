@@ -29,6 +29,8 @@ struct SiriShortcutsView: View {
         ("When did I last see someone", "From your friend tracker"),
         ("Next workout · Gym week", "From your Hevy history"),
         ("What's on today", "Today's calendar"),
+        ("Budget left", "Spent this month, what's left and per day"),
+        ("Next paycheck", "YMCA estimate from your Calendar shifts"),
         ("Remember something · Open quick capture", "Good for the Action Button"),
     ]
 

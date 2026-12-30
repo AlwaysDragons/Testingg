@@ -265,6 +265,9 @@ struct WidgetSnapshot: Codable, Equatable, Sendable {
     /// Overdue reminders (already counted in `overdue`), so a reminders-only or to-dos-only count can be
     /// split out. Nil from older builds.
     var remindersOverdue: Int? = nil
+    /// This month's spending and budget (WidgetMoneyGlance.swift). Nil without a Money area, while it's
+    /// Face ID-locked, or from an older build.
+    var money: Money? = nil
 
     /// Older than a day: widgets mark it instead of showing it as current.
     func isStale(at date: Date) -> Bool { date.timeIntervalSince(updated) > 24 * 60 * 60 }

@@ -54,7 +54,10 @@ final class MoneyStore {
         let repo = LifeRepository(client: client)
         // A failed fetch keeps what's shown instead of blanking the budget and subscriptions.
         // Results that arrive after a sign-out are dropped.
-        if let s: BudgetStatus = try? await repo.rpc("ai_budget_status"), self.client === client { status = s }
+        if let s: BudgetStatus = try? await repo.rpc("ai_budget_status"), self.client === client {
+            status = s
+            WidgetBridge.updateMoney(WidgetSnapshot.Money.make(spent: s.spent, budget: s.monthlyBudget, currency: s.currency, now: Date()))
+        }
         if let subs: [Subscription] = try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"]), self.client === client { subscriptions = subs }
     }
 
