@@ -265,11 +265,11 @@ final class LBJobPhotoStore {
     // MARK: Files
 
     /// The photo scaled to 2000 px on the long side, as JPEG.
-    static func uploadJPEG(_ image: UIImage) -> Data? {
+    nonisolated static func uploadJPEG(_ image: UIImage) -> Data? {
         jpeg(image, longEdge: LBJobPhotoLogic.uploadLongEdge, quality: 0.8)
     }
 
-    static func jpeg(_ image: UIImage, longEdge: Double, quality: CGFloat) -> Data? {
+    nonisolated static func jpeg(_ image: UIImage, longEdge: Double, quality: CGFloat) -> Data? {
         let s = LBJobPhotoLogic.scaledSize(width: Double(image.size.width), height: Double(image.size.height), maxLong: longEdge)
         guard s.width > 0, s.height > 0 else { return nil }
         let size = CGSize(width: s.width, height: s.height)
