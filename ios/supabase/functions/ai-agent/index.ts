@@ -4,7 +4,12 @@
 // wrote (results.ts), `created` the rows it added (for the app's Undo; updates of existing rows are not in it),
 // `sources` the web pages behind the reply ([{ title, url }], at most 8, in the order of the reply's [n] markers;
 // empty when it didn't search), `charts` the show_chart specs (chart_tool.ts, at most 3) and `follow_ups` up to 3
-// short tap-to-send suggestions (cut off the reply's last line).
+// short tap-to-send suggestions (cut off the reply's last line), `links` up to 2 buttons that open a screen of the app
+// (open_screen; screen_tool.ts).
+// AI round 4: `stream: true` answers as NDJSON instead: { type: "progress", labels } lines before each tool round,
+// { type: "ping" } every 10 s, then one { type: "done", result: <the JSON above> } or { type: "error", status, error }.
+// `confirm_deletes: true` (sent by apps that can run them) turns the dashboard delete tools into Confirm cards
+// (confirm_deletes.ts); without it deletes run right away, as before.
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -19,6 +24,9 @@ import { changeCards } from "./results.ts";
 import { chartsFrom, splitFollowUps } from "./chart_tool.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
 import { runTool } from "./tools.ts";
+import { CONFIRMED_DELETES, proposeDelete } from "./confirm_deletes.ts";
+import { linksFrom } from "./screen_tool.ts";
+import { streamLine } from "./progress.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
@@ -63,6 +71,8 @@ Deno.serve(async (req) => {
   let deviceContext = "";
   let threadId: string | null = null;
   let image: ReturnType<typeof parseImage> = null;
+  let stream = false;
+  let confirmDeletes = false;
   try {
     const body = await req.json();
     message = typeof body?.message === "string" ? body.message.trim() : "";
@@ -73,6 +83,8 @@ Deno.serve(async (req) => {
     threadId = t;
     image = parseImage(body?.image);
     if (image === "invalid") return json({ error: "image_invalid" }, 400);
+    stream = body?.stream === true;
+    confirmDeletes = body?.confirm_deletes === true;
     if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
     return json({ error: "invalid_json" }, 400);
@@ -113,47 +125,78 @@ Deno.serve(async (req) => {
   // Per-request facts go in the user turn (not the system prompt) so the cached prefix stays stable.
   const context = nowLine(settings?.timezone, settings?.default_notify_mode) + memoryBlock(memories) + deviceBlock(deviceContext);
 
-  try {
-    const result = await runAgent(history, {
-      role: "user",
-      content: image
-        ? [{ type: "text", text: context }, image, { type: "text", text: message }]
-        : [{ type: "text", text: context }, { type: "text", text: message }],
-    }, {
-      createMessage: (params) => createWithWebFallback(llm, params),
-      runTool: (name, input) => runTool(name, input, (fn, args) => db.rpc(fn, args)),
-      model,
-      effort,
-      serverTools: webTools(model, webSearchFlag, settings?.timezone),
-    });
+  // Deletes in chat wait for Confirm when the app can run them (confirm_deletes.ts).
+  const chatTool = (name: string, input: unknown) =>
+    confirmDeletes && CONFIRMED_DELETES[name]
+      ? proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle())
+      : runTool(name, input, (fn, args) => db.rpc(fn, args));
 
-    // A turn that only called tools can end without text; never show an empty bubble.
-    // Follow-up chips come off the end of the text, so they're never shown, spoken or saved in the history.
-    const { reply: replyText, followUps } = splitFollowUps(result.reply);
-    result.reply = replyText;
-    if (!result.reply) result.reply = result.toolCalls.some((c) => c.ok) ? "Done." : "I couldn't do that. Try rephrasing.";
-    const { error: replyError } = await db.from("ai_messages").insert({
-      role: "assistant",
-      content: result.reply,
-      ...inThread,
-      tool_calls: result.toolCalls.length ? result.toolCalls : null,
-    });
-    // The reply still goes back to the app; it just won't be in the chat history.
-    if (replyError) console.error("ai-agent: saving the reply failed", replyError.message);
+  const turn = async (onProgress?: (labels: string[]) => void): Promise<{ status: number; body: Record<string, unknown> }> => {
+    try {
+      const result = await runAgent(history, {
+        role: "user",
+        content: image
+          ? [{ type: "text", text: context }, image, { type: "text", text: message }]
+          : [{ type: "text", text: context }, { type: "text", text: message }],
+      }, {
+        createMessage: (params) => createWithWebFallback(llm, params),
+        runTool: chatTool,
+        model,
+        effort,
+        serverTools: webTools(model, webSearchFlag, settings?.timezone),
+        onProgress,
+      });
 
-    const toolResults = result.toolResults ?? [];
-    return json({
-      reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
-      changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
-      charts: chartsFrom(toolResults), follow_ups: followUps,
-    });
-  } catch (err) {
-    // Log details server-side only; the app gets a generic error.
-    console.error("ai-agent failed", err);
-    // The app hands the text back for a resend: drop this turn's saved copy so it isn't in the history twice.
-    if (saved?.id) await db.from("ai_messages").delete().eq("id", saved.id);
-    return failure(err);
+      // A turn that only called tools can end without text; never show an empty bubble.
+      // Follow-up chips come off the end of the text, so they're never shown, spoken or saved in the history.
+      const { reply: replyText, followUps } = splitFollowUps(result.reply);
+      result.reply = replyText;
+      if (!result.reply) result.reply = result.toolCalls.some((c) => c.ok) ? "Done." : "I couldn't do that. Try rephrasing.";
+      const { error: replyError } = await db.from("ai_messages").insert({
+        role: "assistant",
+        content: result.reply,
+        ...inThread,
+        tool_calls: result.toolCalls.length ? result.toolCalls : null,
+      });
+      // The reply still goes back to the app; it just won't be in the chat history.
+      if (replyError) console.error("ai-agent: saving the reply failed", replyError.message);
+
+      const toolResults = result.toolResults ?? [];
+      return { status: 200, body: {
+        reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
+        changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
+        charts: chartsFrom(toolResults), follow_ups: followUps, links: linksFrom(toolResults),
+      } };
+    } catch (err) {
+      // Log details server-side only; the app gets a generic error.
+      console.error("ai-agent failed", err);
+      // The app hands the text back for a resend: drop this turn's saved copy so it isn't in the history twice.
+      if (saved?.id) await db.from("ai_messages").delete().eq("id", saved.id);
+      return failureBody(err);
+    }
+  };
+
+  if (!stream) {
+    const out = await turn();
+    return json(out.body, out.status);
   }
+  // Live progress: lines as the turn runs. If the phone goes away mid-turn the turn still finishes and is saved.
+  const body = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      const send = (event: Record<string, unknown>) => {
+        try { controller.enqueue(streamLine(event)); } catch { /* the phone went away */ }
+      };
+      const ping = setInterval(() => send({ type: "ping" }), 10_000);
+      try {
+        const out = await turn((labels) => send({ type: "progress", labels }));
+        send(out.status === 200 ? { type: "done", result: out.body } : { type: "error", status: out.status, ...out.body });
+      } finally {
+        clearInterval(ping);
+        try { controller.close(); } catch { /* already closed */ }
+      }
+    },
+  });
+  return new Response(body, { headers: { ...cors, "Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache" } });
 });
 
 // deno-lint-ignore no-explicit-any
@@ -200,13 +243,20 @@ async function runTask(mode: string, params: Record<string, unknown>, db: Db, ll
 }
 
 // Map Anthropic errors to codes the app can explain (a wrong key or no credit is the user's to fix).
-function failure(err: unknown) {
-  if (err instanceof Anthropic.RateLimitError) return json({ error: "rate_limited" }, 429);
+function failureBody(err: unknown): { status: number; body: Record<string, unknown> } {
+  if (err instanceof Anthropic.RateLimitError) return { status: 429, body: { error: "rate_limited" } };
   if (err instanceof Anthropic.AuthenticationError || err instanceof Anthropic.PermissionDeniedError) {
-    return json({ error: "bad_api_key" }, 400);
+    return { status: 400, body: { error: "bad_api_key" } };
   }
-  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) return json({ error: "no_credit" }, 400);
-  return json({ error: "agent_failed" }, 502);
+  if (err instanceof Anthropic.BadRequestError && /credit balance/i.test(err.message)) return { status: 400, body: { error: "no_credit" } };
+  if (err instanceof Anthropic.InternalServerError || (err instanceof Anthropic.APIError && err.status === 529)) {
+    return { status: 503, body: { error: "overloaded" } };
+  }
+  return { status: 502, body: { error: "agent_failed" } };
+}
+function failure(err: unknown) {
+  const out = failureBody(err);
+  return json(out.body, out.status);
 }
 
 /** If the key's organization can't use web search/fetch (a 400 naming them), retry the same request without
