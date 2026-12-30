@@ -23,6 +23,10 @@ struct CheckinSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: DS.Space.l) {
+                    // Context for today's answer: "Last morning · Yesterday · Mood good · energy low".
+                    if let last = lastTime {
+                        Text(last).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
                     scale("Mood", value: $mood, symbols: ["cloud.rain", "cloud", "cloud.sun", "sun.min", "sun.max"], words: Self.moodWords)
                     scale("Energy", value: $energy, symbols: ["battery.0percent", "battery.25percent", "battery.50percent", "battery.75percent", "battery.100percent"],
                           words: Self.energyWords)
@@ -85,6 +89,11 @@ struct CheckinSheet: View {
             .onChange(of: type) { _, _ in load() }
         }
         .presentationDetents([.medium, .large])
+    }
+
+    private var lastTime: String? {
+        let day = LifeCoding.dayString(EverydayStore.checkinDay(type: type))
+        return CheckinLastTime.line(type: type, checkins: everyday.checkins.map { (type: $0.type, date: $0.date, mood: $0.mood, energy: $0.energy) }, before: day)
     }
 
     private var trimmedLine: String { line.trimmingCharacters(in: .whitespacesAndNewlines) }

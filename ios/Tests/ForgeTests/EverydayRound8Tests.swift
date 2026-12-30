@@ -161,4 +161,36 @@ final class EverydayRound8Tests: XCTestCase {
         XCTAssertEqual(InboxBulk.title(1), "File 1 with its suggestion")
         XCTAssertEqual(InboxBulk.title(3), "File 3 with suggestions")
     }
+
+    // MARK: Upcoming by day
+
+    func testUpcomingGroupsByDay() {
+        let now = day(2026, 12, 30, 10)   // Wednesday
+        let a = reminder(at: day(2026, 12, 31, 9))
+        let b = reminder(at: day(2027, 1, 1, 8))
+        let c = reminder(at: day(2027, 1, 20, 8))
+        let d = reminder(at: nil)
+        let e = reminder(at: day(2026, 12, 31, 18))
+        let groups = UpcomingGroups.group([d, c, a, b, e], now: now, calendar: cal)
+        XCTAssertEqual(groups.map(\.title), ["Tomorrow", "Friday · Jan 1", "Later", "No date"])
+        XCTAssertEqual(groups[0].reminders.map(\.id), [a.id, e.id])
+        XCTAssertEqual(groups[2].reminders.map(\.id), [c.id])
+        XCTAssertTrue(UpcomingGroups.group([], now: now, calendar: cal).isEmpty)
+    }
+
+    // MARK: Check-in "Last time"
+
+    func testCheckinLastTime() {
+        let now = day(2026, 12, 30, 8)
+        let rows: [(type: String, date: String, mood: Int?, energy: Int?)] = [
+            ("morning", "2026-12-30", 5, 5),   // today: not "last time"
+            ("morning", "2026-12-29", 4, 2),
+            ("evening", "2026-12-29", 1, 1),   // other type
+            ("morning", "2026-12-20", 3, 3),
+            ("morning", "2026-12-28", nil, nil),
+        ]
+        let line = CheckinLastTime.line(type: "morning", checkins: rows, before: "2026-12-30", now: now, calendar: cal)
+        XCTAssertEqual(line, "Last morning · Yesterday · " + CheckinWords.summary(mood: 4, energy: 2)!)
+        XCTAssertNil(CheckinLastTime.line(type: "morning", checkins: [], before: "2026-12-30", now: now, calendar: cal))
+    }
 }

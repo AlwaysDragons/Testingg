@@ -180,3 +180,50 @@ enum InboxBulk {
     /// "File 3 with suggestions".
     static func title(_ n: Int) -> String { n == 1 ? "File 1 with its suggestion" : "File \(n) with suggestions" }
 }
+
+/// Reminders' Upcoming list split by day: "Tomorrow", then each day this week by name ("Friday · Jan 1"),
+/// then "Later" and "No date". Keeps the list's order inside each group.
+enum UpcomingGroups {
+    struct Group: Identifiable, Equatable {
+        var title: String
+        var reminders: [Reminder]
+        var id: String { title }
+    }
+
+    static func group(_ reminders: [Reminder], now: Date = Date(), calendar: Calendar = .current) -> [Group] {
+        let today = calendar.startOfDay(for: now)
+        var order: [String] = []
+        var byTitle: [String: [Reminder]] = [:]
+        for r in reminders {
+            let title: String
+            if let at = r.remindAt {
+                let days = calendar.dateComponents([.day], from: today, to: calendar.startOfDay(for: at)).day ?? 0
+                switch days {
+                case ...1: title = "Tomorrow"     // today/overdue never reach Upcoming; anything earlier joins Tomorrow
+                case 2...6: title = FormatterCache.posix("EEEE · MMM d", calendar: calendar).string(from: at)
+                default: title = "Later"
+                }
+            } else {
+                title = "No date"
+            }
+            if byTitle[title] == nil { order.append(title) }
+            byTitle[title, default: []].append(r)
+        }
+        // Later and No date always come last, in that order.
+        let tail = ["Later", "No date"]
+        let head = order.filter { !tail.contains($0) }
+        return (head + tail.filter { byTitle[$0] != nil }).map { Group(title: $0, reminders: byTitle[$0] ?? []) }
+    }
+}
+
+/// The check-in sheet's "Last time" line: the latest earlier check-in of the same type.
+/// "Last morning · Yesterday · Mood good · energy low". Days are "yyyy-MM-dd" strings, so they compare as text.
+enum CheckinLastTime {
+    static func line(type: String, checkins: [(type: String, date: String, mood: Int?, energy: Int?)], before day: String,
+                     now: Date = Date(), calendar: Calendar = .current) -> String? {
+        let earlier = checkins.filter { $0.type == type && $0.date < day && (($0.mood ?? 0) > 0 || ($0.energy ?? 0) > 0) }
+        guard let last = earlier.max(by: { $0.date < $1.date }),
+              let summary = CheckinWords.summary(mood: last.mood, energy: last.energy) else { return nil }
+        return ["Last \(type)", JournalDates.label(last.date, now: now, calendar: calendar), summary].joined(separator: " · ")
+    }
+}
