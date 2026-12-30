@@ -61,6 +61,8 @@ targets:
         NSRemindersFullAccessUsageDescription: Forge syncs the Reminders lists you choose with your dashboard, both ways.
         NSLocationWhenInUseUsageDescription: Forge uses your location only while you plan a Lawn Bros route day, to start the route where you are.
         NSCameraUsageDescription: Forge uses the camera only when you take a photo in the app, like before and after photos for a Lawn Bros job or a picture of your food.
+        NSPhotoLibraryAddUsageDescription: Forge adds your Lawn Bros job and quote photos to your photo library when you take them. It never reads or changes your other photos.
+        NSPhotoLibraryUsageDescription: 'Only if you turn on the Lawn Bros album: Forge files the job photos it saves into a "Lawn Bros" album. It does not read or change your other photos.'
     dependencies:
       # Embedded in Forge.app/PlugIns.
       - target: ForgeWidgets

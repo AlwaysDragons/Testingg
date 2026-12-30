@@ -27,9 +27,13 @@ struct LBQuoteBuilder: View {
     @State private var visitDate = LBQuoteBuilder.defaultVisit()
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
-    init(customer: LBQuoteCustomer?, accent: Color) {
+    /// From "Use this quote" (AI quote from photos): the lines and the AI's message instead of the defaults.
+    let prefill: LBQuotePrefill?
+
+    init(customer: LBQuoteCustomer?, accent: Color, prefill: LBQuotePrefill? = nil) {
         _customer = State(initialValue: customer)
         self.accent = accent
+        self.prefill = prefill
     }
 
     var body: some View {
@@ -48,6 +52,13 @@ struct LBQuoteBuilder: View {
                 guard !started else { return }
                 started = true
                 if let c = customer { pick(c) }
+                if let p = prefill, customer != nil {
+                    if !p.lines.isEmpty { lines = p.lines }
+                    if !p.message.isEmpty {
+                        message = p.message
+                        edited = true
+                    }
+                }
             }
             .onChange(of: lines) { _, _ in regenerate() }
             .onChange(of: includeDate) { _, _ in regenerate() }
@@ -243,6 +254,8 @@ struct LBQuoteBuilder: View {
         guard !recorded else { return }
         recorded = true
         let note = LawnBrosLogic.quoteNote(lines)
+        LBRecents.shared.touch(prefill?.recentKind ?? (c.leadId == nil ? .customer : .quote),
+                               key: prefill?.recentKey ?? c.leadId ?? c.name, name: c.name)
         Task {
             if let id = c.leadId, let lead = lb.quote(id) {
                 await lb.updateQuote(lead, status: "quoted", adminNotes: [lead.adminNotes, note].filter { !$0.isEmpty }.joined(separator: "\n"))
@@ -252,4 +265,13 @@ struct LBQuoteBuilder: View {
             }
         }
     }
+}
+
+/// What "Use this quote" hands the builder: lines at the AI's price and its drafted message (marked edited, so
+/// changing a line doesn't overwrite it; "Reset message" goes back to the standard text).
+struct LBQuotePrefill: Hashable {
+    var lines: [LBQuoteLine]
+    var message: String
+    var recentKind: LBRecentKind = .quote
+    var recentKey: String = ""
 }

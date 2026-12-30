@@ -127,6 +127,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             await focus.connect(cloud.supabase, store: store)
             await SocialNudgeStore.shared.reload(client: cloud.supabase, people: admin.people, settings: store.settings, scheduleNotification: true)
             await LBSocialStore.shared.reload(repo: cloud.supabase == nil ? nil : store.repo)   // Lawn Bros → Social (assistant context too)
+            await LBJobPhotoStore.shared.reload(repo: cloud.supabase == nil ? nil : store.repo)   // Lawn Bros job / quote photos (and their upload queue)
             if store.isEnabled(.insights) { await smart.refreshIfNeeded() }
             await smart.scheduleNudge(settings: store.settings, enabled: store.isEnabled(.nudges))
             await Self.scheduleEveryday(store)
@@ -254,6 +255,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 if tables.contains("metrics") || tables.contains("areas") { Task { await money.reload() } }
                 if tables.contains("people") || tables.contains("interactions") { Task { await admin.reload() } }
                 if tables.contains(LBSocialStore.table) || tables.isSuperset(of: LifeStore.allTables) { Task { await LBSocialStore.shared.reload(repo: store.repo) } }   // Lawn Bros → Social
+                if tables.contains(LBJobPhotoLogic.table) { Task { await LBJobPhotoStore.shared.reload(repo: store.repo) } }   // Lawn Bros job photos
             }]
             ConcertsStore.shared.attach(store: store)   // Claude Duet's concerts: reload with the app + realtime (after the hooks above)
         }
