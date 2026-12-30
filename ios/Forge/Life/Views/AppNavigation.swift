@@ -43,10 +43,10 @@ enum TabReselectAction: Equatable {
     /// Already on the first screen: scroll to the top.
     case scrollToTop
     /// Leave it (an Undo is waiting, so the screen must not be rebuilt).
-    case none
+    case stay
 
     static func decide(atRoot: Bool, pushed: Bool, busy: Bool = false) -> TabReselectAction {
-        if busy { return .none }
+        if busy { return .stay }
         return pushed || !atRoot ? .popToRoot : .scrollToTop
     }
 }

@@ -23,7 +23,7 @@ struct HomeCardView: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.Space.xxs) {
                     if wide {
                         HStack(alignment: .firstTextBaseline, spacing: DS.Space.s) {
                             Text(hero.value).font(DS.Typo.hero).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())

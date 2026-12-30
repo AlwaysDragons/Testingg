@@ -58,7 +58,7 @@ final class AppShellTests: XCTestCase {
         XCTAssertEqual(TabReselectAction.decide(atRoot: false, pushed: false), .popToRoot)
         XCTAssertEqual(TabReselectAction.decide(atRoot: true, pushed: true), .popToRoot)
         // An Undo waiting (or Home in edit mode): leave the screen as it is.
-        XCTAssertEqual(TabReselectAction.decide(atRoot: false, pushed: true, busy: true), .none)
+        XCTAssertEqual(TabReselectAction.decide(atRoot: false, pushed: true, busy: true), .stay)
     }
 
     // MARK: First-run setup

@@ -195,7 +195,7 @@ struct HomeView: View {
             }
         case .scrollToTop:
             withAnimation(DS.Motion.emphasized) { proxy.scrollTo(Self.topId, anchor: .top) }
-        case .none:
+        case .stay:
             break
         }
     }
@@ -506,7 +506,7 @@ struct TodayStrip: View {
     }
 
     private func cell(_ n: Int, _ label: String, color: Color) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: DS.Space.xxs) {
             Text("\(n)").font(DS.Typo.bodyEmphasis).monospacedDigit().contentTransition(.numericText()).foregroundStyle(n == 0 ? DS.Palette.secondary : color)
             Text(label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -531,7 +531,7 @@ struct AreaCard: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.Space.xxs) {
                     Text(hero.value).font(DS.Typo.hero).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
                     Text(hero.secondary ?? hero.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                 }
