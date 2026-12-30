@@ -14,6 +14,10 @@ struct LifeSettingsView: View {
     @State private var exportFailed = false
     @State private var lockError: String?
     @State private var search = ""
+    /// Re-tapping Settings in the tab bar goes back to the first Settings page (`TabReselects`).
+    @Environment(\.tabReselects) private var reselects
+    @State private var atRoot = true
+    @State private var stackId = 0
 
     var body: some View {
         NavigationStack {
@@ -72,7 +76,7 @@ struct LifeSettingsView: View {
                         NavigationLink { OrdersSettingsView() } label: { row("Orders and packages", "shippingbox") }
                         NavigationLink { ConcertsView() } label: { row("Concerts", "music.mic", detail: "Shows Claude Duet finds near you") }
                         Toggle(isOn: $hevyAutoApply) {
-                            VStack(alignment: .leading, spacing: 2) {
+                            VStack(alignment: .leading, spacing: DS.Space.xxs) {
                                 Text("Apply Hevy changes right away")
                                 Text("Skips Confirm for workouts and routines. Calendar and Lawn Bros still ask.")
                                     .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
@@ -85,6 +89,7 @@ struct LifeSettingsView: View {
                         DSAppearancePicker()
                         DSBackgroundStylePicker()
                         DSBackgroundAccentPicker()
+                        DSHapticsToggle()
                         Toggle(isOn: Binding(get: { model.useLbs }, set: { model.useLbs = $0 })) {
                             row("Pounds and inches", "ruler", detail: model.useLbs ? "lb, in · the assistant uses these too" : "kg, cm · the assistant uses these too")
                         }
@@ -124,8 +129,16 @@ struct LifeSettingsView: View {
             .dsScreen()
             .navigationTitle("Settings")
             .searchable(text: $search, prompt: "Search settings")
-            .onDisappear { exportURL = nil }   // the next export is fresh, never a stale file from earlier
+            .onAppear { atRoot = true }
+            .onDisappear {
+                atRoot = false
+                exportURL = nil   // the next export is fresh, never a stale file from earlier
+            }
+            .onChange(of: reselects.count(.settings)) { _, _ in
+                if TabReselectAction.decide(atRoot: atRoot, pushed: false) == .popToRoot { stackId += 1 }
+            }
         }
+        .id(stackId)
     }
 
     /// Settings pages matching the search, each opening its page.
@@ -167,6 +180,7 @@ struct LifeSettingsView: View {
                     DSAppearancePicker()
                     DSBackgroundStylePicker()
                     DSBackgroundAccentPicker()
+                    DSHapticsToggle()
                 }
                 .listRowBackground(DS.Palette.surface)
             }

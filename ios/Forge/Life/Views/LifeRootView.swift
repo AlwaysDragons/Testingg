@@ -76,18 +76,30 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
     @Environment(\.scenePhase) private var phase
 
     @State private var tab: AppTab = .home
+    /// Re-taps of the selected tab: each tab pops to its first screen or scrolls to the top.
+    @State private var reselects = TabReselects()
 
     var body: some View {
         @Bindable var chat = chat
         @Bindable var captures = captures
         @Bindable var everyday = everyday
         @Bindable var focus = focus
-        TabView(selection: $tab) {
+        // The tab bar writes the selection on every tap, also on the tab that's already selected.
+        let selection = Binding<AppTab>(get: { tab }, set: { new in
+            var selected = tab
+            var counts = reselects
+            let changed = TabReselects.tap(new, selected: &selected, reselects: &counts)
+            if changed { DS.Haptics.selection() }
+            tab = selected
+            reselects = counts
+        })
+        TabView(selection: selection) {
             HomeView().tabItem { Label("Home", systemImage: "square.grid.2x2") }.tag(AppTab.home)
             TodayView().tabItem { Label("Today", systemImage: "sun.max") }.tag(AppTab.today)
             LifeSettingsView().tabItem { Label("Settings", systemImage: "gearshape") }.tag(AppTab.settings)
         }
         .environment(\.selectTab) { t in withAnimation(DS.Motion.quick) { tab = t } }
+        .environment(\.tabReselects, reselects)
         .dsMinimizingTabBar()
         .dsAccentTint()   // buttons and links read as tappable, in the accent from Settings → Appearance
         .lawnBrosRefresh()   // Lawn Bros data + lead alerts (only when signed in)
@@ -173,6 +185,10 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             celebrations.check(model)
             Task { await Self.pushReadiness(model, store, cloud.supabase) }
         }
+        // Back online: refresh what was shown from the saved copy (reloads that overlap join the running one).
+        .onChange(of: NetworkStatus.shared.isOnline) { was, now in
+            if NetworkStatus.shouldReload(wasOnline: was, isOnline: now), store.isConnected { Task { await store.reloadAll() } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: FocusAreas.changed)) { _ in store.focusVisible = FocusAreas.visible() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name(IntentEvents.Event.dashboardChanged.rawValue))) { _ in
             Task { await store.reloadAll(); await admin.reload() }
@@ -196,6 +212,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 Task { await NotificationScheduler.shared.flushPending() }
             }]
             NotificationScheduler.shared.install()
+            NetworkStatus.shared.start()   // Home's offline line + reload when back online
             UncountedWorkouts.shared.attach(store: store, model: model)   // "Not counted" workouts: cloud sync + recount
             WatchBridge.shared.activate()
             NotificationScheduler.shared.store = store

@@ -34,7 +34,7 @@ enum SettingsSearch {
         Entry(id: .liveActivities, title: "Live Activities", symbol: "platter.filled.bottom.iphone",
               keywords: ["lock screen", "dynamic island", "shift", "packages", "route day", "next event", "focus", "workout"]),
         Entry(id: .appearance, title: "Appearance", symbol: "paintbrush",
-              keywords: ["dark mode", "light mode", "theme", "background", "accent", "color"]),
+              keywords: ["dark mode", "light mode", "theme", "background", "accent", "color", "haptics", "vibration"]),
         Entry(id: .junk, title: "Review junk", symbol: "trash", keywords: ["test", "clean up", "delete", "leads"]),
         Entry(id: .concerts, title: "Concerts", symbol: "music.mic", keywords: ["shows", "music", "claude duet", "tickets", "bands", "songs"]),
     ]

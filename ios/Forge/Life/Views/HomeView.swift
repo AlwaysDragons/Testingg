@@ -13,6 +13,7 @@ struct HomeView: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
     @Environment(EverydayStore.self) private var everyday
+    @Environment(ChatStore.self) private var chat
     @Environment(\.openURL) private var openURL
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
@@ -30,131 +31,182 @@ struct HomeView: View {
     @State private var showGallery = false
     @State private var configuring: ForgeWidgetSpec?
     @State private var widgetRoute: WidgetRoute?
+    /// Re-tapping Home in the tab bar: back to Home, or scroll to the top (`TabReselects`).
+    @Environment(\.tabReselects) private var reselects
+    /// Home itself is on screen (nothing pushed over it).
+    @State private var atRoot = true
+    /// Bumped to rebuild the stack when a re-tap must close a page that isn't in `path`.
+    @State private var stackId = 0
+    private static let topId = "home.top"
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: DS.Space.l) {
-                    if let pr = celebrations.pr {
-                        PRBanner(pr: pr) { withAnimation(DS.Motion.spring) { celebrations.pr = nil } }
-                    }
-                    if SetupCard.isNeeded(cloud: cloud, model: model) { SetupCard() }
-                    if !cloud.isSignedIn {
-                        header   // the setup card covers the rest
-                    } else if !store.hasLoaded && store.areas.isEmpty && store.lastError == nil {
-                        // First load, nothing saved yet: skeleton widgets instead of a blank screen.
-                        header
-                        VStack(spacing: WidgetMetrics.spacing) {
-                            ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 3, showsHero: true).dsCard() }
+            ScrollViewReader { proxy in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: DS.Space.l) {
+                        if let pr = celebrations.pr {
+                            PRBanner(pr: pr) { withAnimation(DS.Motion.spring) { celebrations.pr = nil } }
                         }
-                        .accessibilityLabel("Loading your dashboard")
-                    } else {
-                        // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
-                        TimelineView(.everyMinute) { context in
-                            VStack(alignment: .leading, spacing: DS.Space.l) {
-                                // Built once per redraw: the card, its facts and the Smart order all read the same tasks
-                                // (each used to rebuild them from every item and reminder).
-                                let tasks = todayTasks
-                                let top = topActions(tasks)
-                                RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
-                                             detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts(tasks), actions: top,
-                                             tomorrow: tomorrowLine, calmLine: calendarOn ? "Free the rest of today" : "Nothing urgent",
-                                             onTap: openAction)
-                                if editing {
-                                    HomeEditBar(editing: $editing) { showGallery = true }
+                        if SetupCard.isNeeded(cloud: cloud, model: model, assistantWorked: assistantWorked) { SetupCard(assistantWorked: assistantWorked) }
+                        if !cloud.isSignedIn {
+                            header   // the setup card covers the rest
+                        } else if !store.hasLoaded && store.areas.isEmpty && store.lastError == nil {
+                            // First load, nothing saved yet: skeleton widgets instead of a blank screen.
+                            header
+                            VStack(spacing: WidgetMetrics.spacing) {
+                                ForEach(0..<3, id: \.self) { _ in DSSkeleton(lines: 3, showsHero: true).dsCard() }
+                            }
+                            .accessibilityLabel("Loading your dashboard")
+                        } else {
+                            // Redrawn every minute so "25m left", progress bars and now/next roll over while Home stays open.
+                            TimelineView(.everyMinute) { context in
+                                VStack(alignment: .leading, spacing: DS.Space.l) {
+                                    // Built once per redraw: the card, its facts and the Smart order all read the same tasks
+                                    // (each used to rebuild them from every item and reminder).
+                                    let tasks = todayTasks
+                                    let top = topActions(tasks)
+                                    RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
+                                                 detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts(tasks), actions: top,
+                                                 tomorrow: tomorrowLine, calmLine: calendarOn ? "Free the rest of today" : "Nothing urgent",
+                                                 onTap: openAction)
+                                    if editing {
+                                        HomeEditBar(editing: $editing) { showGallery = true }
+                                    }
+                                    let home = homeEntries(tasks)
+                                    let wide = areaWide
+                                    let entries = home.entries
+                                    let empty = home.empty
+                                    if entries.isEmpty && !editing {
+                                        DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
+                                                     message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
+                                            .dsCard()
+                                    } else {
+                                        HomeWidgetGrid(entries: entries, editing: $editing, covered: top.reduce(into: Set<String>()) { $0.formUnion($1.covered) }, areaWide: wide, now: context.date,
+                                                       open: openRoute, configure: { configuring = $0 }) { id in areaTile(id, wide: wide) }
+                                    }
+                                    if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                                 }
-                                let home = homeEntries(tasks)
-                                let wide = areaWide
-                                let entries = home.entries
-                                let empty = home.empty
-                                if entries.isEmpty && !editing {
-                                    DSEmptyState(symbol: "square.grid.2x2", title: "Nothing on Home",
-                                                 message: "Add widgets or pin an area.", actionTitle: "Add widget") { showGallery = true }
-                                        .dsCard()
-                                } else {
-                                    HomeWidgetGrid(entries: entries, editing: $editing, covered: top.reduce(into: Set<String>()) { $0.formUnion($1.covered) }, areaWide: wide, now: context.date,
-                                                   open: openRoute, configure: { configuring = $0 }) { id in areaTile(id, wide: wide) }
-                                }
-                                if !empty.isEmpty, !editing { emptyAreasRow(empty) }
                             }
                         }
-                    }
-                    if let error = store.lastError {
-                        // Never silent: say what's shown and how old it is, with one way to retry.
-                        DSErrorState(title: "Couldn't sync",
-                                     message: store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error,
-                                     compact: true, retryTitle: "Retry") { await store.reloadAll() }
-                            .dsCard()
-                    }
-                }
-                .padding(.horizontal, DS.Space.m)
-                .padding(.bottom, DS.Space.m)
-                .background {
-                    // Long-press empty space to edit Home (like the iPhone Home Screen).
-                    Color.clear.contentShape(Rectangle())
-                        .onLongPressGesture(minimumDuration: 0.5) {
-                            guard cloud.isSignedIn, !editing else { return }
-                            DS.Haptics.selection()
-                            withAnimation(DS.Motion.spring) { editing = true }
+                        if cloud.isSignedIn, !NetworkStatus.shared.isOnline {
+                            // Offline explains a failed sync, so this line stands in for the error card.
+                            Label(NetworkStatus.offlineLine(lastSynced: store.lastSynced), systemImage: "wifi.slash")
+                                .font(DS.Typo.caption)
+                                .foregroundStyle(DS.Palette.secondary)
+                                .padding(.horizontal, DS.Space.xs)
+                                .transition(.opacity)
+                        } else if let error = store.lastError {
+                            // Never silent: say what's shown and how old it is, with one way to retry.
+                            DSErrorState(title: "Couldn't sync",
+                                         message: store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error,
+                                         compact: true, retryTitle: "Retry") { await store.reloadAll() }
+                                .dsCard()
                         }
+                    }
+                    .padding(.horizontal, DS.Space.m)
+                    .padding(.bottom, DS.Space.m)
+                    .id(Self.topId)
+                    .background {
+                        // Long-press empty space to edit Home (like the iPhone Home Screen).
+                        Color.clear.contentShape(Rectangle())
+                            .onLongPressGesture(minimumDuration: 0.5) {
+                                guard cloud.isSignedIn, !editing else { return }
+                                DS.Haptics.selection()
+                                withAnimation(DS.Motion.spring) { editing = true }
+                            }
+                    }
                 }
-            }
-            .dsScreen()
-            .duplicateLinkSync()
-            .briefingAutoRefresh()   // regenerates the briefing when an event starts/ends, something's done, or the time of day changes
-            // Undo for in-place widget actions sits right above the ask bar; ask bar + tab bar are one solid bottom area.
-            .dsBottomDock(isPresented: cloud.isSignedIn) {
-                VStack(spacing: 0) {
-                    WidgetUndoBar(undo: undo)
-                    ChatBar()
+                .dsScreen()
+                .duplicateLinkSync()
+                .briefingAutoRefresh()   // regenerates the briefing when an event starts/ends, something's done, or the time of day changes
+                // Undo for in-place widget actions sits right above the ask bar; ask bar + tab bar are one solid bottom area.
+                .dsBottomDock(isPresented: cloud.isSignedIn) {
+                    VStack(spacing: 0) {
+                        WidgetUndoBar(undo: undo)
+                        ChatBar()
+                    }
                 }
-            }
-            .environment(undo)
-            .refreshable {
-                await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
-                await store.reloadAll()
-                PaycheckStore.shared.reload()
-                await briefing.refreshIfNeeded(cloud.supabase, deviceContext: LifeTabs.deviceContext(store: store, calendar: calendar, model: model, areaLock: areaLock), force: true)
-            }
-            .navigationDestination(for: UUID.self) { id in
-                if let area = store.area(id) {
-                    if LawnBrosView.handles(area) { LawnBrosView(area: area) } else if OrdersView.handles(area) { OrdersView() } else { AreaDetailView(area: area) }   // Lawn Bros admin, Packages
+                .environment(undo)
+                .refreshable {
+                    await model.refreshAll()   // existing Hevy + Health refresh (also pushes to Supabase)
+                    await store.reloadAll()
+                    PaycheckStore.shared.reload()
+                    await briefing.refreshIfNeeded(cloud.supabase, deviceContext: LifeTabs.deviceContext(store: store, calendar: calendar, model: model, areaLock: areaLock), force: true)
                 }
-            }
-            .navigationDestination(isPresented: $showSearch) { SearchView() }
-            .navigationDestination(item: $overviewTarget) { target in
-                switch target {
-                case .reminders: RemindersView()
-                case .item(let id): if let item = store.items.first(where: { $0.id == id }) { ItemDetailView(item: item) }
-                case .person(let id): PersonDetailView(personId: id)
-                case .event(let id): EventDetailHost(eventId: id)   // the exact event, not the whole Today tab
-                case .calendar, .gym: EmptyView()
+                .navigationDestination(for: UUID.self) { id in
+                    if let area = store.area(id) {
+                        if LawnBrosView.handles(area) { LawnBrosView(area: area) } else if OrdersView.handles(area) { OrdersView() } else { AreaDetailView(area: area) }   // Lawn Bros admin, Packages
+                    }
                 }
-            }
-            .navigationDestination(item: $widgetRoute) { route in
-                switch route {
-                case .reminders: RemindersView()
-                case .lawnBros: AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) }
-                case .paycheck: PaycheckView()
-                case .people: PeopleView()
-                case .inbox: InboxView()
-                case .cloud: CloudSettingsView()
-                case .area: EmptyView()   // areas push by id (below)
+                .navigationDestination(isPresented: $showSearch) { SearchView() }
+                .navigationDestination(item: $overviewTarget) { target in
+                    switch target {
+                    case .reminders: RemindersView()
+                    case .item(let id): if let item = store.items.first(where: { $0.id == id }) { ItemDetailView(item: item) }
+                    case .person(let id): PersonDetailView(personId: id)
+                    case .event(let id): EventDetailHost(eventId: id)   // the exact event, not the whole Today tab
+                    case .calendar, .gym: EmptyView()
+                    }
                 }
+                .navigationDestination(item: $widgetRoute) { route in
+                    switch route {
+                    case .reminders: RemindersView()
+                    case .lawnBros: AdminAreaHost(name: "Lawn Bros", icon: "leaf") { LawnBrosView(area: $0) }
+                    case .paycheck: PaycheckView()
+                    case .people: PeopleView()
+                    case .inbox: InboxView()
+                    case .cloud: CloudSettingsView()
+                    case .area: EmptyView()   // areas push by id (below)
+                    }
+                }
+                .toolbar { toolbar }
+                .onChange(of: store.settings, initial: true) { _, settings in
+                    layoutStore.store = store
+                    layoutStore.adoptCloud(settings)   // another device changed Home
+                }
+                .onAppear { PaycheckStore.shared.reload() }
+                .sheet(isPresented: $showNewArea) { AreaEditor(area: nil) }
+                .sheet(isPresented: $showEditHome) { HomeEditor() }
+                .sheet(isPresented: $showGallery) { WidgetGallery() }
+                .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
+                .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
+                .onChange(of: assistantAnswered, initial: true) { _, answered in if answered { SetupProgress.markAssistantWorked() } }
+                .onAppear { atRoot = true }
+                .onDisappear { atRoot = false }
+                .onChange(of: reselects.count(.home)) { _, _ in reselected(proxy) }
             }
-            .toolbar { toolbar }
-            .onChange(of: store.settings, initial: true) { _, settings in
-                layoutStore.store = store
-                layoutStore.adoptCloud(settings)   // another device changed Home
+        }
+        .id(stackId)
+    }
+
+    /// Home re-tapped in the tab bar: close whatever is open over Home, else scroll back to the top.
+    private func reselected(_ proxy: ScrollViewProxy) {
+        let pushed = !path.isEmpty || overviewTarget != nil || widgetRoute != nil || showSearch
+        switch TabReselectAction.decide(atRoot: atRoot, pushed: pushed, busy: editing) {
+        case .popToRoot:
+            path = []
+            overviewTarget = nil
+            widgetRoute = nil
+            showSearch = false
+            // A page opened by a plain link (Inbox, People…) isn't in `path`: if Home still isn't back, rebuild the stack.
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(650))
+                if !atRoot { stackId += 1 }
             }
-            .onAppear { PaycheckStore.shared.reload() }
-            .sheet(isPresented: $showNewArea) { AreaEditor(area: nil) }
-            .sheet(isPresented: $showEditHome) { HomeEditor() }
-            .sheet(isPresented: $showGallery) { WidgetGallery() }
-            .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
-            .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
+        case .scrollToTop:
+            withAnimation(DS.Motion.emphasized) { proxy.scrollTo(Self.topId, anchor: .top) }
+        case .stay:
+            break
         }
     }
+
+    /// The assistant answered on this phone (an AI briefing or a chat reply), so it works without a key here.
+    private var assistantAnswered: Bool {
+        briefing.today != nil || chat.messages.contains { $0.role == "assistant" && !$0.isError }
+    }
+
+    /// Answered now or before (remembered, so clearing the chat doesn't bring the setup card back).
+    private var assistantWorked: Bool { assistantAnswered || SetupProgress.assistantWorked() }
 
     // MARK: Header (signed out / loading)
 
@@ -454,7 +506,7 @@ struct TodayStrip: View {
     }
 
     private func cell(_ n: Int, _ label: String, color: Color) -> some View {
-        VStack(spacing: 2) {
+        VStack(spacing: DS.Space.xxs) {
             Text("\(n)").font(DS.Typo.bodyEmphasis).monospacedDigit().contentTransition(.numericText()).foregroundStyle(n == 0 ? DS.Palette.secondary : color)
             Text(label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
         }
@@ -479,7 +531,7 @@ struct AreaCard: View {
             }
             Spacer(minLength: 0)
             HStack(alignment: .bottom) {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: DS.Space.xxs) {
                     Text(hero.value).font(DS.Typo.hero).lineLimit(1).minimumScaleFactor(0.5).contentTransition(.numericText())
                     Text(hero.secondary ?? hero.label).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(1)
                 }

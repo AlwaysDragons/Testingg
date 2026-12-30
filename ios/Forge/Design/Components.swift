@@ -174,7 +174,7 @@ struct ListRow<Trailing: View>: View {
                     .foregroundStyle(accent)
                     .frame(width: 24)
             }
-            VStack(alignment: .leading, spacing: 2) {
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
                 Text(title)
                     .font(DS.Typo.body)
                     .strikethrough(isDone)

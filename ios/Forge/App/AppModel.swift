@@ -191,11 +191,21 @@ final class AppModel {
         lastHevySync = c.lastHevySync
     }
 
+    /// The last cache write; each write waits for the one before, so an older copy never lands last.
+    @ObservationIgnored private var cacheWrite: Task<Void, Never>?
+
+    /// Encodes and writes off the main thread (a long workout history made every refresh stutter).
+    /// Same file, same contents as before.
     func saveCache() {
         guard !demoMode else { return }
         let c = Cache(workouts: workouts, templates: Array(templates.values), health: health, lastHevySync: lastHevySync)
-        if let data = try? JSONCoding.cacheEncoder.encode(c) {
-            try? data.write(to: cacheURL, options: [.atomic, .completeFileProtection])
+        let url = cacheURL
+        let previous = cacheWrite
+        cacheWrite = Task.detached(priority: .utility) {
+            await previous?.value
+            if let data = try? JSONCoding.cacheEncoder.encode(c) {
+                try? data.write(to: url, options: [.atomic, .completeFileProtection])
+            }
         }
     }
 }

@@ -600,3 +600,13 @@ Needs a real iPhone: trophy spacing at large Dynamic Type, chart tap feel on the
 - **YMCA pay**: "Paychecks" bar chart, last two paid and the next two (faded while shifts are still ahead), average of the paid ones. Same Calendar estimates; pay logic untouched.
 - Tests: `OverhaulMoneyLeadsTests` (pipeline counts / win rate, follow-up rules and texts, assistant block lines, owed list, pace / per-day / overspend, breakdown folding, yearly subscriptions, renewing-soon, pay trend).
 - No migration, no server changes, no new dependencies. Not compiled locally (no Swift toolchain here): CI is the first build.
+## Round 4: app shell and global UI (agent "ui4")
+The design system was already applied everywhere (tokens, skeletons on first load, empty/error states, Reduce Motion, labelled icon buttons; an audit found no hardcoded colors or raw animations left in shared screens). This round adds shell behavior:
+- **Haptics switch**: Settings → Appearance → Haptics (on by default). Every `DS.Haptics` call checks `DSHapticsPreference` (`appearance.haptics`), so one switch covers the whole app. Found by settings search ("haptics", "vibration").
+- **Tab bar**: re-tapping the selected tab goes back to its first screen (Home, Today, Settings). Home also scrolls to the top when already there. Switching tabs gives a light selection haptic. Today skips the re-tap while an Undo is showing; Home skips it in edit mode. `TabReselects` / `TabReselectAction` in `AppNavigation.swift`.
+- **Setup card**: the Claude-key row counts as done once the assistant has answered on this phone (AI briefing or a chat reply), since the server has its own key. It used to stay on Home forever without a phone key. `SetupProgress`, remembered in `setup.assistantWorked`.
+- **Offline**: `NetworkStatus` (NWPathMonitor, 2 s grace) shows one quiet line on Home, "Offline · showing what was saved 2 hours ago", in place of the "Couldn't sync" card. The dashboard reloads when the connection comes back.
+- **Launch/refresh smoothness**: `AppModel.saveCache` now encodes and writes the Hevy/Health cache in a detached task, each write waiting for the previous one. Same file and contents. This is a small change in protected `App/`. Cache *loading* in `AppModel.init` is unchanged (it must be ready for the first frame).
+- Spacing literals → `DS.Space.xxs` in Home, Settings, setup and components.
+- Tests: `AppShellTests` (haptics preference, settings search, tab re-tap counting and decisions, setup rules, offline line, reconnect reload).
+- Needs a real iPhone: re-tap behavior on iOS 17 vs 26 tab bars, the offline line when switching Wi-Fi/cellular. No migration, no server change.

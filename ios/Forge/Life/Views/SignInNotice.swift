@@ -12,7 +12,7 @@ struct SignInNotice: View {
             Section {
                 NavigationLink { CloudSettingsView() } label: {
                     Label {
-                        VStack(alignment: .leading, spacing: 2) {
+                        VStack(alignment: .leading, spacing: DS.Space.xxs) {
                             Text(title).font(DS.Typo.body)
                             Text(message)
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)

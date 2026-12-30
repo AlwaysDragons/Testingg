@@ -141,3 +141,22 @@ struct DSAppearancePicker: View {
         .padding(.vertical, DS.Space.xs)
     }
 }
+
+// MARK: - Haptics
+
+/// Settings row: Haptics on / off (`DSHapticsPreference`). Every `DS.Haptics` call follows it.
+struct DSHapticsToggle: View {
+    @AppStorage(DSHapticsPreference.key) private var enabled = true
+
+    var body: some View {
+        Toggle(isOn: $enabled) {
+            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                Text("Haptics").font(DS.Typo.body)
+                Text(enabled ? "Light taps when you check things off and switch options" : "Off · no vibration in Forge")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
+            }
+        }
+        .onChange(of: enabled) { _, on in if on { DS.Haptics.success() } }   // a sample when turned back on
+    }
+}
