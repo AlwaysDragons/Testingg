@@ -19,6 +19,7 @@ struct HealthOverviewSections: View {
         HealthTodaySection(signals: signals, accent: accent, inBedFallback: inBed)
         RestDayReadinessCard(accent: accent)
         RecoverySection(accent: accent)   // the one place readiness is explained in full; elsewhere it's ReadinessLinkRow
+        HealthTrendsSection(accent: accent)   // this week vs last; hidden until both weeks have readings
         FixAppleHealthSection(missing: HealthPage.missing(signals))
         Section {
             NavigationLink { MeasurementsView() } label: { ListRow(title: "Measurements", symbol: "ruler") }

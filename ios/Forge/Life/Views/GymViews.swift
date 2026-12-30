@@ -140,11 +140,17 @@ struct GymLiftDetailView: View {
     @Environment(AppModel.self) private var model
     let lift: LiftStat
     let accent: Color
+    @AppStorage("gym.liftRange") private var range: LiftChartRange = .all
+    @State private var showAll = false
 
     var body: some View {
         let lbs = model.useLbs
         let series = LiftWeightSeries.points(lift.points, lbs: lbs)
         let prDates = Set(series.filter(\.isPR).map(\.date))
+        // PR marks come from the full history; the range only narrows what the chart shows.
+        let visible = range.filter(series, date: \.date)
+        let bests = GymRecords.liftBests(title: lift.title, in: model.countedWorkouts)
+        let sessions = Array(lift.points.reversed())
         List {
             Section {
                 VStack(alignment: .leading, spacing: DS.Space.m) {
@@ -157,14 +163,43 @@ struct GymLiftDetailView: View {
                     }
                     // Top set weight per session; PR sessions in green. Tap to inspect.
                     if series.count > 1 {
-                        LiftWeightChart(points: series, unit: lbs ? "lb" : "kg", accent: accent)
+                        Picker("Range", selection: $range) {
+                            ForEach(LiftChartRange.allCases) { Text($0.rawValue).tag($0) }
+                        }
+                        .pickerStyle(.segmented)
+                        if visible.isEmpty {
+                            Text("No sessions in this range.").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                                .frame(minHeight: 60)
+                        } else {
+                            LiftWeightChart(points: visible, unit: lbs ? "lb" : "kg", accent: accent)
+                                .id(range)
+                        }
                     }
                 }
                 .padding(.vertical, DS.Space.s)
             }
             .listRowBackground(DS.Palette.surface)
+            if bests.sessions > 0 {
+                Section {
+                    if let h = bests.heaviest {
+                        recordRow("Heaviest weight", Fmt.weight(h.weightKg, lbs: lbs) + " × \(h.reps)", h.date)
+                    }
+                    if let e = bests.bestE1rm, bests.e1rmKg > 0 {
+                        recordRow("Best est. 1RM", Fmt.weight(bests.e1rmKg, lbs: lbs), e.date)
+                    }
+                    if let r = bests.mostReps {
+                        recordRow("Most reps", r.weightKg > 0 ? "\(r.reps) at " + Fmt.weight(r.weightKg, lbs: lbs) : "\(r.reps) reps", r.date)
+                    }
+                    if let d = bests.bestVolumeDate, bests.bestVolumeKg > 0 {
+                        recordRow("Best session volume", Fmt.compact(Fmt.weightValue(bests.bestVolumeKg, lbs: lbs)) + (lbs ? " lb" : " kg"), d)
+                    }
+                } header: { SectionHeader(title: "Personal records") } footer: {
+                    Text(SiriSpeech.count(bests.sessions, "session") + " logged")
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
             Section {
-                ForEach(lift.points.reversed().prefix(20)) { p in
+                ForEach(showAll ? sessions : Array(sessions.prefix(20))) { p in
                     ListRow(title: Fmt.set(p.topSet, lbs: lbs), subtitle: p.date.formatted(date: .abbreviated, time: .omitted)) {
                         if prDates.contains(p.date) {
                             RowValue(text: "PR · " + Fmt.weight(p.e1rm, lbs: lbs), color: DS.Palette.positive)
@@ -173,6 +208,10 @@ struct GymLiftDetailView: View {
                         }
                     }
                 }
+                if sessions.count > 20 && !showAll {
+                    Button("Show all \(sessions.count) sessions") { withAnimation(DS.Motion.quick) { showAll = true } }
+                        .font(DS.Typo.secondary)
+                }
             } header: { SectionHeader(title: "Top set per session") } footer: { Text("Right: estimated 1RM. PR: heaviest top set so far.") }
             .listRowBackground(DS.Palette.surface)
         }
@@ -180,6 +219,12 @@ struct GymLiftDetailView: View {
         .dsScreen()
         .navigationTitle(lift.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func recordRow(_ title: String, _ value: String, _ date: Date) -> some View {
+        ListRow(title: title, subtitle: date.formatted(date: .abbreviated, time: .omitted)) {
+            RowValue(text: value, color: DS.Palette.primary)
+        }
     }
 }
 
@@ -220,6 +265,9 @@ struct GymWorkoutDetailView: View {
 
     var body: some View {
         let lbs = model.useLbs
+        // Records and "vs last time" against earlier counted workouts (same rules as the Finish screen).
+        let history = model.countedWorkouts
+        let records = GymRecords.records(in: workout, history: history)
         List {
             Section {
                 HStack(spacing: DS.Space.l) {
@@ -228,23 +276,52 @@ struct GymWorkoutDetailView: View {
                     StatView(value: Fmt.compact(Fmt.weightValue(workout.tonnageKg, lbs: lbs)), label: lbs ? "lb lifted" : "kg lifted")
                 }
                 .padding(.vertical, DS.Space.s)
-            } footer: { Text(workout.startTime.formatted(date: .complete, time: .omitted) + " at " + ReminderDates.clock(workout.startTime)) }
+                if let d = workout.description?.trimmingCharacters(in: .whitespacesAndNewlines), !d.isEmpty {
+                    Text(d).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary)
+                }
+            } footer: {
+                Text(workout.startTime.formatted(date: .complete, time: .omitted) + " at " + ReminderDates.clock(workout.startTime)
+                     + (records.isEmpty ? "" : " · " + SiriSpeech.count(records.count, "record")))
+            }
             .listRowBackground(DS.Palette.surface)
-            ForEach(Array(workout.exercises.enumerated()), id: \.offset) { _, e in
-                Section {
-                    ForEach(Array(e.workingSets.enumerated()), id: \.offset) { i, s in
-                        ListRow(title: Fmt.set(s, lbs: lbs), subtitle: nil) {
-                            RowValue(text: "Set \(i + 1)")
-                        }
-                    }
-                } header: { SectionHeader(title: e.title) }
-                .listRowBackground(DS.Palette.surface)
+            ForEach(Array(workout.exercises.enumerated()), id: \.offset) { i, e in
+                exerciseSection(e, kinds: records[i] ?? [], history: history, lbs: lbs)
             }
         }
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle(workout.title)
         .navigationBarTitleDisplayMode(.inline)
+    }
+
+    private func exerciseSection(_ e: HevyExercise, kinds: [WorkoutLogMath.PRKind], history: [HevyWorkout], lbs: Bool) -> some View {
+        let labels = GymRecords.setLabels(e.sets)
+        let change = GymRecords.e1rmChangePct(e, before: workout.startTime, in: history, excluding: workout.id)
+        let lift = model.analysis.lifts.first { $0.title.caseInsensitiveCompare(e.title) == .orderedSame }
+        let top = e.topSet
+        return Section {
+            ForEach(Array(e.sets.enumerated()), id: \.offset) { j, s in
+                ListRow(title: Fmt.set(s, lbs: lbs), subtitle: nil) {
+                    // The heaviest-1RM set carries the record mark when the exercise set one.
+                    if !kinds.isEmpty, s.type != "warmup", let top, s == top {
+                        RowValue(text: "PR · " + labels[j], color: DS.Palette.positive)
+                    } else {
+                        RowValue(text: labels[j])
+                    }
+                }
+            }
+            if let notes = e.notes?.trimmingCharacters(in: .whitespacesAndNewlines), !notes.isEmpty {
+                Text(notes).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+            }
+            if let lift {
+                NavigationLink { GymLiftDetailView(lift: lift, accent: DS.Palette.accent) } label: {
+                    Text("Exercise history").font(DS.Typo.secondary)
+                }
+            }
+        } header: { SectionHeader(title: e.title) } footer: {
+            if let line = GymRecords.exerciseFooter(kinds: kinds, change: change) { Text(line) }
+        }
+        .listRowBackground(DS.Palette.surface)
     }
 }
 
