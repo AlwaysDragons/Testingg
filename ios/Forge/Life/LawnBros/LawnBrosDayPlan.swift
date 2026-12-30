@@ -164,3 +164,43 @@ enum LBCustomerFill {
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " · ")
     }
 }
+
+/// A finished repeat job: "Book next visit · Tue, Jan 13". The day comes from how often this customer
+/// has had this service (median gap between finished visits, 7–42 days), else 2 weeks. Opens the job
+/// editor filled in; nothing is saved until you tap Save.
+enum LBNextVisit {
+    /// Days between this customer's finished visits of `service`, or nil with fewer than two.
+    static func usualGap(_ history: [LBJob], service: String, calendar: Calendar = .current) -> Int? {
+        let days = Array(Set(history.filter { $0.status == "completed" && $0.service == service }.map(\.date))).sorted()
+            .compactMap { LawnBrosLogic.date(fromDay: $0, calendar: calendar) }
+        guard days.count >= 2 else { return nil }
+        let gaps = zip(days, days.dropFirst()).compactMap { calendar.dateComponents([.day], from: $0, to: $1).day }.filter { $0 > 0 }.sorted()
+        guard !gaps.isEmpty else { return nil }
+        let median = gaps[gaps.count / 2]
+        return min(42, max(7, median))
+    }
+
+    /// The suggested day ("YYYY-MM-DD") for the next visit after finished job `j`, or nil when it isn't a
+    /// repeat job (one-time, not a recurring service and no history) or something is already booked after it.
+    static func suggestion(for j: LBJob, jobs: [LBJob], today: String, calendar: Calendar = .current) -> String? {
+        guard j.status == "completed", !j.oneTime, !j.service.isEmpty else { return nil }
+        let key = LawnBrosLogic.customerKey(name: j.customer, phone: j.phone)
+        guard !key.isEmpty else { return nil }
+        let mine = jobs.filter { LawnBrosLogic.customerKey(name: $0.customer, phone: $0.phone) == key }
+        if mine.contains(where: { $0.isOpen && $0.date > j.date }) { return nil }   // already booked
+        let gap = usualGap(mine, service: j.service, calendar: calendar)
+            ?? (LBConst.recurringServices.contains(j.service) ? 14 : nil)
+        guard let gap else { return nil }
+        let fromJob = LawnBrosLogic.addDays(j.date, gap, calendar: calendar)
+        let tomorrow = LawnBrosLogic.addDays(today, 1, calendar: calendar)
+        return fromJob > tomorrow ? fromJob : tomorrow
+    }
+
+    /// The new job: same customer, service, address, price, time and crew on `day`, notes and costs left out.
+    static func job(after j: LBJob, on day: String) -> LBJob {
+        var n = LBJob.new(customer: j.customer, phone: j.phone, address: j.address, service: j.service,
+                          date: day, time: j.time.isEmpty ? "09:00" : j.time, price: j.priceText, assigned: j.assigned)
+        if j.duration > 0 { n.duration = j.duration }
+        return n
+    }
+}

@@ -93,6 +93,8 @@ struct LBJobSheet: View {
     @State private var showInvoice = false
     @State private var confirmDelete = false
     @State private var posting: LBSocialPrefill?
+    /// "Book next visit": the new job, shown in the editor.
+    @State private var booking: LBJob?
     @Environment(\.dismiss) private var dismiss
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
@@ -145,6 +147,18 @@ struct LBJobSheet: View {
                         } header: { SectionHeader(title: "Still owed") }
                         .listRowBackground(DS.Palette.surface)
                     }
+                    if let day = LBNextVisit.suggestion(for: j, jobs: lb.jobs, today: lb.today) {
+                        // Finished repeat job, nothing booked after it: one tap to the next visit (you still tap Save).
+                        Section {
+                            Button { booking = LBNextVisit.job(after: j, on: day) } label: {
+                                ListRow(title: "Book next visit", subtitle: LawnBrosLogic.dayLabel(day) + " · same service and price",
+                                        symbol: "calendar.badge.plus", accent: accent)
+                            }
+                            .buttonStyle(.plain)
+                            .accessibilityHint("Opens a new job filled in. Nothing is saved until you tap Save.")
+                        }
+                        .listRowBackground(DS.Palette.surface)
+                    }
                     LBJobPhotosSection(job: j, accent: accent)   // before / after photos (LawnBrosJobPhotoViews)
                     if j.status == "completed", let draft = socialPrefill(j) {
                         Section {
@@ -167,6 +181,7 @@ struct LBJobSheet: View {
                 .lbPaidPrompt()   // "Paid?" after setting Completed
                 .onAppear { LBRecents.shared.touch(.job, key: j.id, name: j.customer) }
                 .sheet(item: $editing) { LBJobEditor(job: $0, isNew: false).tint(accent) }
+                .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
                 .sheet(isPresented: $showRepeat) { LBRepeatSheet(job: j).tint(accent) }
                 .sheet(isPresented: $showInvoice) { LBInvoiceSheet(jobId: j.id, accent: accent).tint(accent) }
                 .sheet(item: $posting) { LBSocialAddSheet(prefill: $0).tint(accent) }
@@ -222,7 +237,7 @@ struct LBJobEditor: View {
             Form {
                 Section {
                     TextField("Customer", text: $customer).textContentType(.name)
-                    if isNew && !picked {
+                    if isNew && !picked && job.customer.isEmpty {
                         // Someone you've worked for: one tap fills phone, address, usual service and last price.
                         ForEach(LBCustomerFill.suggestions(customer, customers: lb.customers)) { c in
                             Button { use(c) } label: {

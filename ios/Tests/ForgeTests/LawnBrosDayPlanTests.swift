@@ -128,4 +128,41 @@ final class LawnBrosDayPlanTests: XCTestCase {
         XCTAssertEqual(f, LBCustomerFill.Fill(phone: "(205) 555-0142", address: "12 Oak St, Hoover", service: "Lawn Mowing", price: "45"))
         XCTAssertEqual(LBCustomerFill.summary(c, now: at(12), calendar: cal), "Lawn Mowing $45 · 12 Oak St · last " + LawnBrosLogic.dayLabel("2026-11-01", now: at(12), calendar: cal))
     }
+
+    // MARK: Book next visit
+
+    func testUsualGapIsTheMedianClamped() {
+        let h = [cjob("a", "Ann", date: "2026-10-01"), cjob("b", "Ann", date: "2026-10-15"), cjob("c", "Ann", date: "2026-10-29"),
+                 cjob("d", "Ann", date: "2026-11-26")]
+        XCTAssertEqual(LBNextVisit.usualGap(h, service: "Lawn Mowing", calendar: cal), 14)
+        XCTAssertNil(LBNextVisit.usualGap(Array(h.prefix(1)), service: "Lawn Mowing", calendar: cal))
+        XCTAssertEqual(LBNextVisit.usualGap([cjob("a", "Ann", date: "2026-10-01"), cjob("b", "Ann", date: "2026-10-03")], service: "Lawn Mowing", calendar: cal), 7)
+        XCTAssertEqual(LBNextVisit.usualGap([cjob("a", "Ann", date: "2026-06-01"), cjob("b", "Ann", date: "2026-10-03")], service: "Lawn Mowing", calendar: cal), 42)
+    }
+
+    func testSuggestionSkipsOneTimeAndAlreadyBooked() {
+        let done = cjob("a", "Ann", date: "2026-12-28")
+        XCTAssertEqual(LBNextVisit.suggestion(for: done, jobs: [done], today: today, calendar: cal), "2027-01-11")   // mowing: 2 weeks
+        let booked = cjob("b", "Ann", date: "2027-01-08", status: "scheduled")
+        XCTAssertNil(LBNextVisit.suggestion(for: done, jobs: [done, booked], today: today, calendar: cal))
+        var once = done; once.oneTime = true
+        XCTAssertNil(LBNextVisit.suggestion(for: once, jobs: [once], today: today, calendar: cal))
+        let wash = cjob("w", "Ann", date: "2026-12-28", service: "Pressure Washing")
+        XCTAssertNil(LBNextVisit.suggestion(for: wash, jobs: [wash], today: today, calendar: cal))        // not a repeat service
+        XCTAssertNil(LBNextVisit.suggestion(for: booked, jobs: [booked], today: today, calendar: cal))    // not finished
+        let old = cjob("o", "Ann", date: "2026-11-01")
+        XCTAssertEqual(LBNextVisit.suggestion(for: old, jobs: [old], today: today, calendar: cal), "2026-12-31")   // never in the past
+    }
+
+    func testNextVisitJobKeepsCustomerServicePriceAndTime() {
+        var j = cjob("a", "Ann Smith", date: "2026-12-28")
+        j.time = "10:30"; j.assigned = ["braden"]; j.duration = 45; j.notes = "gate 1234"
+        let n = LBNextVisit.job(after: j, on: "2027-01-11")
+        XCTAssertNotEqual(n.id, j.id)
+        XCTAssertEqual([n.customer, n.phone, n.address, n.service, n.priceText, n.time, n.date, n.status],
+                       ["Ann Smith", "(205) 555-0142", "12 Oak St, Hoover", "Lawn Mowing", "45", "10:30", "2027-01-11", "scheduled"])
+        XCTAssertEqual(n.assigned, ["braden"])
+        XCTAssertEqual(n.duration, 45)
+        XCTAssertEqual(n.notes, "")
+    }
 }
