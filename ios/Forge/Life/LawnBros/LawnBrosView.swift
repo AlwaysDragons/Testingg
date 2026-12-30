@@ -12,6 +12,8 @@ struct LawnBrosView: View {
     @State private var showArea = false
     @State private var showJunk = false
     @State private var showSeasonReview = false
+    /// The quick before / after camera (LawnBrosJobPhotoViews).
+    @State private var camera: LBCameraMode?
 
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
     private var accent: Color { DS.Palette.area(for: area) }
@@ -57,6 +59,9 @@ struct LawnBrosView: View {
             if !lb.hasData && lb.sync == .loading {
                 Section { ProgressView("Loading Lawn Bros").frame(maxWidth: .infinity) }.listRowBackground(DS.Palette.surface)
             } else {
+                if tab == .leads || tab == .jobs || tab == .customers {
+                    LBRecentSection(query: query, open: open)   // Recent people, or matches from every list (LawnBrosRecentViews)
+                }
                 switch tab {
                 case .today: LBTodaySections(accent: accent, tab: $tab, open: open)
                 case .leads: LBLeadsSections(query: query, accent: accent, open: open)
@@ -78,6 +83,7 @@ struct LawnBrosView: View {
                     Button("New job", systemImage: "calendar.badge.plus") { open(.editJob(LBJob.new(date: LawnBrosLogic.addDays(lb.today, 0), assigned: [lb.who.isEmpty ? "raoul" : lb.who]), isNew: true)) }
                     Button("Add lead", systemImage: "person.badge.plus") { open(.addLead) }
                     Button("Send a quote", systemImage: "dollarsign") { open(.sendQuote(nil)) }
+                    Button("Before / after photos", systemImage: "camera") { camera = .job(LBJobPhotoLogic.defaultJob(lb.jobs, today: lb.today)) }
                     Button("Route day", systemImage: "map") { open(.routeDay) }
                     Button("Log social post", systemImage: "megaphone") { open(.addSocialPost) }
                 } label: { Image(systemName: "plus").fontWeight(DS.symbolWeight) }
@@ -85,6 +91,7 @@ struct LawnBrosView: View {
             }
             ToolbarItem(placement: .topBarTrailing) {
                 Menu {
+                    Button("Job photos", systemImage: "photo.on.rectangle") { open(.jobPhotos) }
                     Button("Reviews", systemImage: "star") { open(.reviews) }
                     Button("Availability", systemImage: "person.crop.circle.badge.checkmark") { open(.availability) }
                     Button("Clean up leads", systemImage: "checklist.unchecked") { open(.cleanupLeads) }
@@ -99,7 +106,10 @@ struct LawnBrosView: View {
             }
         }
         .confirmationDialog("Sign out of Lawn Bros on this phone?", isPresented: $confirmSignOut, titleVisibility: .visible) {
-            Button("Sign out", role: .destructive) { Task { await lb.signOut() } }
+            Button("Sign out", role: .destructive) {
+                LBRecents.shared.clear()   // the Recent row is per sign-in
+                Task { await lb.signOut() }
+            }
         } message: {
             if !lb.pending.isEmpty {
                 Text("Not on the sheet yet: \(SiriSpeech.count(lb.pending.count, "change")). Signing out now loses them. Get signal and wait for “Synced” first.")
@@ -108,6 +118,7 @@ struct LawnBrosView: View {
         .sheet(item: $sheet) { s in
             LBSheetView(sheet: s, accent: accent).tint(accent)
         }
+        .fullScreenCover(item: $camera) { LBJobCameraFlow(mode: $0) }
     }
 
     private func open(_ s: LBSheet) { sheet = s }
@@ -137,6 +148,8 @@ enum LBSheet: Identifiable {
     /// Lawn Bros → Social: one logged post, or log a new one (LawnBrosSocialViews).
     case socialPost(UUID)
     case addSocialPost
+    /// Before / after and quote photos by job (LawnBrosJobPhotoViews).
+    case jobPhotos
 
     var id: String {
         switch self {
@@ -154,6 +167,7 @@ enum LBSheet: Identifiable {
         case .routeDay: return "routeDay"
         case .socialPost(let i): return "social:" + i.uuidString
         case .addSocialPost: return "addSocialPost"
+        case .jobPhotos: return "jobPhotos"
         }
     }
 }
@@ -178,6 +192,7 @@ struct LBSheetView: View {
         case .routeDay: LBRouteDaySheet(accent: accent)
         case .socialPost(let i): LBSocialPostSheet(postId: i, accent: accent)
         case .addSocialPost: LBSocialAddSheet()
+        case .jobPhotos: LBJobPhotosSheet(accent: accent)
         }
     }
 }
