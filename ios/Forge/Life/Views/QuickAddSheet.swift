@@ -27,6 +27,10 @@ struct QuickAddSheet: View {
     @State private var dateOnlyPick = false
     @State private var dateTouched = false
     @State private var categoryPick: String?
+    @State private var repeatPick: String?
+    @State private var repeatTouched = false
+    /// The parse of `text`, refreshed when the text changes (not on every redraw: the preview reads it ~10 times).
+    @State private var parsed: QuickAddDraft?
 
     /// What a save created, so Undo can remove exactly that.
     enum Created: Equatable {
@@ -43,7 +47,18 @@ struct QuickAddSheet: View {
 
     // MARK: Derived preview
 
-    private var parsed: QuickAddDraft? { QuickAddParser.parse(text) }
+    /// The repeat rule to save: typed ("every Monday") unless changed in the preview.
+    private var repeatRule: String? {
+        guard kind.usesDate else { return nil }
+        return repeatTouched ? repeatPick : parsed?.repeatRule
+    }
+
+    private var priority: Int { kind == .task ? (parsed?.priority ?? 0) : 0 }
+
+    private static let repeatChoices: [(String, String)] = [
+        ("", "Never"), ("FREQ=DAILY", "Every day"), (SimpleRRule(freq: .weekly, byDay: [2, 3, 4, 5, 6]).string, "Weekdays"),
+        ("FREQ=WEEKLY", "Every week"), ("FREQ=MONTHLY", "Every month"), ("FREQ=YEARLY", "Every year"),
+    ]
 
     private var kindOptions: [QuickAddKind] {
         var k: [QuickAddKind] = []
@@ -117,10 +132,11 @@ struct QuickAddSheet: View {
         switch kind {
         case .reminder:
             let when = date.map { QuickAddParser.whenLabel($0, dateOnly: dateOnly) } ?? "Pick a time"
-            return [when, areaName].compactMap { $0 }.joined(separator: " · ")
+            return [when, SimpleRRule(repeatRule)?.label, areaName].compactMap { $0 }.joined(separator: " · ")
         case .task:
             let due = date.map { "Due " + QuickAddParser.whenLabel($0, dateOnly: dateOnly) }
-            return [areaName ?? "Pick an area", due].compactMap { $0 }.joined(separator: " · ")
+            return [areaName ?? "Pick an area", due, SimpleRRule(repeatRule)?.label, QuickAddParser.priorityLabel(priority)]
+                .compactMap { $0 }.joined(separator: " · ")
         case .note: return areaName ?? "Pick an area"
         case .workout: return areaName ?? "Pick an area"
         case .expense: return (p.amount.map(QuickAddParser.number) ?? "") + " · " + category.capitalizedFirst
@@ -157,10 +173,12 @@ struct QuickAddSheet: View {
             }
             .onAppear {
                 if text.isEmpty { text = captures.prefill }
+                parsed = QuickAddParser.parse(text)
                 focused = true
             }
             .onDisappear { dictation.stop() }
             .onChange(of: text) { _, new in
+                parsed = QuickAddParser.parse(new)
                 if new.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { resetPicks() }
             }
         }
@@ -174,6 +192,8 @@ struct QuickAddSheet: View {
                     .font(DS.Typo.body)
                     .lineLimit(2...6)
                     .focused($focused)
+                    .submitLabel(.done)
+                    .onSubmit { if canSave { save() } }   // Return saves when the preview is complete
                 if let e = dictation.error { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }
             }
             .listRowBackground(DS.Palette.surface)
@@ -232,11 +252,44 @@ struct QuickAddSheet: View {
                 let start = Calendar.current.date(bySettingHour: ReminderDates.dateOnlyAlertHour, minute: 0, second: 0, of: d) ?? d
                 pickDate(timed ? start : d, dateOnly: !timed)
             }))
+            repeatRow
             if kind == .task {
                 Button("Remove due date") { datePick = nil; dateTouched = true }
             }
         } else {
+            if kind == .reminder { quickTimeChips }
             Button(kind == .reminder ? "Pick a time" : "Add a due date") { pickDate(nextHour, dateOnly: kind == .task) }
+        }
+    }
+
+    /// One tap to set a time when the text had none ("In 1 hour", "Tomorrow 9 AM", …).
+    private var quickTimeChips: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: DS.Space.s) {
+                ForEach(QuickAddParser.quickTimes(), id: \.label) { t in
+                    Button {
+                        DS.Haptics.tap()
+                        pickDate(t.date, dateOnly: false)
+                    } label: {
+                        DSChip(t.label, symbol: "clock", color: DS.Palette.accent)
+                            .frame(minHeight: DS.Layout.minTouch)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Remind " + t.label.lowercased())
+                }
+            }
+        }
+    }
+
+    /// Repeat: what was typed ("every Monday") or a common choice.
+    private var repeatRow: some View {
+        let current = repeatRule ?? ""
+        return Picker("Repeat", selection: Binding(get: { current }, set: { repeatPick = $0.isEmpty ? nil : $0; repeatTouched = true })) {
+            ForEach(Self.repeatChoices, id: \.0) { c in Text(c.1).tag(c.0) }
+            if !Self.repeatChoices.contains(where: { $0.0 == current }) {
+                Text(SimpleRRule(current)?.label ?? current).tag(current)
+            }
         }
     }
 
@@ -287,16 +340,19 @@ struct QuickAddSheet: View {
     private func resetPicks() {
         kindPick = nil; areaPick = nil; areaTouched = false
         datePick = nil; dateOnlyPick = false; dateTouched = false; categoryPick = nil
+        repeatPick = nil; repeatTouched = false
     }
 
     private func save() {
         guard canSave, let p = parsed else { return }
         dictation.stop()
         let k = kind, t = title, when = date, only = dateOnly, area = store.area(areaId), detail = detailLine
+        let rule = repeatRule, level = priority
         let source = dictation.used ? "voice" : "text"
         phase = .saving
         Task {
-            if let saved = await write(k, title: t, draft: p, when: when, dateOnly: only, area: area, detail: detail, source: source) {
+            if let saved = await write(k, title: t, draft: p, when: when, dateOnly: only, area: area, detail: detail, source: source,
+                                       repeatRule: rule, priority: level) {
                 DS.Haptics.success()
                 phase = .done(saved)
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
@@ -320,20 +376,21 @@ struct QuickAddSheet: View {
 
     /// Writes through the existing stores, then finds the new row (ids seen before vs after) for Undo.
     private func write(_ k: QuickAddKind, title t: String, draft p: QuickAddDraft, when: Date?, dateOnly only: Bool,
-                       area: Area?, detail: String, source: String) async -> Saved? {
+                       area: Area?, detail: String, source: String, repeatRule: String?, priority: Int) async -> Saved? {
         switch k {
         case .reminder:
             guard let when else { return nil }
             let at = only ? ReminderDates.dateOnly(when) : ReminderDates.keepTimed(when)
             let before = Set(store.reminders.map(\.id))
-            guard await store.createReminder(title: t, at: at, area: area) else { return nil }
+            guard await store.createReminder(title: t, at: at, area: area, repeatRule: repeatRule) else { return nil }
             let id = store.reminders.first { !before.contains($0.id) && $0.title == t }?.id
-            return Saved(headline: "Reminder added", detail: t + " · " + QuickAddParser.whenLabel(at, dateOnly: only), undo: id.map(Created.reminder))
+            let repeats = SimpleRRule(repeatRule).map { " · " + $0.label } ?? ""
+            return Saved(headline: "Reminder added", detail: t + " · " + QuickAddParser.whenLabel(at, dateOnly: only) + repeats, undo: id.map(Created.reminder))
         case .task:
             guard let area else { return nil }
             let due = when.map { only ? ReminderDates.dateOnly($0) : $0 }
             let before = Set(store.items.map(\.id))
-            guard await store.addItem(to: area, title: t, due: due) else { return nil }
+            guard await store.addItem(to: area, title: t, due: due, priority: priority, recurrence: repeatRule) else { return nil }
             let id = store.items.first { !before.contains($0.id) && $0.title == t }?.id
             return Saved(headline: "Task added to \(area.name)", detail: t, undo: id.map(Created.item))
         case .note, .workout:
