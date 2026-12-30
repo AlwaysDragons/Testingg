@@ -764,3 +764,10 @@ Pure logic in `Forge/Life/Gym/GymHealthRound8.swift`, tests `Tests/ForgeTests/Gy
 - **Measurements**: with 3+ entries, a bold "−2.5 in since you started (Oct 3)" line under the since-last change (units converted; nothing said when they can't be).
 - **Sleep week** (Health → Today): 7-night bars with the average ("7h 12m") and "4 of 7 nights at 7h 30m" (the readiness sleep need); nights at the need are full accent. Shown with 2+ nights; replaces the single sleep row unless that row is time-in-bed only.
 No migration, no server change, nothing written to Hevy. Needs a real iPhone: plate line spacing at large Dynamic Type, habit dots next to the streak chip.
+## Round 8: money, YMCA pay, Home (agent "home8")
+- **Budget editor (new)**: Money page → "Set a budget" / "Edit budget" opens a sheet for the monthly budget and per-category budgets (blank = none). Saved into the Money area's config with every other key kept (currency, lock, hero metric); warns when categories add up to more than the month. Used to be possible only through the assistant. `BudgetPlan` (Life/MoneyRound8.swift).
+- **Recent expenses (new)**: this month's newest 5 expenses (category icon, note, "Today 9:14 AM" / "Yesterday" / weekday, amount), "Show all N". Swipe → Delete asks first; long-press → Log again, Copy amount.
+- **Faster Add expense**: "Again" chips for expenses logged 2+ times in 60 days (fill amount, category, note; Save still saves) and category chips with icons (the menu stays).
+- **YMCA pay**: next paycheck shows a "Tomorrow" / "In 3 days" chip and an earned-so-far bar. Pay rules untouched (`PayCountdown`).
+- **Home**: today's date under the greeting ("Wednesday, December 30"); the late-night "First up" line still takes its place. Greeting follows the minute timeline.
+- Tests: `MoneyRound8Tests` (8), `PayCountdownTests` (2), `HomeDateLineTests` (1), run on Linux with Swift 6.0.3, all passing. SwiftUI edits not compiled here. No migration, no server change.

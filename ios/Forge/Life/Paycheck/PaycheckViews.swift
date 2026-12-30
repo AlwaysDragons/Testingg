@@ -96,6 +96,15 @@ struct PaycheckView: View {
                      secondary: (split.isFinal ? PaycheckLogic.summary(shifts: e.shifts.count, hours: e.hours)
                                  : "\(PaycheckLogic.money(split.earned)) earned · " + PaycheckLogic.statusLine(split)) + " · " + e.period.label())
             .padding(.vertical, DS.Space.s)
+            // How far off payday is, and how much of it is already earned, at a glance.
+            HStack(spacing: DS.Space.sm) {
+                DSChip(PayCountdown.text(to: e.payday, now: Date()), symbol: "calendar", color: DS.Palette.positive)
+                if !split.isFinal, let f = PayCountdown.earnedFraction(earned: split.earned, projected: split.projected) {
+                    DSProgressBar(progress: f, color: DS.Palette.positive,
+                                  accessibilityText: "\(PaycheckLogic.money(split.earned)) of \(PaycheckLogic.money(split.projected)) earned so far")
+                }
+            }
+            .listRowSeparator(.hidden)
             if let takeHome = e.takeHome, let pct = pay.settings.takeHomePercent {
                 ListRow(title: "About \(PaycheckLogic.money(takeHome)) take-home", subtitle: "At the \(pct.formatted(.number.precision(.fractionLength(0...1))))% you entered")
             }

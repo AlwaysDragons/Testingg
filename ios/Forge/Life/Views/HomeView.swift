@@ -66,7 +66,7 @@ struct HomeView: View {
                                     // (each used to rebuild them from every item and reminder).
                                     let tasks = todayTasks
                                     let top = topActions(tasks)
-                                    RightNowCard(greeting: Summaries.greeting(), note: lateNote, briefing: briefingText,
+                                    RightNowCard(greeting: Summaries.greeting(now: context.date), note: lateNote ?? HomeDateLine.text(context.date), briefing: briefingText,
                                                  detail: briefing.today?.detail, status: briefingStatus, facts: liveFacts(tasks), actions: top,
                                                  tomorrow: tomorrowLine, calmLine: calendarOn ? "Free the rest of today" : "Nothing urgent",
                                                  onTap: openAction)
@@ -218,7 +218,7 @@ struct HomeView: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: DS.Space.xs) {
             Text(Summaries.greeting()).font(DS.Typo.title)
-            if let lateNote { Text(lateNote).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+            Text(lateNote ?? HomeDateLine.text(Date())).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
         }
         .padding(.top, DS.Space.s)
     }
