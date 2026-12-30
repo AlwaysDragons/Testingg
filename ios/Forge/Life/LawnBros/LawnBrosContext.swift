@@ -112,6 +112,15 @@ enum LawnBrosContext {
         let tomorrows = LawnBrosLogic.jobs(on: tomorrow, jobs).map { job($0, day: false) }
         let later = jobs.filter { $0.isActive && $0.date > tomorrow && $0.date <= weekEnd }.sorted(by: LawnBrosLogic.byTime).map { job($0, day: true) }
         parts.append("Jobs today: " + (todays.isEmpty ? "none" : capped(todays, budget: 300, max: 8)))
+        // The Today card's numbers, so "how's my day going" / "what's next" match the screen.
+        let dayProgress = LBDayPlan.progress(jobs, today: today)
+        if dayProgress.total > 0 {
+            var line = "today so far: " + LBDayPlan.progressText(dayProgress)
+            if let next = LBDayPlan.upNext(jobs, today: today) {
+                line += "; up next [\(next.id)] " + (next.customer.isEmpty ? "job" : next.customer) + " (" + LBDayPlan.whenText(next, now: now).lowercased() + ")"
+            }
+            parts.append(line)
+        }
         parts.append("tomorrow: " + (tomorrows.isEmpty ? "none" : capped(tomorrows, budget: 240, max: 6)))
         if !later.isEmpty { parts.append("later this week: " + capped(later, budget: 300, max: 6)) }
         let overdue = LawnBrosLogic.overdueOpen(jobs, today: today).sorted(by: LawnBrosLogic.byTime)

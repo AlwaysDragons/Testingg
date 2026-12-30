@@ -27,9 +27,16 @@ struct LBJobRow: View {
             ListRow(title: job.customer.nilIfEmpty ?? "(no name)",
                     subtitle: [job.service, LawnBrosLogic.shortAddress(job.address)].filter { !$0.isEmpty }.joined(separator: " · ").nilIfEmpty,
                     symbol: Self.symbol(job.status),
-                    accent: job.status == "completed" ? DS.Palette.positive : DS.Palette.secondary,
+                    accent: job.status == "completed" ? DS.Palette.positive : (job.status == "in-progress" ? DS.Palette.warning : DS.Palette.secondary),
                     isDone: job.status == "cancelled") {
-                if job.price > 0 { RowValue(text: LawnBrosLogic.money(job.price)) }
+                VStack(alignment: .trailing, spacing: DS.Space.xxs) {
+                    if job.price > 0 { RowValue(text: LawnBrosLogic.money(job.price)) }
+                    if job.status == "in-progress" {
+                        LBBadge(text: "Working", color: DS.Palette.warning)
+                    } else if !showDay && LBDayPlan.isLate(job, now: Date()) && job.date == LawnBrosLogic.day(Date()) {
+                        LBBadge(text: "Late", color: DS.Palette.warning)
+                    }
+                }
             }
         }
         .accessibilityElement(children: .combine)
@@ -89,6 +96,7 @@ struct LBTodaySections: View {
         }
         .listRowBackground(DS.Palette.surface)
 
+        LBUpNextSection(accent: accent, open: open)   // next job today, big, with Directions / On my way / Start (LawnBrosDayPlanViews)
         LBWeatherSection(day: t, accent: accent, showUpcoming: true)   // weather check (LawnBrosWeatherViews)
         LBSocialTodayRow(tab: $tab)   // this week's social posts, when any (LawnBrosSocialViews)
         LBOwedTodayRow(tab: $tab)     // completed jobs answered "Not yet" (LawnBrosPipelineViews)
@@ -105,12 +113,12 @@ struct LBTodaySections: View {
 
         Section {
             if todays.isEmpty {
-                Text("No jobs today.").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
+                // Names the next booked job, so an empty day still says what's coming.
+                let next = LBDayPlan.nextDayJob(lb.jobs, after: t)
+                Text("No jobs today." + (next.map { " Next: " + LBDayPlan.shortWhen($0) + "." } ?? ""))
+                    .font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
             }
-            ForEach(todays) { j in
-                Button { open(.job(j.id)) } label: { LBJobRow(job: j) }.buttonStyle(.plain)
-                    .swipeActions(edge: .leading) { LBStartJobSwipe(job: j, accent: accent) }   // job timer + Live Activity
-            }
+            ForEach(todays) { j in Button { open(.job(j.id)) } label: { LBJobRow(job: j) }.buttonStyle(.plain).lbJobActions(j, accent: accent) }
         } header: { SectionHeader(title: "Today", actionTitle: "All jobs") { tab = .jobs } }
         .listRowBackground(DS.Palette.surface)
 
@@ -127,7 +135,7 @@ struct LBTodaySections: View {
 
         if !upcoming.isEmpty {
             Section {
-                ForEach(upcoming) { j in Button { open(.job(j.id)) } label: { LBJobRow(job: j, showDay: true) }.buttonStyle(.plain) }
+                ForEach(upcoming) { j in Button { open(.job(j.id)) } label: { LBJobRow(job: j, showDay: true) }.buttonStyle(.plain).lbJobActions(j, accent: accent) }
             } header: { SectionHeader(title: "Coming up") }
             .listRowBackground(DS.Palette.surface)
         }
@@ -426,11 +434,7 @@ extension LBJobsSections {
     @MainActor func jobButton(_ j: LBJob, showDay: Bool) -> some View {
         Button { open(.job(j.id)) } label: { LBJobRow(job: j, showDay: showDay) }
             .buttonStyle(.plain)
-            .swipeActions(edge: .leading) {
-                if j.status != "completed" {
-                    Button("Done", systemImage: "checkmark") { Task { await LawnBrosStore.shared.setStatus(j, "completed") } }.tint(accent)
-                }
-            }
+            .lbJobActions(j, accent: accent)   // swipe Done / Start, long-press call, texts, directions
     }
 }
 
