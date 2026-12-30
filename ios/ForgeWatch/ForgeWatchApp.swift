@@ -26,6 +26,16 @@ struct ForgeWatchApp: App {
                                     Label(g.trainedToday ? "Workout done" : g.isTrainingDay ? (g.focus.map { "\($0) day" } ?? "Gym day") : "Rest day",
                                           systemImage: "dumbbell").font(.caption2).lineLimit(1)
                                 }
+                                // Money shows nothing while it's Face ID-locked on the phone (the snapshot has no money then).
+                                if let b = WatchGlanceText.budget(s.money, at: Date()) {
+                                    Label(b, systemImage: "creditcard").font(.caption2).lineLimit(1)
+                                }
+                                if let p = WatchGlanceText.payday(s.paycheck, updated: s.updated, at: Date()) {
+                                    Label(p, systemImage: "dollarsign.circle").font(.caption2).lineLimit(1)
+                                }
+                                if let u = WatchGlanceText.updated(s.updated, at: Date()) {
+                                    Text(u).font(.caption2).foregroundStyle(.secondary)
+                                }
                             }
                         }
                     }
@@ -67,15 +77,12 @@ final class WatchModel: NSObject, WCSessionDelegate {
         apply(WCSession.default.receivedApplicationContext)
     }
 
-    /// Done today, ignoring a "done" flag from a snapshot written on an earlier day.
+    /// Done today, ignoring a "done" flag from a snapshot written on an earlier day. Same rule as the widgets
+    /// (Monday-start weeks for weekly habits, a widget tap counts until the phone rewrites the snapshot).
     func isDone(_ h: WidgetSnapshot.Habit) -> Bool {
         if done.contains(h.id) { return true }
-        // Weekly/monthly habits stay done for their whole (Monday-start) week or month.
-        let unit: Calendar.Component = h.period == "month" ? .month : h.period == "week" ? .weekOfYear : .day
-        var cal = Calendar.current
-        if unit == .weekOfYear { cal.firstWeekday = 2 }
-        guard let s = snapshot, cal.isDate(s.updated, equalTo: Date(), toGranularity: unit) else { return false }
-        return h.doneToday
+        guard let s = snapshot else { return false }
+        return h.isDone(at: Date(), snapshotUpdated: s.updated)
     }
 
     func logHabit(_ id: String) {
@@ -87,7 +94,9 @@ final class WatchModel: NSObject, WCSessionDelegate {
         send(["action": "capture", "text": text], completion: completion)
     }
 
-    func checkin(mood: Int, energy: Int) { send(["action": "checkin", "mood": mood, "energy": energy]) }
+    func checkin(mood: Int, energy: Int, completion: @escaping (Bool) -> Void = { _ in }) {
+        send(["action": "checkin", "mood": mood, "energy": energy], completion: completion)
+    }
 
     private func send(_ message: [String: Any], completion: @escaping (Bool) -> Void = { _ in }) {
         guard WCSession.default.activationState == .activated, WCSession.default.isReachable else {
@@ -134,7 +143,7 @@ struct CaptureView: View {
     var body: some View {
         VStack {
             TextField("Say or type it", text: $text)
-            Button("Save") {
+            Button(saving ? "Saving…" : "Save") {
                 saving = true
                 // Close only once the phone has it; on failure the text stays so nothing is lost.
                 model.capture(text) { ok in
@@ -156,16 +165,29 @@ struct CheckinView: View {
     let model: WatchModel
     @State private var mood = 3
     @State private var energy = 3
+    @State private var saving = false
+    @State private var failed = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         ScrollView {
             VStack(spacing: 8) {
                 Stepper("Mood \(mood)", value: $mood, in: 1...5)
+                    .accessibilityValue("\(mood) of 5")
                 Stepper("Energy \(energy)", value: $energy, in: 1...5)
-                Button("Save") {
-                    model.checkin(mood: mood, energy: energy)
-                    dismiss()
+                    .accessibilityValue("\(energy) of 5")
+                Button(saving ? "Saving…" : "Save") {
+                    saving = true
+                    // Close only once the phone has it, like Capture: a failed check-in used to vanish silently.
+                    model.checkin(mood: mood, energy: energy) { ok in
+                        saving = false
+                        failed = !ok
+                        if ok { dismiss() }
+                    }
+                }
+                .disabled(saving)
+                if failed, let status = model.status {
+                    Text(status).font(.caption2).foregroundStyle(.secondary)
                 }
             }
         }

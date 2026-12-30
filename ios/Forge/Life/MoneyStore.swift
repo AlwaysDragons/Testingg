@@ -51,21 +51,29 @@ final class MoneyStore {
         await reload()
     }
 
+    /// Bumped by every reload: a slower, older reload (a realtime change, then an expense you added) never
+    /// lands its numbers over a newer one's.
+    @ObservationIgnored private var reloadGeneration = 0
+
     func reload() async {
         guard let client else { return }
+        reloadGeneration += 1
+        let generation = reloadGeneration
         let repo = LifeRepository(client: client)
         // A failed fetch keeps what's shown instead of blanking the budget and subscriptions.
         // Results that arrive after a sign-out are dropped.
         if let s: BudgetStatus = try? await repo.rpc("ai_budget_status") {
             guard self.client === client else { return }
+            guard MoneyReloadOrder.accepts(generation, latest: reloadGeneration) else { return }
             status = s
             statusFailed = false
             WidgetBridge.updateMoney(WidgetSnapshot.Money.make(spent: s.spent, budget: s.monthlyBudget, currency: s.currency, now: Date()))
-        } else if self.client === client {
+        } else if self.client === client, MoneyReloadOrder.accepts(generation, latest: reloadGeneration) {
             // Only matters while nothing is shown: the Money page says so instead of showing $0.
             statusFailed = status == nil
         }
-        if let subs: [Subscription] = try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"]), self.client === client { subscriptions = subs }
+        if let subs: [Subscription] = try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"]), self.client === client,
+           MoneyReloadOrder.accepts(generation, latest: reloadGeneration) { subscriptions = subs }
     }
 
     @discardableResult
@@ -165,12 +173,25 @@ enum AmountText {
             let after = s[s.index(after: c)...]
             let thousands = groups.count > 2 || (after.count == 3 && !(groups.first ?? "").isEmpty && groups.first != "0")
             normalized = thousands ? s.replacingOccurrences(of: ",", with: "") : s.replacingOccurrences(of: ",", with: ".")
+        case (nil, .some):
+            // "1.200.000" (dots as thousands): only when every group after the first has three digits.
+            let groups = s.split(separator: ".", omittingEmptySubsequences: false)
+            if groups.count > 2, !(groups.first ?? "").isEmpty, groups.dropFirst().allSatisfy({ $0.count == 3 }) {
+                normalized = s.replacingOccurrences(of: ".", with: "")
+            } else {
+                normalized = s
+            }
         default:
             normalized = s
         }
         guard let v = Double(normalized), v.isFinite else { return nil }
         return negative ? -v : v
     }
+}
+
+/// Pure: only the newest reload may write what the Money page shows.
+enum MoneyReloadOrder {
+    static func accepts(_ generation: Int, latest: Int) -> Bool { generation == latest }
 }
 
 extension LifeStore {

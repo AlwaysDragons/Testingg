@@ -24,6 +24,15 @@ struct PaycheckView: View {
             } else if !hasAnyShift {
                 Section { noShiftsState }.listRowBackground(DS.Palette.surface)
             } else {
+                if let hint = PayHint.unmatched(pay.unmatchedCount, settings: pay.settings) {
+                    Section {
+                        Button { showSettings = true } label: {
+                            ListRow(title: hint, subtitle: "Add a word from their titles, or count them as a job", symbol: "questionmark.circle")
+                        }
+                        .accessibilityHint("Opens pay settings")
+                    }
+                    .listRowBackground(DS.Palette.surface)
+                }
                 if let next = pay.next { nextSection(next) }
                 if let following = pay.following { followingSection(following) }
                 // Last two paid and the next two (projected ones faded), same Calendar estimates.
@@ -201,6 +210,9 @@ struct PaycheckSettingsSheet: View {
     @State private var draft = PaycheckStore.shared.settings
     /// Keyword fields' raw text by job id (unset = the saved keywords).
     @State private var keywordText: [String: String] = [:]
+    /// Rate fields' raw text by job id. Plain text, parsed on Save: a currency-formatted field only commits
+    /// when it loses focus, so a rate typed just before tapping Save used to be dropped.
+    @State private var rateText: [String: String] = [:]
     @State private var takeHomeText = PaycheckStore.shared.settings.takeHomePercent.map { $0.formatted(.number.precision(.fractionLength(0...1))) } ?? ""
 
     var body: some View {
@@ -212,9 +224,14 @@ struct PaycheckSettingsSheet: View {
                         HStack {
                             Text("Hourly rate")
                             Spacer()
-                            TextField("Rate", value: $job.rate, format: .currency(code: "USD"))
+                            Text("$").foregroundStyle(DS.Palette.secondary)
+                            TextField("Rate", text: Binding(
+                                get: { rateText[job.id] ?? PayRateText.field(job.rate) },
+                                set: { rateText[job.id] = $0 }))
                                 .keyboardType(.decimalPad)
                                 .multilineTextAlignment(.trailing)
+                                .frame(maxWidth: 120)
+                                .accessibilityLabel("Hourly rate in dollars")
                         }
                         // Edited as free text (so typing a comma isn't eaten), parsed on Save.
                         TextField("Keywords, comma separated", text: Binding(
@@ -275,6 +292,7 @@ struct PaycheckSettingsSheet: View {
                     Button("Reset to YMCA defaults", role: .destructive) {
                         draft = PaySettings()
                         keywordText = [:]
+                        rateText = [:]
                         takeHomeText = ""
                     }
                 }
@@ -286,11 +304,12 @@ struct PaycheckSettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
                         var s = draft
-                        let pct = Double(takeHomeText.replacingOccurrences(of: ",", with: ".").trimmingCharacters(in: .whitespaces))
+                        // "85", "85%", "85,5": the same reading as every other amount in the app.
+                        let pct = AmountText.number(takeHomeText.replacingOccurrences(of: "%", with: ""))
                         s.takeHomePercent = pct.flatMap { $0 > 0 && $0 <= 100 ? $0 : nil }
                         s.jobs = s.jobs.map { job in
                             var j = job
-                            j.rate = max(0, j.rate)
+                            j.rate = PayRateText.parse(rateText[job.id], current: job.rate)
                             if let text = keywordText[job.id] { j.keywords = Self.keywords(text) }
                             return j
                         }

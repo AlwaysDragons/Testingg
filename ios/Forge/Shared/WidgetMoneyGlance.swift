@@ -129,3 +129,44 @@ enum PaycheckSiriText {
         return line
     }
 }
+
+/// The Apple Watch's money and freshness lines, from the same snapshot as the widgets. Pure.
+enum WatchGlanceText {
+    /// "Budget: $412 left" for this month only (nil without a budget, while Money is locked, or last month's).
+    static func budget(_ m: WidgetSnapshot.Money?, at date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+        guard let m, m.isCurrent(at: date, calendar: calendar), m.budget != nil else { return nil }
+        return "Budget: " + MoneyGlanceText.headline(m, locale: locale)
+    }
+
+    /// "Payday today ~$413", "Payday Fri ~$413", "Payday Jan 15 ~$413". Nil once the payday is past,
+    /// with nothing to pay, or from a day-old snapshot.
+    static func payday(_ p: WidgetSnapshot.Paycheck?, updated: Date, at date: Date, calendar: Calendar = .current, locale: Locale = .current) -> String? {
+        guard let p, p.gross > 0, date.timeIntervalSince(updated) <= 24 * 60 * 60 else { return nil }
+        let today = calendar.startOfDay(for: date)
+        let day = calendar.startOfDay(for: p.date)
+        guard day >= today, let days = calendar.dateComponents([.day], from: today, to: day).day else { return nil }
+        let when: String
+        switch days {
+        case 0: when = "today"
+        case 1: when = "tomorrow"
+        default:
+            let f = DateFormatter()
+            f.locale = locale
+            f.calendar = calendar
+            f.timeZone = calendar.timeZone
+            f.setLocalizedDateFormatFromTemplate(days < 7 ? "EEE" : "MMMd")
+            when = f.string(from: p.date)
+        }
+        return "Payday \(when) ~" + MoneyGlanceText.amount(p.gross, "USD", locale: locale)
+    }
+
+    /// "Updated 3 hr ago" once the snapshot is an hour old (the phone hasn't sent a newer one); nil before.
+    static func updated(_ updated: Date, at date: Date) -> String? {
+        let age = date.timeIntervalSince(updated)
+        guard age >= 60 * 60 else { return nil }
+        let hours = Int(age / 3600)
+        if hours < 24 { return "Updated \(hours) hr ago" }
+        let days = hours / 24
+        return days == 1 ? "Updated yesterday" : "Updated \(days) days ago"
+    }
+}

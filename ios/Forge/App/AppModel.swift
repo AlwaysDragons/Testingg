@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import UIKit
 
 @Observable
 @MainActor
@@ -52,7 +53,13 @@ final class AppModel {
         hevyKey = Keychain.get("hevy")
         claudeKey = Keychain.get("claude")
         loadCache()
-        if workouts.isEmpty && health.isEmpty && hevyKey.isEmpty { loadDemo() }
+        if cacheLocked {
+            // Launched in the background while the iPhone is locked (a reminder's Done button, the briefing
+            // refresh): the cache is protected until unlock. Read it then; never show demo data over it.
+            watchForUnlock()
+        } else if workouts.isEmpty && health.isEmpty && hevyKey.isEmpty {
+            loadDemo()
+        }
         recompute()
     }
 
@@ -182,13 +189,57 @@ final class AppModel {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("forge-cache.json")
     }
 
+    /// The cache file is there but couldn't be read yet (protected until the first unlock after launch).
+    /// While true, `saveCache` writes nothing, so a partial copy never replaces the real one.
+    @ObservationIgnored private(set) var cacheLocked = false
+    @ObservationIgnored private var unlockObserver: NSObjectProtocol?
+
     private func loadCache() {
-        guard let data = try? Data(contentsOf: cacheURL),
-              let c = try? JSONCoding.cacheDecoder.decode(Cache.self, from: data) else { return }
+        let url = cacheURL
+        guard let data = try? Data(contentsOf: url) else {
+            // There but unreadable: almost always the lock (the file is protected until unlock).
+            // `UIApplication.shared` isn't touched here: this runs while the app is still being created.
+            cacheLocked = FileManager.default.fileExists(atPath: url.path)
+            return
+        }
+        guard let c = try? JSONCoding.cacheDecoder.decode(Cache.self, from: data) else { return }
         workouts = c.workouts
         templates = Dictionary(c.templates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         health = c.health
         lastHevySync = c.lastHevySync
+    }
+
+    private func watchForUnlock() {
+        unlockObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.protectedDataDidBecomeAvailableNotification, object: nil, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.cacheUnlocked() }
+        }
+        // Already unlocked (the file was unreadable for another reason): settle it once launch is done.
+        Task { @MainActor [weak self] in
+            if UIApplication.shared.isProtectedDataAvailable { self?.cacheUnlocked() }
+        }
+    }
+
+    /// After a locked launch, once the iPhone is unlocked: fill in whatever a sync hasn't already brought in.
+    private func cacheUnlocked() {
+        guard cacheLocked else { return }
+        let read = (try? Data(contentsOf: cacheURL)).flatMap { try? JSONCoding.cacheDecoder.decode(Cache.self, from: $0) }
+        // Still locked (the notification came early): wait for the next one.
+        if read == nil, !UIApplication.shared.isProtectedDataAvailable { return }
+        cacheLocked = false
+        if let o = unlockObserver { NotificationCenter.default.removeObserver(o) }
+        unlockObserver = nil
+        if let c = read {
+            if workouts.isEmpty {
+                workouts = c.workouts
+                if templates.isEmpty { templates = Dictionary(c.templates.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a }) }
+                lastHevySync = lastHevySync ?? c.lastHevySync
+            }
+            if health.isEmpty { health = c.health }
+        } else if workouts.isEmpty && health.isEmpty && hevyKey.isEmpty {
+            loadDemo()
+        }
+        recompute()
     }
 
     /// The last cache write; each write waits for the one before, so an older copy never lands last.
@@ -197,7 +248,7 @@ final class AppModel {
     /// Encodes and writes off the main thread (a long workout history made every refresh stutter).
     /// Same file, same contents as before.
     func saveCache() {
-        guard !demoMode else { return }
+        guard !demoMode, !cacheLocked else { return }
         let c = Cache(workouts: workouts, templates: Array(templates.values), health: health, lastHevySync: lastHevySync)
         let url = cacheURL
         let previous = cacheWrite

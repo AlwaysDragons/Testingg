@@ -353,3 +353,30 @@ enum PaycheckLogic {
         "\(shifts) \(shifts == 1 ? "shift" : "shifts") · \(hoursText(hours))"
     }
 }
+
+/// Pure: the "didn't match" hint on the YMCA pay screen.
+enum PayHint {
+    /// "2 events in your shifts calendar don't match a job". Only with a shifts calendar chosen and no
+    /// "other events count as" job: across every calendar, most events aren't shifts at all.
+    static func unmatched(_ count: Int, settings: PaySettings) -> String? {
+        guard count > 0, settings.calendarId != nil, settings.fallbackJobId == nil else { return nil }
+        return count == 1 ? "1 event in your shifts calendar doesn't match a job"
+                          : "\(count) events in your shifts calendar don't match a job"
+    }
+}
+
+/// Pure: the hourly-rate field's text.
+enum PayRateText {
+    /// "14.85", "12" (no currency sign: the field shows "$" beside it).
+    static func field(_ rate: Double) -> String {
+        rate.formatted(.number.precision(.fractionLength(0...2)).grouping(.never).locale(Locale(identifier: "en_US_POSIX")))
+    }
+
+    /// The typed rate ("14.85", "$15", "14,85"); the current rate when the field wasn't touched or
+    /// can't be read. Never below zero.
+    static func parse(_ text: String?, current: Double) -> Double {
+        guard let text else { return max(0, current) }
+        guard let v = AmountText.number(text) else { return max(0, current) }
+        return max(0, v)
+    }
+}
