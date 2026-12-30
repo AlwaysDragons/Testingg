@@ -255,6 +255,8 @@ struct LBQuoteCustomer: Hashable, Sendable {
     var services: String = ""
     /// Set when the quote is for a website lead (its status becomes Quoted).
     var leadId: String? = nil
+    /// Set when the quote is for a Nextdoor lead (its key): sending marks that lead Quoted instead of adding a new one.
+    var nextdoorKey: String? = nil
 }
 
 /// The fixed lists the web admin uses.

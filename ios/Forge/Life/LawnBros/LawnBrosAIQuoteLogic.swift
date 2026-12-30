@@ -56,7 +56,8 @@ struct LBQuoteSubjectInfo: Hashable, Sendable {
 
     /// For the quote builder: a website lead keeps its id, so sending marks it Quoted (the existing path).
     var quoteCustomer: LBQuoteCustomer {
-        LBQuoteCustomer(name: name, phone: phone, address: address, services: services, leadId: source == .website ? ref : nil)
+        LBQuoteCustomer(name: name, phone: phone, address: address, services: services, leadId: source == .website ? ref : nil,
+                        nextdoorKey: source == .nextdoor ? ref : nil)
     }
 }
 

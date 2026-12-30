@@ -51,7 +51,7 @@ final class LBSocialStore {
 
     /// Manual "+": a post or idea typed in the app (the tasks log theirs through MCP).
     func add(platform: LBSocialPlatform, status: LBSocialStatus, title: String, caption: String, postUrl: String,
-             scheduledFor: Date?, notes: String) async -> Bool {
+             scheduledFor: Date?, notes: String, photoIds: [UUID] = []) async -> Bool {
         guard let repo else { return false }
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let c = caption.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -66,7 +66,15 @@ final class LBSocialStore {
             "task_name": .string("Added in Forge"),
         ]
         do {
-            let saved: LBSocialPost = try await repo.insert(Self.table, row)
+            var withPhotos = row
+            if !photoIds.isEmpty { withPhotos["photo_ids"] = .array(photoIds.map { .string($0.uuidString.lowercased()) }) }
+            let saved: LBSocialPost
+            do {
+                saved = try await repo.insert(Self.table, withPhotos)
+            } catch where !photoIds.isEmpty && !ChatStore.isCancellation(error) {
+                // Before migration 39 the table has no photo_ids column: save the post without its pictures.
+                saved = try await repo.insert(Self.table, row)
+            }
             posts.insert(saved, at: 0)
             return true
         } catch {

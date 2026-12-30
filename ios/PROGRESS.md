@@ -723,3 +723,10 @@ Tests in `Tests/ForgeTests/GymHealthRound7Tests.swift` (Snap food and mini-bar p
 - **Mini-bar VoiceOver**: reads the workout, sets logged and rest left ("Legs, 4 sets logged, rest 45 s left").
 - **Snap food → Logged**: after logging, a short "Logged" screen shows the meal and today's totals ("Today: 1,940 of 2,400 kcal · 127 of 140 g protein"), announced to VoiceOver, then closes on its own (or Done). Totals are what was logged before the meal plus the meal's own numbers, taken before the first write, so a failed reload or a retry can't drop or double it (`MealLoggedSummary`).
 No migration, no server change, nothing written to Hevy. Not touched: one-tap set logging, rest timer, minimize/resume, weight-suggestion rules, HealthKitManager. Needs a real iPhone: routine list pop timing under the live screen, Logged screen at large Dynamic Type.
+## Round 7: Lawn Bros journeys (lead → quote → won → job → paid → post)
+- **AI quote for a Nextdoor lead**: texting it used to add a second (website) lead for the same person; it now marks that Nextdoor lead Quoted, and "Book it" marks it Won (`LBQuoteCustomer.nextdoorKey`).
+- **Quote to someone new**: the lead it saves is now really marked Quoted (the footer already said so); phone saved formatted.
+- **Nextdoor "Book a job"** marked the lead Won before the job was saved (Cancel left it Won); now only after Save.
+- **Won with nothing booked**: lead sheets show one "Book the job" button. Website "Book a job" fills in the price you quoted (latest "Quoted $X" in the notes).
+- **Job sheet**: "Still owed" row with Paid: Cash / Venmo when it was answered Not yet; a finished job with uploaded photos offers "Log a social post with these photos" (idea in Social, before/after first, caption without name/address/price; nothing posted; saves without pictures if migration 39 isn't applied).
+- Pure rules in `LawnBrosJourney.swift`; tests `LawnBrosJourneyTests` (6, pass on Linux Swift 6.0.3). SwiftUI not compiled here. No migration, no server or Sheet changes.

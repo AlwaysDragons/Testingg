@@ -228,7 +228,8 @@ struct LBQuoteBuilder: View {
                 }
             } header: { SectionHeader(title: "Text message") } footer: {
                 Text(c.leadId != nil ? "Texting opens Messages (you press send) and marks this lead Quoted with the price in its notes."
-                                     : "Texting opens Messages (you press send) and saves this as a lead marked Quoted so you can follow up.")
+                     : c.nextdoorKey != nil ? "Texting opens Messages (you press send) and marks this Nextdoor lead Quoted."
+                     : "Texting opens Messages (you press send) and saves this as a lead marked Quoted so you can follow up.")
             }
             .listRowBackground(DS.Palette.surface)
         }
@@ -236,6 +237,15 @@ struct LBQuoteBuilder: View {
 
     /// After "Book it" is saved: the website lead this quote is for becomes Won (booked).
     private func bookedLeadAction() -> (() -> Void)? {
+        if let key = customer?.nextdoorKey, customer?.leadId == nil {
+            return {
+                Task { @MainActor in
+                    if let lead = LawnBrosStore.shared.lead(key), lead.status != "booked" {
+                        await LawnBrosStore.shared.setLeadStatus(lead, "booked")
+                    }
+                }
+            }
+        }
         guard let id = customer?.leadId else { return nil }
         return {
             Task { @MainActor in
@@ -262,9 +272,12 @@ struct LBQuoteBuilder: View {
         Task {
             if let id = c.leadId, let lead = lb.quote(id) {
                 await lb.updateQuote(lead, status: "quoted", adminNotes: [lead.adminNotes, note].filter { !$0.isEmpty }.joined(separator: "\n"))
+            } else if let key = c.nextdoorKey, let lead = lb.lead(key) {
+                // A Nextdoor lead (AI quote from its photos): mark it Quoted, don't add a second lead for the same person.
+                if lb.stage(lead) != .won { await lb.setStage(lead, .quoted) }
             } else {
                 _ = await lb.addLead(name: c.name, phone: c.phone, address: c.address, services: lines.map(\.name).joined(separator: ", "),
-                                     notes: "[Quote sent from admin] " + note)
+                                     notes: "[Quote sent from admin] " + note, status: "quoted")
             }
         }
     }
