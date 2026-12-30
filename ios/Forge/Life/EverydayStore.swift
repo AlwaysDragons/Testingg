@@ -145,7 +145,22 @@ final class EverydayStore {
             return false
         }
         await reload()
+        // Today's alert for this check-in is no longer needed, nor its banner.
+        if let last = Self.lastSchedule {
+            await Self.scheduleNotifications(settings: last.settings, checkins: last.checkins, review: last.review)
+        }
+        await NotificationScheduler.shared.removeDelivered(prefix: "checkin.\(type)")
         return true
+    }
+
+    /// The last arguments `scheduleNotifications` ran with, so a new check-in can reschedule its alerts.
+    private static var lastSchedule: (settings: UserSettings?, checkins: Bool, review: Bool)?
+    /// A notification tap asks for a specific check-in (the morning banner opened in the afternoon is still the morning one).
+    var requestedCheckinType: String?
+
+    func openCheckin(fromNotification id: String) {
+        requestedCheckinType = CheckinAlertPlan.type(fromNotificationId: id)
+        showCheckin = true
     }
 
     // MARK: Weekly review (cached per week)
@@ -221,16 +236,25 @@ final class EverydayStore {
     // MARK: Notifications
 
     /// Daily check-in reminders and the Sunday review, when enabled.
+    /// Check-ins are one-shot alerts for the next few days (`CheckinAlertPlan`), skipping today's once it's done.
     static func scheduleNotifications(settings: UserSettings?, checkins: Bool, review: Bool) async {
+        lastSchedule = (settings, checkins, review)
         let n = NotificationScheduler.shared
         let on = settings?.notificationsEnabled ?? false
-        for (id, time, title) in [("checkin.morning", settings?.checkinMorningTime, "Morning check-in"),
-                                  ("checkin.evening", settings?.checkinEveningTime, "Evening check-in")] {
+        for (type, time, title) in [("morning", settings?.checkinMorningTime, "Morning check-in"),
+                                    ("evening", settings?.checkinEveningTime, "Evening check-in")] {
+            var ids: Set<String> = []
             if on, checkins, let m = QuietHours.minutes(time) {
-                await n.schedule(id: id, title: title, body: "Two taps: mood and energy.", at: DateComponents(hour: m / 60, minute: m % 60), repeats: true)
-            } else {
-                n.cancel(ids: [id])
+                let done = active?.checkin(type: type) != nil
+                for at in CheckinAlertPlan.fireDates(minutes: m, doneToday: done) {
+                    let id = CheckinAlertPlan.id(type: type, at: at)
+                    ids.insert(id)
+                    let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                    await n.schedule(id: id, title: title, body: "Two taps: mood and energy.", at: comps, repeats: false)
+                }
             }
+            // Also clears the old daily repeating "checkin.morning" alert and days that moved or were done.
+            await n.cancel(prefixes: ["checkin.\(type)"], keep: ids)
         }
         if on, review {
             await n.schedule(id: "review.weekly", title: "Weekly review", body: "See how your week went.",

@@ -76,7 +76,12 @@ struct CheckinSheet: View {
                     .accessibilityLabel("Check-in type")
                 }
             }
-            .onAppear { everyday.lastError = nil; load() }
+            .onAppear {
+                everyday.lastError = nil
+                // Opened from a check-in banner: that check-in, whatever the time now.
+                if let t = everyday.requestedCheckinType { everyday.requestedCheckinType = nil; type = t }
+                load()
+            }
             .onChange(of: type) { _, _ in load() }
         }
         .presentationDetents([.medium, .large])

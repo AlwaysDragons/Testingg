@@ -142,6 +142,19 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
 
     func cancel(ids: [String]) { center.removePendingNotificationRequests(withIdentifiers: ids) }
 
+    /// Cancels every pending notification whose id starts with one of `prefixes`, except `keep`.
+    func cancel(prefixes: [String], keep: Set<String> = []) async {
+        let ids = await center.pendingNotificationRequests().map(\.identifier)
+            .filter { id in !keep.contains(id) && prefixes.contains(where: { id.hasPrefix($0) }) }
+        if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+    }
+
+    /// Removes delivered banners whose id starts with `prefix` (a check-in banner once that check-in is done).
+    func removeDelivered(prefix: String) async {
+        let ids = await center.deliveredNotifications().map(\.request.identifier).filter { $0.hasPrefix(prefix) }
+        if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+
     // MARK: UNUserNotificationCenterDelegate
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
