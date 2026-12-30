@@ -20,6 +20,7 @@ struct MoneySection: View {
         monthSection
         incomeSection
         budgetsSection
+        whereItWentSection
         subscriptionsSection
         savingsSection
     }
@@ -47,6 +48,16 @@ struct MoneySection: View {
                                   accessibilityText: "\(Summaries.money(s.spent, currency)) of \(Summaries.money(budget, currency))")
                     Text("of \(Summaries.money(budget, currency)) · " + SiriSpeech.count(s.daysLeft ?? 0, "day") + " left")
                         .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                }
+                // Month-to-date pace and what's left per day, from the numbers above (never guessed).
+                if let s, let pace = MoneyInsights.paceLine(spent: s.spent, budget: s.monthlyBudget, daysLeft: s.daysLeft, now: Date(),
+                                                            money: { Summaries.money($0, currency) }) {
+                    let hot = MoneyInsights.onPaceToOverspend(spent: s.spent, budget: s.monthlyBudget, now: Date())
+                    Text(pace)
+                        .font(DS.Typo.caption).monospacedDigit()
+                        .foregroundStyle(hot ? DS.Palette.warning : DS.Palette.secondary)
+                        .dsLineLimit(2)
+                        .accessibilityLabel(hot ? pace + ". On pace to go over budget." : pace)
                 }
             }
             .padding(.vertical, DS.Space.xs)
@@ -101,6 +112,30 @@ struct MoneySection: View {
         }
     }
 
+    /// Where this month's money went: biggest categories first, one bar each (share of the month).
+    @ViewBuilder
+    private var whereItWentSection: some View {
+        let slices = MoneyInsights.breakdown(money.status?.categories ?? [])
+        if slices.count >= 2 {
+            Section {
+                ForEach(slices) { sl in
+                    VStack(alignment: .leading, spacing: DS.Space.xs) {
+                        HStack(alignment: .firstTextBaseline) {
+                            Text(sl.category.capitalizedFirst).font(DS.Typo.body).dsLineLimit(1)
+                            Spacer(minLength: DS.Space.s)
+                            Text(Summaries.money(sl.spent, currency)).font(DS.Typo.body).monospacedDigit()
+                        }
+                        DSProgressBar(progress: sl.share, color: accent)
+                    }
+                    .padding(.vertical, DS.Space.xs)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(sl.category.capitalizedFirst): \(Summaries.money(sl.spent, currency)), \(Int((sl.share * 100).rounded())) percent of this month")
+                }
+            } header: { SectionHeader(title: "Where it went") }
+            .listRowBackground(DS.Palette.surface)
+        }
+    }
+
     private func budgetRing(_ c: BudgetStatus.Category) -> some View {
         let budget = c.budget ?? 0
         let over = c.spent > budget
@@ -127,9 +162,11 @@ struct MoneySection: View {
     @ViewBuilder
     private var subscriptionsSection: some View {
         Section {
+            let soonIds = Set(MoneyInsights.renewingSoon(money.subscriptions, now: Date()).map(\.id))
             ForEach(money.subscriptions) { sub in
                 let renews = sub.renewsOn.flatMap(LifeCoding.parse)
-                let soon = renews.map { $0.timeIntervalSinceNow < 7 * 86_400 } ?? false
+                // This week only (a renewal date already past no longer reads as "soon").
+                let soon = soonIds.contains(sub.id)
                 HStack(spacing: DS.Space.sm) {
                     DSIconBadge(symbol: "repeat", color: accent)
                     // Amount and renewal on the detail line; one chip only when it renews this week.
@@ -170,6 +207,9 @@ struct MoneySection: View {
             } message: { _ in Text("Its renewal reminder is removed too.") }
         } header: {
             SectionHeader(title: money.subscriptions.isEmpty ? "Subscriptions" : "Subscriptions · \(Summaries.money(money.subscriptionsMonthly, currency)) a month")
+        } footer: {
+            let yearly = MoneyInsights.yearly(money.subscriptions, currency: currency)
+            if yearly > 0 { Text("\(Summaries.money(yearly, currency)) a year in \(currency).") }
         }
         .listRowBackground(DS.Palette.surface)
     }

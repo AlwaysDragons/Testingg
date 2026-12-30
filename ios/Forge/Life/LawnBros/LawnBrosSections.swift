@@ -91,6 +91,7 @@ struct LBTodaySections: View {
 
         LBWeatherSection(day: t, accent: accent, showUpcoming: true)   // weather check (LawnBrosWeatherViews)
         LBSocialTodayRow(tab: $tab)   // this week's social posts, when any (LawnBrosSocialViews)
+        LBOwedTodayRow(tab: $tab)     // completed jobs answered "Not yet" (LawnBrosPipelineViews)
 
         if health.level == "bad" {
             Section {
@@ -146,6 +147,9 @@ struct LBTodaySections: View {
             }
             .listRowBackground(DS.Palette.surface)
         }
+
+        // Contacted / quoted leads gone quiet 2+ days: one tap to a filled-in follow-up text.
+        LBFollowUpSection(items: lb.followUps, open: open)
 
         // Season plan split into Overdue / This week / Later (each section only when it has tasks).
         let groups = DueBuckets.seasonGroups(LBSeasonTask.all, done: lb.tasksDone, today: t)
@@ -220,8 +224,22 @@ struct LBLeadsSections: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.xs, bottom: 0, trailing: DS.Space.xs))
         }
+        pipeline
         LBTestSuggestionSection()
         if seg == "web" { website } else { nextdoor }
+    }
+
+    /// Stage counts for the source on screen. On Website, tapping a stage filters the list to it.
+    @ViewBuilder private var pipeline: some View {
+        let flags = LBLocalLeads.shared
+        if seg == "web" {
+            LBPipelineSection(summary: LBPipeline.summary(quotes: lb.quotes, testIds: flags.testIds), accent: accent,
+                              selected: LBLeadStage.allCases.first { LBLeadLogic.quoteStatus(for: $0) == filter },
+                              onSelect: { s in filter = s.map { LBLeadLogic.quoteStatus(for: $0) } ?? "open" })
+        } else {
+            LBPipelineSection(summary: LBPipeline.summary(leads: lb.leads, localDone: lb.localDone, quoted: flags.quoted, testIds: flags.testIds),
+                              accent: accent)
+        }
     }
 
     /// A lead row: tap opens it; call and text sit on the row (they open Phone / Messages, you press send);
@@ -462,6 +480,8 @@ struct LBCustomersSections: View {
 
 struct LBMoneySections: View {
     let accent: Color
+    /// Opens a job from "Still owed".
+    var open: (LBSheet) -> Void = { _ in }
     @State private var year = String(Calendar.current.component(.year, from: Date()))
     @State private var selectedMonth: String?
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
@@ -488,6 +508,7 @@ struct LBMoneySections: View {
         }
         .listRowBackground(DS.Palette.surface)
 
+        LBOwedSection(accent: accent, open: open)
         LBGoalSection(year: year, season: s, accent: accent)
 
         Section {

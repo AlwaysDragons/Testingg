@@ -26,6 +26,8 @@ struct PaycheckView: View {
             } else {
                 if let next = pay.next { nextSection(next) }
                 if let following = pay.following { followingSection(following) }
+                // Last two paid and the next two (projected ones faded), same Calendar estimates.
+                PayTrendSection(bars: PayTrend.bars(recent: pay.recent, next: pay.next, following: pay.following, now: Date()))
                 if !pay.recent.isEmpty { recentSection }
             }
         }
