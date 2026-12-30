@@ -206,4 +206,26 @@ final class OverhaulMoneyLeadsTests: XCTestCase {
                     sub("Today", 5, "monthly", day(0)), sub("No date", 5, "monthly", nil)]
         XCTAssertEqual(MoneyInsights.renewingSoon(subs, now: now).map(\.name), ["Today", "Soon"])
     }
+
+    // MARK: YMCA paycheck trend
+
+    private func paycheck(_ p: PayPeriod, gross: Double, shiftEnds: [Date] = []) -> PaycheckEstimate {
+        let shifts = shiftEnds.enumerated().map { i, end in
+            PayShift(id: "\(i)", title: "Front desk", start: end.addingTimeInterval(-3600), end: end, jobId: "desk", hours: 1, pay: gross / Double(max(1, shiftEnds.count)))
+        }
+        return PaycheckEstimate(period: p, payday: p.payday(calendar: cal), shifts: shifts, gross: gross, hours: 0, hoursByJob: [:], takeHome: nil)
+    }
+
+    func testPayTrendOrdersByPaydayAndMarksProjected() {
+        let now = date(2026, 12, 20)
+        let p1 = paycheck(PayPeriod(year: 2026, month: 11, firstHalf: true), gross: 250)
+        let p2 = paycheck(PayPeriod(year: 2026, month: 11, firstHalf: false), gross: 300)
+        let next = paycheck(PayPeriod(year: 2026, month: 12, firstHalf: true), gross: 400, shiftEnds: [date(2026, 12, 5)])
+        let following = paycheck(PayPeriod(year: 2026, month: 12, firstHalf: false), gross: 200, shiftEnds: [date(2026, 12, 18), date(2026, 12, 28)])
+        let bars = PayTrend.bars(recent: [p2, p1, p2], next: next, following: following, now: now)
+        XCTAssertEqual(bars.map(\.gross), [250, 300, 400, 200], "payday order, each period once")
+        XCTAssertEqual(bars.map(\.projected), [false, false, false, true], "only one with shifts still ahead is projected")
+        XCTAssertEqual(PayTrend.paidAverage(bars) ?? 0, 950.0 / 3.0, accuracy: 0.001)
+        XCTAssertNil(PayTrend.paidAverage([]))
+    }
 }
