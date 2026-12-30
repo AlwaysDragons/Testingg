@@ -411,9 +411,11 @@ final class ChatStore {
         draft = Self.withoutPhotoMarker(text)
     }
 
-    nonisolated static let stopped = "Stopped. If the assistant had already started, its reply may still show up here."
+    /// Calendar and Hevy changes run on this phone from the reply itself, so a reply picked up later can't run them:
+    /// both notes say so, so "Moved your gym event" in that reply isn't taken at its word.
+    nonisolated static let stopped = "Stopped. If the assistant had already started, its reply may still show up here, but calendar and Hevy changes in it won't run."
 
-    nonisolated static let stillWorking = "Still working on that. The reply will show up here when it's done."
+    nonisolated static let stillWorking = "Still working on that. The reply will show up here when it's done; ask again for any calendar or Hevy change in it."
 
     /// Same limit as the ai-agent function (MAX_MESSAGE_CHARS).
     nonisolated static let maxChars = 4000
