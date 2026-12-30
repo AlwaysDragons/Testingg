@@ -5,6 +5,7 @@ import Foundation
 enum SettingsSearch {
     enum Destination: String, CaseIterable, Sendable {
         case cloud, areas, features, reminders, calendar, training, apiKeys, memory, connector, voice, siri, gmail, orders, liveActivities, appearance, junk, concerts
+        case money, pay
     }
 
     struct Entry: Identifiable, Equatable, Sendable {
@@ -28,7 +29,7 @@ enum SettingsSearch {
         Entry(id: .connector, title: "Use Forge in Claude", symbol: "link", keywords: ["mcp", "connector", "claude app"]),
         Entry(id: .voice, title: "Voice mode", symbol: "waveform", keywords: ["speak", "talk", "voice", "read aloud", "read replies"]),
         Entry(id: .siri, title: "Siri and Shortcuts", symbol: "mic", keywords: ["shortcuts", "action button", "voice"]),
-        Entry(id: .gmail, title: "Gmail", symbol: "envelope", keywords: ["email", "mail", "google", "inbox"]),
+        Entry(id: .gmail, title: "Gmail", symbol: "envelope", keywords: ["email", "mail", "google", "inbox", "scan", "receipts", "bills"]),
         Entry(id: .orders, title: "Orders and packages", symbol: "shippingbox",
               keywords: ["packages", "tracking", "usps", "delivery", "shipping", "amazon"]),
         Entry(id: .liveActivities, title: "Live Activities", symbol: "platter.filled.bottom.iphone",
@@ -36,6 +37,10 @@ enum SettingsSearch {
         Entry(id: .appearance, title: "Appearance", symbol: "paintbrush",
               keywords: ["dark mode", "light mode", "theme", "background", "accent", "color", "haptics", "vibration"]),
         Entry(id: .junk, title: "Review junk", symbol: "trash", keywords: ["test", "clean up", "delete", "leads"]),
+        Entry(id: .money, title: "Money", symbol: "creditcard",
+              keywords: ["budget", "expenses", "spending", "subscriptions", "savings", "goals", "currency", "finance"]),
+        Entry(id: .pay, title: "YMCA pay", symbol: "dollarsign.circle",
+              keywords: ["paycheck", "payday", "wage", "hourly rate", "job", "shifts", "take-home", "income", "work"]),
         Entry(id: .concerts, title: "Concerts", symbol: "music.mic", keywords: ["shows", "music", "claude duet", "tickets", "bands", "songs"]),
     ]
 
