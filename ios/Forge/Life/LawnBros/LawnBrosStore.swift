@@ -545,12 +545,21 @@ final class LawnBrosStore {
     /// Adds a lead to the Quotes sheet (same `quote` post the web admin and website use).
     /// Shows right away and is queued when offline.
     @discardableResult
-    func addLead(name: String, phone: String, address: String, services: String, notes: String) async -> Bool {
+    /// `status`: a stage to set right after it's saved (e.g. "quoted" for a quote texted to someone new), sent as
+    /// the same status change the lead sheet makes, so the Quotes sheet layout is untouched.
+    func addLead(name: String, phone: String, address: String, services: String, notes: String, status: String? = nil) async -> Bool {
         let localId = "local_\(Int(Date().timeIntervalSince1970 * 1000))"
-        let fields: [String: JSONValue] = ["name": .string(name), "phone": .string(phone), "address": .string(address),
+        let fields: [String: JSONValue] = ["name": .string(name), "phone": .string(LawnBrosLogic.formatPhone(phone.trimmingCharacters(in: .whitespaces))),
+                                           "address": .string(address.trimmingCharacters(in: .whitespaces)),
                                            "services": .string(services), "notes": .string(notes)]
         quotes.insert(Self.localQuote(localId, fields), at: 0)
+        if let status, !status.isEmpty, status != "new", let i = quotes.firstIndex(where: { $0.id == localId }) {
+            quotes[i].status = status   // shows right away; the queued update below saves it
+        }
         await enqueue(.addQuote(localId: localId, fields: fields))
+        if let status, !status.isEmpty, status != "new", let q = quote(localId) {
+            await updateQuote(q, status: status)
+        }
         return true
     }
 

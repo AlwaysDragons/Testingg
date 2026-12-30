@@ -289,8 +289,18 @@ struct LBSocialPostSheet: View {
 
 // MARK: - Log a post or idea
 
+/// A starting point for "Log a post": a finished job's title, caption and photos (LBJourney).
+struct LBSocialPrefill: Hashable, Identifiable {
+    var title: String
+    var caption: String
+    var photoIds: [UUID]
+    var id: String { title + caption + photoIds.map(\.uuidString).joined() }
+}
+
 struct LBSocialAddSheet: View {
+    var prefill: LBSocialPrefill? = nil
     @Environment(\.dismiss) private var dismiss
+    @State private var filled = false
     @State private var platform: LBSocialPlatform = .facebook
     @State private var status: LBSocialStatus = .idea
     @State private var title = ""
@@ -322,11 +332,22 @@ struct LBSocialAddSheet: View {
                     TextField("Caption", text: $caption, axis: .vertical).lineLimit(3...10)
                     TextField("Link to the post", text: $url).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                     TextField("Notes", text: $notes, axis: .vertical).lineLimit(1...4)
-                } footer: { Text("This only records it in Forge. Nothing is posted.") }
+                } footer: {
+                    if let n = prefill?.photoIds.count, n > 0 {
+                        Text("\(n) job photo\(n == 1 ? "" : "s") attached for your posting task. This only records it in Forge. Nothing is posted.")
+                    } else {
+                        Text("This only records it in Forge. Nothing is posted.")
+                    }
+                }
             }
             .scrollContentBackground(.hidden)
             .dsScreen()
             .navigationTitle("Log a post")
+            .onAppear {
+                guard !filled, let p = prefill else { return }
+                filled = true
+                title = p.title; caption = p.caption
+            }
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -335,7 +356,8 @@ struct LBSocialAddSheet: View {
                         saving = true
                         Task {
                             let ok = await social.add(platform: platform, status: status, title: title, caption: caption, postUrl: url,
-                                                      scheduledFor: status == .scheduled ? when : nil, notes: notes)
+                                                      scheduledFor: status == .scheduled ? when : nil, notes: notes,
+                                                      photoIds: prefill?.photoIds ?? [])
                             saving = false
                             if ok { dismiss() }
                         }

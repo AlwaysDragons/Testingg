@@ -92,6 +92,7 @@ struct LBJobSheet: View {
     @State private var showRepeat = false
     @State private var showInvoice = false
     @State private var confirmDelete = false
+    @State private var posting: LBSocialPrefill?
     @Environment(\.dismiss) private var dismiss
     @MainActor private var lb: LawnBrosStore { LawnBrosStore.shared }
 
@@ -127,7 +128,32 @@ struct LBJobSheet: View {
                         }
                     }
                     .listRowBackground(DS.Palette.surface)
+                    if LBPaidPrompt.shared.isUnpaid(j) {
+                        // Answered "Not yet" earlier: mark it paid here instead of hunting for it on Money.
+                        Section {
+                            HStack(spacing: DS.Space.s) {
+                                ForEach(LBPaidLogic.Method.allCases, id: \.self) { m in
+                                    Button { LBPaidPrompt.shared.markPaid(m, job: j, today: lb.today) } label: {
+                                        Text("Paid: \(m.rawValue)").frame(maxWidth: .infinity)
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .accessibilityLabel("Mark paid by \(m.rawValue)")
+                                }
+                            }
+                            .controlSize(.large)
+                            .tint(accent)
+                        } header: { SectionHeader(title: "Still owed") }
+                        .listRowBackground(DS.Palette.surface)
+                    }
                     LBJobPhotosSection(job: j, accent: accent)   // before / after photos (LawnBrosJobPhotoViews)
+                    if j.status == "completed", let draft = socialPrefill(j) {
+                        Section {
+                            Button { posting = draft } label: {
+                                Label("Log a social post with these photos", systemImage: "square.and.pencil")
+                            }
+                        } footer: { Text("Saves an idea in Social with the photos attached. Nothing is posted.") }
+                        .listRowBackground(DS.Palette.surface)
+                    }
                     Section {
                         LBJobTimerButton(job: j)   // Lawn job timer + Live Activity (WidgetHub)
                         Button("Edit job") { editing = j }
@@ -143,6 +169,7 @@ struct LBJobSheet: View {
                 .sheet(item: $editing) { LBJobEditor(job: $0, isNew: false).tint(accent) }
                 .sheet(isPresented: $showRepeat) { LBRepeatSheet(job: j).tint(accent) }
                 .sheet(isPresented: $showInvoice) { LBInvoiceSheet(jobId: j.id, accent: accent).tint(accent) }
+                .sheet(item: $posting) { LBSocialAddSheet(prefill: $0).tint(accent) }
                 .confirmationDialog("Delete this job for \(j.customer.nilIfEmpty ?? "this customer")? Use Cancelled to keep a record.", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) { Task { await lb.deleteJob(j.id); dismiss() } }
                 }
@@ -150,6 +177,18 @@ struct LBJobSheet: View {
                 EmptyState(symbol: "calendar", title: "Job not found", message: "It may have been deleted on another device.").lbSheet("Job")
             }
         }
+    }
+}
+
+extension LBJobSheet {
+    /// The post a finished job's uploaded photos start (nil without any).
+    @MainActor func socialPrefill(_ j: LBJob) -> LBSocialPrefill? {
+        let items = LBJobPhotoStore.shared.items(for: LBJobPhotoLogic.subject(j))
+        let ids = LBJourney.socialPhotoIds(items)
+        guard !ids.isEmpty else { return nil }
+        let pair = items.contains { $0.kind == .before && !$0.isPending } && items.contains { $0.kind == .after && !$0.isPending }
+        let d = LBJourney.socialDraft(service: j.service, hasBeforeAfter: pair)
+        return LBSocialPrefill(title: d.title, caption: d.caption, photoIds: ids)
     }
 }
 
@@ -335,6 +374,9 @@ struct LBWebLeadSheet: View {
                         .pickerStyle(.menu)
                     }
                     .listRowBackground(DS.Palette.surface)
+                    if LBLeadLogic.stage(q) == .won && !LBJourney.hasJob(phone: q.phone, name: q.name, in: lb.jobs, today: lb.today) {
+                        LBBookWonSection(name: q.name, accent: accent) { booking = webJob(q) }
+                    }
                     Section {
                         LBInfoRow(label: "Address", value: q.address)
                         LBInfoRow(label: "Services", value: q.services)
@@ -362,11 +404,7 @@ struct LBWebLeadSheet: View {
                         Button("Build a quote") {
                             quoting = LBQuoteCustomer(name: q.name, phone: q.phone, address: q.address, services: q.services, leadId: q.id)
                         }
-                        Button("Book a job") {
-                            booking = LBJob.new(customer: q.name, phone: q.phone, address: q.address, service: LawnBrosLogic.matchService(q.services),
-                                                date: LawnBrosLogic.addDays(lb.today, 1), notes: [q.notes, q.adminNotes].filter { !$0.isEmpty }.joined(separator: "\n"),
-                                                assigned: [lb.who.nilIfEmpty ?? "raoul"])
-                        }
+                        Button("Book a job") { booking = webJob(q) }
                         Button("Delete lead", role: .destructive) { confirmDelete = true }
                     }
                     .listRowBackground(DS.Palette.surface)
@@ -390,6 +428,36 @@ struct LBWebLeadSheet: View {
                 EmptyState(symbol: "tray", title: "Lead not found").lbSheet("Website lead")
             }
         }
+    }
+}
+
+extension LBWebLeadSheet {
+    /// A new job for this lead: tomorrow, their service, and the price you quoted them (from the notes).
+    @MainActor func webJob(_ q: LBQuote) -> LBJob {
+        let lb = LawnBrosStore.shared
+        return LBJob.new(customer: q.name, phone: q.phone, address: q.address, service: LawnBrosLogic.matchService(q.services),
+                         date: LawnBrosLogic.addDays(lb.today, 1), price: LBJourney.quotedPrice(fromNotes: q.adminNotes) ?? "",
+                         notes: [q.notes, q.adminNotes].filter { !$0.isEmpty }.joined(separator: "\n"),
+                         assigned: [lb.who.nilIfEmpty ?? "raoul"])
+    }
+}
+
+/// "Won, nothing booked yet": one button that opens a new job for them (you pick the day and save).
+struct LBBookWonSection: View {
+    let name: String
+    let accent: Color
+    let book: () -> Void
+
+    var body: some View {
+        Section {
+            Button(action: book) {
+                Label("Book the job", systemImage: "calendar.badge.plus").frame(maxWidth: .infinity)
+            }
+            .buttonStyle(PrimaryButtonStyle(accent: accent))
+            .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.m, bottom: DS.Space.s, trailing: DS.Space.m))
+            .accessibilityHint("Opens a new job for \(LawnBrosLogic.firstName(name).nilIfEmpty ?? "this customer")")
+        } footer: { Text("Won, but no job on the schedule yet.") }
+        .listRowBackground(DS.Palette.surface)
     }
 }
 
@@ -468,6 +536,14 @@ struct LBNextdoorSheet: View {
                     } header: { SectionHeader(title: "Status") }
                     .listRowBackground(DS.Palette.surface)
 
+                    if lb.stage(l) == .won && !LBJourney.hasJob(phone: l.phone, name: l.author, in: lb.jobs, today: lb.today) {
+                        LBBookWonSection(name: l.author, accent: accent) {
+                            booking = LBJob.new(customer: l.author, phone: l.phone, address: l.location, service: LawnBrosLogic.matchService(l.services),
+                                                date: LawnBrosLogic.addDays(lb.today, 1), notes: "From Nextdoor: " + String(l.content.prefix(200)),
+                                                assigned: [lb.who.nilIfEmpty ?? "raoul"])
+                        }
+                    }
+
                     LBQuotePhotosSection(subject: LBQuoteSubjectInfo(source: .nextdoor, ref: leadKey, name: l.author, phone: l.phone, address: l.location,
                                                                      services: l.services.nilIfEmpty ?? l.intent, notes: String(l.content.prefix(1500))),
                                          accent: accent)
@@ -481,7 +557,6 @@ struct LBNextdoorSheet: View {
                             }
                         } label: { ListRow(title: "Other replies", subtitle: "Replace the draft", symbol: "text.bubble", accent: DS.Palette.accent) }
                         Button("Book a job") {
-                            Task { await lb.setLeadStatus(l, "booked") }
                             booking = LBJob.new(customer: l.author, phone: l.phone, address: l.location, service: LawnBrosLogic.matchService(l.services),
                                                 date: LawnBrosLogic.addDays(lb.today, 1), notes: "From Nextdoor: " + String(l.content.prefix(200)),
                                                 assigned: [lb.who.nilIfEmpty ?? "raoul"])
@@ -499,7 +574,15 @@ struct LBNextdoorSheet: View {
                     if !loaded { message = LawnBrosLogic.draft(for: l); loaded = true }
                     LBRecents.shared.touch(.nextdoor, key: leadKey, name: l.author)
                 }
-                .sheet(item: $booking) { LBJobEditor(job: $0, isNew: true).tint(accent) }
+                .sheet(item: $booking) { j in
+                    // Won only once the job is saved (Cancel leaves the lead where it was).
+                    LBJobEditor(job: j, isNew: true) {
+                        Task { @MainActor in
+                            if let fresh = lb.lead(leadKey), fresh.status != "booked" { await lb.setLeadStatus(fresh, "booked") }
+                        }
+                    }
+                    .tint(accent)
+                }
                 .confirmationDialog("Delete this Nextdoor lead from the sheet?", isPresented: $confirmDelete, titleVisibility: .visible) {
                     Button("Delete", role: .destructive) { Task { if await lb.deleteLead(l) { dismiss() } } }
                 }

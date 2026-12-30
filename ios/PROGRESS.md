@@ -714,3 +714,10 @@ No migration, no server change, nothing written to Hevy. Needs a real iPhone: wa
 - **Social**: week stats show the change against last week (+25% / −40%) with VoiceOver text ("Views 1.2K, last week 900, up 33%"); metric names like "Video Views" / "view-count" map to their shared name; negative numbers are ignored.
 - Tests: XCTest `LawnBrosRound6Tests` (7; run on Linux with Swift 6.0.3 together with `LawnBrosJobPhotoTests` and `LawnBrosSocialTests`, all pass); Deno `lb_quote_test.ts` checks the cache setting (lb_quote / job_photos / social tests pass, deno check clean). SwiftUI / UIKit files not compiled here.
 - No migration. Manual step: redeploy `ai-agent` for the quote caching (optional; the app works either way).
+## Round 7: Lawn Bros journeys (lead → quote → won → job → paid → post)
+- **AI quote for a Nextdoor lead**: texting it used to add a second (website) lead for the same person; it now marks that Nextdoor lead Quoted, and "Book it" marks it Won (`LBQuoteCustomer.nextdoorKey`).
+- **Quote to someone new**: the lead it saves is now really marked Quoted (the footer already said so); phone saved formatted.
+- **Nextdoor "Book a job"** marked the lead Won before the job was saved (Cancel left it Won); now only after Save.
+- **Won with nothing booked**: lead sheets show one "Book the job" button. Website "Book a job" fills in the price you quoted (latest "Quoted $X" in the notes).
+- **Job sheet**: "Still owed" row with Paid: Cash / Venmo when it was answered Not yet; a finished job with uploaded photos offers "Log a social post with these photos" (idea in Social, before/after first, caption without name/address/price; nothing posted; saves without pictures if migration 39 isn't applied).
+- Pure rules in `LawnBrosJourney.swift`; tests `LawnBrosJourneyTests` (6, pass on Linux Swift 6.0.3). SwiftUI not compiled here. No migration, no server or Sheet changes.
