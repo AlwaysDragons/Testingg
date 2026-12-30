@@ -15,6 +15,8 @@
 // changed (auto_apply.ts). Earlier messages are clipped (prompt_compact.ts) to save tokens.
 // Round 6: a turn that fails after it changed something answers 200 with `partial: true`, a short reply and the cards
 // for what was done (partial.ts), instead of an error the app would resend. A tool that throws is a tool error.
+// Round 8: `name_thread: "<the title the app saved>"` on a new chat's first turn: the model names the chat, the
+// title line is cut off the reply, saved to chat_threads (only if still that title) and returned as `title` (chat_title.ts).
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -37,6 +39,7 @@ import { parseQuoteImages, quoteLead, runQuote } from "./lb_quote.ts";
 import { AUTO_APPLY_CONTEXT, autoApplyOutcome, type EditSnapshot, withEditSnapshot } from "./auto_apply.ts";
 import { clipHistory } from "./prompt_compact.ts";
 import { hasEffects, newTurnLog, partialReply, recordOutcome } from "./partial.ts";
+import { NAME_THREAD_CONTEXT, parseNameThread, saveTitle, splitTitle } from "./chat_title.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
@@ -88,6 +91,7 @@ Deno.serve(async (req) => {
   let stream = false;
   let confirmDeletes = false;
   let autoApplyEdits = false;
+  let nameThread: string | null = null;
   let quoteImages: unknown = undefined;
   try {
     const body = await req.json();
@@ -102,6 +106,7 @@ Deno.serve(async (req) => {
     stream = body?.stream === true;
     confirmDeletes = body?.confirm_deletes === true;
     autoApplyEdits = body?.auto_apply_edits === true;
+    nameThread = parseNameThread(body?.name_thread);
     quoteImages = body?.images;
     if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
@@ -157,6 +162,9 @@ Deno.serve(async (req) => {
   // Per-request facts go in the user turn (not the system prompt) so the cached prefix stays stable.
   const context = nowLine(settings?.timezone, settings?.default_notify_mode) + memoryBlock(memories) + deviceBlock(deviceContext)
     + (autoApplyEdits ? AUTO_APPLY_CONTEXT : "");
+  // A new chat's first turn: the model names the chat (chat_title.ts). Only with a thread and no earlier turns.
+  const wantsTitle = !!nameThread && !!threadId && history.length === 0;
+  const turnContext = wantsTitle ? context + NAME_THREAD_CONTEXT : context;
 
   // Deletes in chat wait for Confirm when the app can run them (confirm_deletes.ts).
   // Reminder edits keep their previous values for Undo; Hevy / calendar edits are marked for the phone to apply.
@@ -184,8 +192,8 @@ Deno.serve(async (req) => {
       const result = await runAgent(history, {
         role: "user",
         content: image
-          ? [{ type: "text", text: context }, image, { type: "text", text: message }]
-          : [{ type: "text", text: context }, { type: "text", text: message }],
+          ? [{ type: "text", text: turnContext }, image, { type: "text", text: message }]
+          : [{ type: "text", text: turnContext }, { type: "text", text: message }],
       }, {
         createMessage: (params) => createWithWebFallback(llm, params),
         runTool: chatTool,
@@ -197,7 +205,9 @@ Deno.serve(async (req) => {
 
       // A turn that only called tools can end without text; never show an empty bubble.
       // Follow-up chips come off the end of the text, so they're never shown, spoken or saved in the history.
-      const { reply: replyText, followUps } = splitFollowUps(result.reply);
+      // The title line (first turn of a new chat) comes off too, wherever the model put it.
+      const titled = splitTitle(result.reply);
+      const { reply: replyText, followUps } = splitFollowUps(titled.reply);
       result.reply = replyText;
       if (!result.reply) result.reply = result.toolCalls.some((c) => c.ok) ? "Done." : "I couldn't do that. Try rephrasing.";
       const { error: replyError } = await db.from("ai_messages").insert({
@@ -210,10 +220,15 @@ Deno.serve(async (req) => {
       if (replyError) console.error("ai-agent: saving the reply failed", replyError.message);
 
       const toolResults = result.toolResults ?? [];
+      const title = wantsTitle
+        ? await saveTitle(threadId, nameThread, titled.title, (id, t, ifTitle) =>
+          db.from("chat_threads").update({ title: t }).eq("id", id).eq("title", ifTitle).select("id"))
+        : null;
       return { status: 200, body: {
         reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
         changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
         charts: chartsFrom(toolResults), follow_ups: followUps, links: linksFrom(toolResults), edits,
+        ...(title ? { title } : {}),
       } };
     } catch (err) {
       // Log details server-side only; the app gets a generic error.
