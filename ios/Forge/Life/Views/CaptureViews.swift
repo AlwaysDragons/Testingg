@@ -84,6 +84,8 @@ struct InboxView: View {
     @State private var deleting: Capture?
     /// The last File / Sort that didn't go through (offline, assistant busy); the capture stays in the inbox.
     @State private var sortFailed: String?
+    /// "File all" running: how many are done of how many.
+    @State private var bulkProgress: (done: Int, total: Int)?
 
     var body: some View {
         List {
@@ -105,6 +107,18 @@ struct InboxView: View {
             }
             if !captures.inbox.isEmpty {
                 Section {
+                    // One tap for every capture that already has an on-device suggestion (2 or more).
+                    let bulk = bulkPlan
+                    if bulk.count >= 2 || bulkProgress != nil {
+                        Button { fileAll(bulk) } label: {
+                            Label(bulkProgress.map { "Filing \($0.done + 1) of \($0.total)…" } ?? InboxBulk.title(bulk.count), systemImage: "tray.and.arrow.down")
+                                .font(DS.Typo.body).foregroundStyle(DS.Palette.accent)
+                                .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch, alignment: .leading)
+                                .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(bulkProgress != nil || sorting != nil)
+                    }
                     ForEach(captures.inbox) { c in
                         let suggested = suggestedArea(for: c)
                         ListRow(title: c.rawText, subtitle: subtitle(for: c, suggested: suggested), symbol: c.source == "voice" ? "mic" : "text.alignleft") {
@@ -185,6 +199,42 @@ struct InboxView: View {
     private func subtitle(for c: Capture, suggested: Area?) -> String {
         let when = c.createdAt.formatted(.relative(presentation: .named))
         return suggested.map { "\(when) · Suggested: \($0.name)" } ?? when
+    }
+
+    /// Inbox captures with an on-device area suggestion, in inbox order.
+    private var bulkPlan: [(id: UUID, area: String)] {
+        let byId = Dictionary(captures.inbox.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return InboxBulk.plan(captures.inbox.map(\.id)) { (id: UUID) -> String? in
+            guard let c = byId[id] else { return nil }
+            return suggestedArea(for: c)?.name
+        }
+    }
+
+    /// Files each suggested capture in turn; stops at the first one that doesn't go through (it stays in the inbox).
+    private func fileAll(_ plan: [(id: UUID, area: String)]) {
+        guard bulkProgress == nil, sorting == nil, !plan.isEmpty else { return }
+        bulkProgress = (0, plan.count)
+        sortFailed = nil
+        Task {
+            var filed = 0
+            for step in plan {
+                guard let c = captures.inbox.first(where: { $0.id == step.id }) else { continue }   // sorted elsewhere meanwhile
+                sorting = c.id
+                let outcome = await captures.sort(c, area: step.area)
+                sorting = nil
+                guard outcome?.sorted == true else {
+                    sortFailed = !NetworkStatus.shared.isOnline
+                        ? "You're offline. Filed \(filed) of \(plan.count); the rest are still in your inbox."
+                        : "Filed \(filed) of \(plan.count). The rest are still in your inbox."
+                    break
+                }
+                filed += 1
+                bulkProgress = (filed, plan.count)
+            }
+            await store.reloadAll()
+            bulkProgress = nil
+            if sortFailed == nil { DS.Haptics.success() } else { DS.Haptics.warning() }
+        }
     }
 
     /// Files a capture: with an area, the assistant puts it there; without one, it picks.

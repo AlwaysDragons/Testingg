@@ -780,3 +780,13 @@ No migration, no server change, nothing written to Hevy. Needs a real iPhone: pl
 - Files: `Life/Chat/ChatRound8.swift` (ChatTitles, ChatHistoryGroups, ChatSavedPrompts, ChatLength), hooks in ChatViews.swift, ChatStore.swift (savedPrompts, title apply), AgentClient.swift (`nameThread`, `Reply.title`).
 - Tests: Deno `ai-agent/round8_test.ts` (7; all 162 pass, deno check clean). Swift `ChatRound8Tests` (9, run on Linux with Swift 6.0.3) and `ChatRound8ReplyTests` (title decoding; CI only). SwiftUI edits not compiled here.
 - **Manual steps owed**: redeploy `ai-agent` (no migration, no new secrets). With the old server chats keep the first-message title; everything else works without it.
+
+## Round 8: everyday, visible touches (agent "life8": Today, reminders, check-ins, journal, inbox)
+- **Today header**: greeting ("Good morning"), the date, "3 left · 4 done" and a progress ring (to-dos and reminders due today or overdue, plus those finished today; habits left out). Turns green with "All done for today". Shows "Check-ins · 5 days in a row" when check-ins are on. `TodayProgress`, `TodayHeaderCard`.
+- **Heads up on Today**: birthdays in the next 2 days (People on), documents expiring within 2 weeks or expired in the last month (Documents on), and shows you said Yes to in the next 3 days ("Tonight · 8 PM · Iron City"). Max 5, soonest first, each opens the person / Documents / Concerts. Hidden when empty. `HeadsUp`, `TodayHeadsUpSection`.
+- **Reminders**: Upcoming is split by day — "Tomorrow", "Friday · Jan 1", "Later", "No date" (`UpcomingGroups`).
+- **Check-in sheet**: "Last morning · Yesterday · Mood good · energy low" above the scales (`CheckinLastTime`).
+- **Journal**: "5 days in a row · 42 entries" under Today; past entries dated "Yesterday", "Monday", "Sun, Dec 20" (full date for VoiceOver); live word count in the editor (`DayStreak`, `JournalDates`).
+- **Inbox**: "File 3 with suggestions" files every capture that has an on-device suggestion in one tap, with "Filing 2 of 3…"; stops at the first failure and says how many went through (`InboxBulk`).
+- Tests: `EverydayRound8Tests` (13), run on Linux with Swift 6.0.3 in two time zones, all pass. SwiftUI edits were not compiled here.
+- No migration, no server change, no widget files touched. New files: `Life/EverydayRound8.swift`, `Life/Views/TodayRound8Views.swift` (picked up by the `Forge` source folder).

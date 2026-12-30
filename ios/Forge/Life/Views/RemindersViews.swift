@@ -99,7 +99,8 @@ struct RemindersView: View {
                 .listRowBackground(DS.Palette.surface)
             }
             section("Today", today)
-            section("Upcoming", upcoming)
+            // Upcoming by day ("Tomorrow", "Friday · Jan 1", "Later"), so the week reads at a glance.
+            ForEach(UpcomingGroups.group(upcoming)) { g in section(g.title, g.reminders) }
             section("Done", Array(done.prefix(20)))
         }
         .scrollContentBackground(.hidden)
