@@ -14,6 +14,7 @@ export const CONFIRMED_DELETES: Record<string, { table: string | null; noun: str
   delete_interaction: { table: "interactions", noun: "hangout" },
   delete_person: { table: null, noun: "person" },
   delete_metric: { table: null, noun: "entry" },
+  delete_document: { table: "documents", noun: "document" },
 };
 
 export const DELETE_ACTION = "dashboard.delete" as const;

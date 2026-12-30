@@ -31,6 +31,11 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var edits: [ChatEdit] = []
     /// What the assistant did while answering ("Checking reminders"), shown as one collapsible line (local only).
     var steps: [String] = []
+    /// Your message that never reached the assistant (offline, server error): kept on screen with "Not sent" and
+    /// across reloads (local only; the server dropped or never had it).
+    var notSent = false
+    /// On an error line: the exact text Retry sends again (local only).
+    var retryText: String?
 
     var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty || !links.isEmpty || !edits.isEmpty || !steps.isEmpty }
 
@@ -100,6 +105,13 @@ final class ChatStore {
         return t.title
     }
 
+    /// Long chats: only the newest messages load; "Show earlier messages" loads more, a page at a time.
+    private(set) var hasEarlier = false
+    private(set) var loadingEarlier = false
+    @ObservationIgnored private var historyLimit = ChatStore.pageSize
+    nonisolated static let pageSize = 60
+    nonisolated static let maxHistory = 600
+
     private var client: SupabaseClient?
     /// Overlapping reloads (realtime + after a reply) can finish out of order; only the newest applies.
     @ObservationIgnored private var reloadGeneration = 0
@@ -119,6 +131,7 @@ final class ChatStore {
         if client == nil {
             sendTask?.cancel()   // signed out mid-reply: don't add it to the next account's chat
             messages = []; threads = []; threadsAvailable = false; threadId = nil; unsavedThreadId = nil
+            historyLimit = Self.pageSize; hasEarlier = false
             drafts.reset(); draft = ""
             return
         }
@@ -154,11 +167,12 @@ final class ChatStore {
         let generation = reloadGeneration
         let thread = threadId
         // A new chat has nothing saved yet.
-        if let thread, thread == unsavedThreadId { return }
+        if let thread, thread == unsavedThreadId { hasEarlier = false; return }
+        let limit = historyLimit
         do {
             var query: [URLQueryItem] = [
                 .init(name: "select", value: "id,role,content,created_at"), .init(name: "role", value: "in.(user,assistant)"),
-                .init(name: "order", value: "created_at.desc"), .init(name: "limit", value: "60"),
+                .init(name: "order", value: "created_at.desc"), .init(name: "limit", value: String(limit)),
             ]
             if threadsAvailable {
                 query.append(.init(name: "thread_id", value: thread.map { "eq.\($0.uuidString.lowercased())" } ?? "is.null"))
@@ -167,10 +181,11 @@ final class ChatStore {
             let rows = try LifeCoding.decoder.decode([ChatMessage].self, from: data)
             // A newer reload started, you switched chats, or you signed out, while this one was loading.
             guard generation == reloadGeneration, self.client === client, thread == threadId else { return }
+            hasEarlier = Self.mayHaveEarlier(loaded: rows.count, limit: limit)
             // Keep local-only lines (errors, pending) that the server doesn't have.
             // The "Still working" note goes once a reply newer than it has been saved.
             let local = messages.filter { m in
-                m.isError && !((m.content == Self.stillWorking || m.content == Self.stopped) && rows.contains { $0.role == "assistant" && $0.createdAt > (stillWorkingSince[m.id] ?? m.createdAt).addingTimeInterval(-5) })
+                (m.role == "user" && m.notSent) || m.isError && !((m.content == Self.stillWorking || m.content == Self.stopped) && rows.contains { $0.role == "assistant" && $0.createdAt > (stillWorkingSince[m.id] ?? m.createdAt).addingTimeInterval(-5) })
             }
             let byId = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
             // Lines added locally have their own ids; match their labels and cards to the saved row by text.
@@ -195,6 +210,20 @@ final class ChatStore {
         } catch {
             // History is optional; sending still works.
         }
+    }
+
+    /// A full page came back, so older messages may exist (up to `maxHistory` on screen). Pure.
+    nonisolated static func mayHaveEarlier(loaded: Int, limit: Int) -> Bool {
+        loaded >= limit && limit < maxHistory
+    }
+
+    /// "Show earlier messages": the next page of this chat's history.
+    func loadEarlier() async {
+        guard hasEarlier, !loadingEarlier else { return }
+        loadingEarlier = true
+        defer { loadingEarlier = false }
+        historyLimit = min(historyLimit + Self.pageSize, Self.maxHistory)
+        await reload()
     }
 
     /// Opens the chat, optionally pre-filled ("Ask about this", Search). With context, a chat that
@@ -232,6 +261,7 @@ final class ChatStore {
         threadId = id
         withDrafts { $0.switchThread(from: old, to: id) }
         messages = []
+        historyLimit = Self.pageSize; hasEarlier = false
         resumable = nil
         UserDefaults.standard.removeObject(forKey: Self.threadKey)
     }
@@ -250,6 +280,7 @@ final class ChatStore {
         unsavedThreadId = nil
         resumable = nil
         messages = []
+        historyLimit = Self.pageSize; hasEarlier = false
         if let id { UserDefaults.standard.set(id.uuidString, forKey: Self.threadKey) } else { UserDefaults.standard.removeObject(forKey: Self.threadKey) }
         await reload()
     }
@@ -335,13 +366,38 @@ final class ChatStore {
 
     /// Asks again: sends the message before `m` once more (an error line is replaced).
     func retry(_ m: ChatMessage) {
-        guard !isSending, let i = messages.firstIndex(where: { $0.id == m.id }),
-              let u = messages[..<i].lastIndex(where: { $0.role == "user" }), let text = messages[u].content else { return }
-        if m.isError {
+        guard !isSending, let i = messages.firstIndex(where: { $0.id == m.id }) else { return }
+        let text: String
+        if m.isError, let failed = m.retryText {
+            // The failed send's own text (a reload drops the server's copy of a failed turn, so the user line just
+            // before this one may be an older message that already ran: never resend that).
+            text = failed
             messages.remove(at: i)
-            if u == i - 1 { messages.remove(at: u) }   // the failed line comes back when it's resent
+            if let u = messages[..<i].lastIndex(where: { $0.role == "user" && $0.notSent }) { messages.remove(at: u) }
+        } else {
+            guard let u = messages[..<i].lastIndex(where: { $0.role == "user" }), let saved = messages[u].content else { return }
+            text = Self.withoutPhotoMarker(saved)   // the photo isn't kept, so a retry sends the text
+            if m.isError {
+                messages.remove(at: i)
+                if u == i - 1 { messages.remove(at: u) }   // the failed line comes back when it's resent
+            }
         }
-        submit(Self.withoutPhotoMarker(text))   // the photo isn't kept, so a retry sends the text
+        // It was put back in the field when it failed: sending it from Retry empties the field, so it isn't sent twice.
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == text { draft = "" }
+        submit(text)
+    }
+
+    /// Sending the text of a failed attempt again (from the field) replaces that attempt's "Not sent" line and its
+    /// error, so the chat doesn't show the same message twice. Only the latest attempt, only with the same text. Pure.
+    nonisolated static func droppingFailedAttempt(_ list: [ChatMessage], resending text: String) -> [ChatMessage] {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let u = list.lastIndex(where: { $0.role == "user" }), list[u].notSent,
+              withoutPhotoMarker(list[u].content ?? "").trimmingCharacters(in: .whitespacesAndNewlines) == t else { return list }
+        var out = list
+        let after = out[(u + 1)...].filter { !($0.isError && $0.retryText != nil) }
+        out.removeSubrange(u...)
+        out.append(contentsOf: after)
+        return out
     }
 
     /// "[Photo] What is this?" → "What is this?" (the marker a message sent with a photo is saved with).
@@ -384,7 +440,9 @@ final class ChatStore {
         }
         let sentAt = Date()
         let thread = threadId
-        messages.append(ChatMessage(id: UUID(), role: "user", content: photo == nil ? message : "[Photo] \(message)", createdAt: sentAt))
+        messages = Self.droppingFailedAttempt(messages, resending: message)
+        let userLine = ChatMessage(id: UUID(), role: "user", content: photo == nil ? message : "[Photo] \(message)", createdAt: sentAt)
+        messages.append(userLine)
         isSending = true
         progress = []
         defer { isSending = false; progress = [] }   // `sendTask` is cleared by the task itself (see `submit`)
@@ -464,7 +522,11 @@ final class ChatStore {
             messages.append(note)
             scheduleCatchUp()
         } catch {
-            messages.append(ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true))
+            // Nothing ran (the server drops its copy of a failed turn): your line stays as "Not sent", Retry resends it.
+            if let u = messages.firstIndex(where: { $0.id == userLine.id }) { messages[u].notSent = true }
+            var note = ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true)
+            note.retryText = message
+            messages.append(note)
             if draft.isEmpty, !typed.isEmpty { draft = typed }  // keep what you typed so you can resend it
         }
     }

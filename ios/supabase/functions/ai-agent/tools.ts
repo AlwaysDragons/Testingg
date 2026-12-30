@@ -574,6 +574,12 @@ export const TOOLS = {
     deviceAction: () => ({ type: "reminder.upsert", reminder: null }),
   }),
 
+  delete_document: tool({
+    description: "Delete a saved document and its attached file (id from search_all). Only when the user clearly asks.",
+    schema: z.strictObject({ id: uuid }),
+    toRpc: (i) => ({ fn: "ai_delete_document", args: { p_id: i.id } }),
+  }),
+
   remember: tool({
     description: "Save one durable, important fact to long-term memory (a client and their details, someone to call or text, a job, a gym milestone, an idea worth keeping). Not for small talk or one-off details. Pass id (from the memory list) to update an existing memory instead of adding a near-duplicate.",
     schema: z.strictObject({
@@ -991,6 +997,10 @@ export const DEVICE_ONLY_TOOLS: ReadonlySet<string> = new Set(
 export const CHAT_ONLY_TOOLS: ReadonlySet<string> = new Set(
   Object.entries(TOOLS).filter(([, t]) => "local" in t).map(([name]) => name),
 );
+
+/** Deletes only the app can finish (it also removes the stored file), so they always go through its Confirm card:
+ *  the connector leaves them out and a chat without `confirm_deletes` refuses them. */
+export const APP_CONFIRM_ONLY_TOOLS: ReadonlySet<string> = new Set(["delete_document"]);
 
 export type ToolName = keyof typeof TOOLS;
 

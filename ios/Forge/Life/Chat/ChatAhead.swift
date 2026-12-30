@@ -265,7 +265,9 @@ extension LifeTabs {
     /// of the 12,000-character cap. Briefings and widgets keep the shorter block (their requests are capped lower).
     @MainActor
     static func chatContext(store: LifeStore, calendar: CalendarService, model: AppModel, admin: AdminStore? = nil, areaLock: AreaLock? = nil) -> String? {
-        let base = deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock)
+        var base = deviceContext(store: store, calendar: calendar, model: model, admin: admin, areaLock: areaLock)
+        // Chat only (round 7): the next YMCA paycheck estimate, the same number Home shows.
+        if let pay = payContextLine(store: store, areaLock: areaLock) { base = base.map { $0 + ". " + pay } ?? pay }
         let room = AgentClient.maxDeviceContext - 1500 - (base?.count ?? 0)   // 1,500 kept for the Gmail line sent first
         guard let ahead = ChatAheadSource.line(store: store, calendar: calendar, areaLock: areaLock, limit: min(6000, room)) else { return base }
         guard let base else { return ahead }
