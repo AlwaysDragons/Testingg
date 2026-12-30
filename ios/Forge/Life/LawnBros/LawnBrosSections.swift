@@ -107,7 +107,10 @@ struct LBTodaySections: View {
             if todays.isEmpty {
                 Text("No jobs today.").font(DS.Typo.body).foregroundStyle(DS.Palette.secondary)
             }
-            ForEach(todays) { j in Button { open(.job(j.id)) } label: { LBJobRow(job: j) }.buttonStyle(.plain) }
+            ForEach(todays) { j in
+                Button { open(.job(j.id)) } label: { LBJobRow(job: j) }.buttonStyle(.plain)
+                    .swipeActions(edge: .leading) { LBStartJobSwipe(job: j, accent: accent) }   // job timer + Live Activity
+            }
         } header: { SectionHeader(title: "Today", actionTitle: "All jobs") { tab = .jobs } }
         .listRowBackground(DS.Palette.surface)
 

@@ -24,17 +24,16 @@ struct PackageLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: PackageActivityAttributes.self) { context in
             let a = context.attributes, s = context.state
-            LACard(title: s.headline, subtitle: s.etaText ?? Self.updated(s), caption: Self.caption(a, s), isPrivate: true) {
-                VStack(alignment: .trailing, spacing: 2) {
-                    Image(systemName: s.step >= 3 ? "checkmark.circle.fill" : "shippingbox.fill")
-                        .font(LAStyle.bigFont).foregroundStyle(Self.tint)
-                    if !a.carrier.isEmpty { Text(a.carrier).font(.caption2).foregroundStyle(.secondary) }
-                }
-                .accessibilityHidden(true)
+            LAHeroCard(glyph: "shippingbox.fill", label: a.carrier.isEmpty ? a.title : a.title + " · " + a.carrier, tint: Self.tint) {
+                Text(s.headline)
+            } secondary: {
+                Text(s.etaText ?? Self.updated(s))
+            } badge: {
+                LABadge(symbol: s.step >= 3 ? "checkmark" : "shippingbox.fill", tint: Self.tint)
             } bar: {
-                LASteps(step: LiveActivityText.clampedStep(s.step), labels: LiveActivityText.packageSteps, tint: Self.tint)
-            } footer: {
-                EmptyView()
+                LASteps(step: LiveActivityText.clampedStep(s.step), labels: LiveActivityText.packageSteps, tint: Self.tint, showLabels: false)
+            } strip: {
+                Text(Self.strip(a, s)).privacySensitive()
             }
             .widgetURL(Self.url)
         } dynamicIsland: { context in
@@ -71,6 +70,12 @@ struct PackageLiveActivity: Widget {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Bottom strip: "AirPods Pro +1 · +2 more", else the step name.
+    static func strip(_ a: PackageActivityAttributes, _ s: PackageActivityAttributes.ContentState) -> String {
+        let parts = [a.items, LiveActivityText.moreLine(s.moreCount) ?? ""].filter { !$0.isEmpty }
+        return parts.isEmpty ? LiveActivityText.packageSteps[LiveActivityText.clampedStep(s.step)] : parts.joined(separator: " · ")
+    }
+
     static func updated(_ s: PackageActivityAttributes.ContentState) -> String {
         "Updated " + LiveActivityText.time(s.updatedAt)
     }
@@ -93,18 +98,30 @@ struct RouteDayLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: RouteDayActivityAttributes.self) { context in
             let a = context.attributes, s = context.state
-            LACard(title: Self.title(s), subtitle: Self.subtitle(s), caption: Self.caption(s), isPrivate: true) {
+            LAHeroCard(glyph: "leaf.fill", label: "Lawn Bros · Route day", tint: Self.tint, isPrivate: true,
+                       showsChevron: s.currentJobId == nil || s.finished) {
+                Text(Self.title(s)).privacySensitive()
+            } secondary: {
+                Text(Self.subtitle(s) ?? LiveActivityText.jobLine(position: s.position, total: s.total, finished: s.finished))
+            } badge: {
                 if s.finished {
-                    LAValue(text: "\(s.done)/\(s.total)", label: "Done", tint: Self.tint)
+                    LABadge(symbol: "checkmark", tint: Self.tint)
                 } else {
-                    LATimer(range: a.startedAt...max(a.startedAt, Date.distantFuture), countsDown: false, label: "On route")
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text("On route").font(.caption2).foregroundStyle(.secondary)
+                        Text(timerInterval: a.startedAt...Date.distantFuture, countsDown: false)
+                            .font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                            .foregroundStyle(Self.tint).multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing)
+                    }
                 }
             } bar: {
                 LABar(value: LiveActivityText.routeProgress(done: s.done, total: s.total), tint: Self.tint)
-            } footer: {
+            } strip: {
+                Text(Self.caption(s) ?? "").privacySensitive()
                 if let id = s.currentJobId, !s.finished {
+                    Spacer(minLength: 4)
                     Button(intent: CompleteRouteJobIntent(jobId: id)) {
-                        LAPill(title: "Done", symbol: "checkmark", tint: Self.tint)
+                        LAStripButton(title: "Done", symbol: "checkmark", tint: Self.tint)
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel("Mark \(s.stopName ?? "this job") done")
@@ -173,58 +190,106 @@ struct RouteDayLiveActivity: Widget {
     }
 }
 
-// MARK: - Next event
+// MARK: - Next up (next event or reminder)
 
+/// "Next up · School", "Dentist", "In 17:59 · **2:30–3:15 PM**", a bar filling toward the start, and the
+/// place / calendar in the strip. Started by the app up to an hour before; ended at the start.
 struct EventLiveActivity: Widget {
+    static func tint(_ a: EventActivityAttributes) -> Color {
+        LAStyle.color(hex: a.colorHex, fallback: a.isReminder == true ? LAStyle.reminderTint : LAStyle.eventTint)
+    }
+    static func glyph(_ a: EventActivityAttributes) -> String { a.isReminder == true ? "checklist" : "calendar" }
+    static func url(_ a: EventActivityAttributes) -> URL? { URL(string: a.isReminder == true ? "forge://reminders" : "forge://home") }
+    static func label(_ a: EventActivityAttributes) -> String {
+        let c = a.calendarTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        return c.isEmpty ? "Next up" : "Next up · " + c
+    }
+
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: EventActivityAttributes.self) { context in
             let a = context.attributes, s = context.state
-            let tint = LAStyle.color(hex: a.colorHex, fallback: LAStyle.eventTint)
+            let tint = Self.tint(a)
             let now = Date()
-            LACard(title: a.title, subtitle: LiveActivityText.eventSubtitle(location: s.location, start: s.start, end: s.end),
-                   caption: a.calendarTitle.isEmpty ? nil : a.calendarTitle) {
-                if now < s.start {
-                    LATimer(range: now...s.start, countsDown: true, tint: tint, label: "Starts in")
-                } else {
-                    LAValue(text: "Now", label: "Started " + LiveActivityText.time(s.start), tint: tint)
-                }
+            let lead = s.start.addingTimeInterval(-NextUpWindow.lead)
+            LAHeroCard(glyph: Self.glyph(a), label: Self.label(a), tint: tint) {
+                Text(a.title)
+            } secondary: {
+                NextUpWhen(start: s.start, end: s.end, now: now)
+            } badge: {
+                LABadge(symbol: Self.glyph(a), tint: tint)
             } bar: {
-                LATimeBar(range: s.start.addingTimeInterval(-30 * 60)...max(s.start.addingTimeInterval(-30 * 60 + 1), s.start), tint: tint)
-            } footer: {
-                EmptyView()
+                LATimeBar(range: lead...max(lead.addingTimeInterval(1), s.start), tint: tint)
+            } strip: {
+                Text(LiveActivityText.nextUpStrip(location: s.location, source: a.calendarTitle, isReminder: a.isReminder == true))
             }
-            .widgetURL(URL(string: "forge://home"))
+            .widgetURL(Self.url(a))
         } dynamicIsland: { context in
             let a = context.attributes, s = context.state
-            let tint = LAStyle.color(hex: a.colorHex, fallback: LAStyle.eventTint)
+            let tint = Self.tint(a)
             let now = Date()
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    Label(a.title, systemImage: "calendar").font(.caption).lineLimit(1)
+                    LABadge(symbol: Self.glyph(a), tint: tint, size: 40).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    LAIslandCenter(label: Self.label(a), tint: tint) { Text(a.title) }
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     if now < s.start {
-                        Text(timerInterval: now...s.start, countsDown: true).monospacedDigit().foregroundStyle(tint).frame(width: 64)
+                        Text(timerInterval: now...s.start, countsDown: true)
+                            .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(tint)
+                            .multilineTextAlignment(.trailing).frame(width: 64).padding(.trailing, 4)
                     } else {
-                        Text("Now").font(.caption.weight(.semibold)).foregroundStyle(tint)
+                        Text("Now").font(.callout.weight(.semibold)).foregroundStyle(tint).padding(.trailing, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(LiveActivityText.eventSubtitle(location: s.location, start: s.start, end: s.end))
+                    Text(LiveActivityText.nextUpStrip(location: s.location, source: LiveActivityText.nextUpTime(start: s.start, end: s.end),
+                                                      isReminder: a.isReminder == true))
                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
             } compactLeading: {
-                Image(systemName: "calendar").foregroundStyle(tint)
+                Image(systemName: Self.glyph(a)).foregroundStyle(tint)
             } compactTrailing: {
                 if now < s.start {
-                    Text(timerInterval: now...s.start, countsDown: true).monospacedDigit().frame(width: 44)
+                    Text(timerInterval: now...s.start, countsDown: true)
+                        .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 44)
                 } else {
                     Text("Now").font(.caption.weight(.semibold))
                 }
             } minimal: {
-                Image(systemName: "calendar").foregroundStyle(tint)
+                Image(systemName: Self.glyph(a)).foregroundStyle(tint)
             }
-            .widgetURL(URL(string: "forge://home"))
+            .widgetURL(Self.url(a))
         }
+    }
+}
+
+/// How far ahead the bar starts (matches the app's Next up window).
+enum NextUpWindow {
+    static let lead: TimeInterval = 60 * 60
+}
+
+/// "In 17:59 · **2:30–3:15 PM**" (live countdown), then "Now · **2:30 PM**".
+private struct NextUpWhen: View {
+    let start: Date
+    let end: Date
+    let now: Date
+
+    var body: some View {
+        HStack(spacing: 4) {
+            if now < start {
+                Text("In")
+                Text(timerInterval: now...start, countsDown: true)
+                    .monospacedDigit().fontWeight(.bold).foregroundStyle(.primary)
+                    .frame(width: 52, alignment: .leading)
+            } else {
+                Text("Now")
+            }
+            Text("·")
+            Text(LiveActivityText.nextUpTime(start: start, end: end)).fontWeight(.bold).foregroundStyle(.primary)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LiveActivityText.nextUpSentence(title: "", start: start, end: end, now: now))
     }
 }

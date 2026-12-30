@@ -505,40 +505,52 @@ struct FocusLiveActivity: Widget {
             let tint = accent(a.accentHex)
             let now = Date()
             let start = s.endsAt.addingTimeInterval(-Double(max(1, a.minutes)) * 60)
-            LACard(title: a.areaName,
-                   subtitle: s.paused ? "Focus · paused" : "Focus · \(a.minutes) min",
-                   caption: now < s.endsAt ? "Ends " + LiveActivityText.time(s.endsAt) : "Done at " + LiveActivityText.time(s.endsAt)) {
-                if s.paused {
-                    LAValue(text: "Paused", tint: tint)
-                } else if now < s.endsAt {
-                    LATimer(range: now...s.endsAt, countsDown: true, tint: tint)
+            // "Focus · School", "Focus 18:42" counting down, "Ends **10:25 AM** · 25 min", a self-filling bar,
+            // and "Started 10:00 AM · logs to School" in the strip.
+            LAHeroCard(glyph: "timer", label: "Focus · " + a.areaName, tint: tint) {
+                if !s.paused && now < s.endsAt {
+                    LAHeadlineTimer(prefix: "Focus", range: LiveActivityFormat.countdownRange(to: s.endsAt, now: now), tint: tint)
                 } else {
-                    LAValue(text: "Done", tint: tint)
+                    Text(LiveActivityText.focusHeadline(paused: s.paused, endsAt: s.endsAt, now: now))
                 }
+            } secondary: {
+                LAStyle.line(LiveActivityText.focusSecondary(endsAt: s.endsAt, minutes: a.minutes, now: now))
+            } badge: {
+                LABadge(symbol: s.paused ? "pause.fill" : (now < s.endsAt ? "brain.head.profile" : "checkmark"), tint: tint)
             } bar: {
                 LATimeBar(range: start...max(start.addingTimeInterval(1), s.endsAt), tint: tint)
-            } footer: {
-                EmptyView()
+            } strip: {
+                Text(LiveActivityText.focusStrip(areaName: a.areaName, endsAt: s.endsAt, minutes: a.minutes))
             }
+            .widgetURL(URL(string: "forge://home"))
         } dynamicIsland: { context in
             let a = context.attributes, s = context.state
             let tint = accent(a.accentHex)
             let now = Date()
             let start = s.endsAt.addingTimeInterval(-Double(max(1, a.minutes)) * 60)
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) { Label(a.areaName, systemImage: "timer").font(.caption).lineLimit(1) }
+                DynamicIslandExpandedRegion(.leading) {
+                    LABadge(symbol: s.paused ? "pause.fill" : "timer", tint: tint, size: 40).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    LAIslandCenter(label: "Focus · " + a.areaName, tint: tint) {
+                        Text(LiveActivityText.focusHeadline(paused: s.paused, endsAt: s.endsAt, now: now))
+                    }
+                }
                 DynamicIslandExpandedRegion(.trailing) {
                     if s.paused {
                         Text("Paused").font(.caption.weight(.semibold)).foregroundStyle(tint)
                     } else {
-                        Text(timerInterval: now...max(now, s.endsAt), countsDown: true).monospacedDigit().frame(width: 64)
+                        Text(timerInterval: LiveActivityFormat.countdownRange(to: s.endsAt, now: now), countsDown: true)
+                            .font(.callout.weight(.semibold)).monospacedDigit().foregroundStyle(tint)
+                            .multilineTextAlignment(.trailing).frame(width: 64).padding(.trailing, 4)
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    VStack(alignment: .leading, spacing: 4) {
+                    VStack(alignment: .leading, spacing: 6) {
                         LATimeBar(range: start...max(start.addingTimeInterval(1), s.endsAt), tint: tint)
-                        Text("\(a.minutes) min focus · ends " + LiveActivityText.time(s.endsAt))
-                            .font(.caption2).foregroundStyle(.secondary)
+                        LAStyle.line(LiveActivityText.focusSecondary(endsAt: s.endsAt, minutes: a.minutes, now: now))
+                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     }
                 }
             } compactLeading: {
@@ -547,11 +559,13 @@ struct FocusLiveActivity: Widget {
                 if s.paused {
                     Image(systemName: "pause.fill").foregroundStyle(tint)
                 } else {
-                    Text(timerInterval: now...max(now, s.endsAt), countsDown: true).monospacedDigit().frame(width: 44)
+                    Text(timerInterval: LiveActivityFormat.countdownRange(to: s.endsAt, now: now), countsDown: true)
+                        .monospacedDigit().multilineTextAlignment(.trailing).frame(width: 44)
                 }
             } minimal: {
                 Image(systemName: s.paused ? "pause.fill" : "timer").foregroundStyle(tint)
             }
+            .widgetURL(URL(string: "forge://home"))
         }
     }
 }

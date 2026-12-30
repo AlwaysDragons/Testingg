@@ -33,7 +33,7 @@ enum SettingsSearch {
         Entry(id: .orders, title: "Orders and packages", symbol: "shippingbox",
               keywords: ["packages", "tracking", "usps", "delivery", "shipping", "amazon"]),
         Entry(id: .liveActivities, title: "Live Activities", symbol: "platter.filled.bottom.iphone",
-              keywords: ["lock screen", "dynamic island", "shift", "packages", "route day", "next event", "focus", "workout"]),
+              keywords: ["lock screen", "dynamic island", "shift", "packages", "route day", "next event", "next up", "job timer", "focus", "workout"]),
         Entry(id: .appearance, title: "Appearance", symbol: "paintbrush",
               keywords: ["dark mode", "light mode", "theme", "background", "accent", "color", "haptics", "vibration"]),
         Entry(id: .junk, title: "Review junk", symbol: "trash", keywords: ["test", "clean up", "delete", "leads"]),

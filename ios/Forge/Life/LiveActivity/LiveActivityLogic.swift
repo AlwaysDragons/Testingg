@@ -245,3 +245,4 @@ enum EventActivityLogic {
     /// When the activity should be gone.
     static func endTime(start: Date) -> Date { start.addingTimeInterval(trail) }
 }
+
