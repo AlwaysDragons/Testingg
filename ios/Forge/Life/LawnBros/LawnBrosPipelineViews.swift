@@ -75,7 +75,7 @@ struct LBFollowUpSection: View {
             } header: {
                 SectionHeader(title: items.count > limit ? "Follow up (\(items.count))" : "Follow up")
             } footer: {
-                Text("Leads you contacted or quoted that went quiet for 2+ days. Leads older than 3 weeks are left alone.")
+                Text("Leads you contacted or quoted with no answer for 2+ days (website leads count from the request). Leads older than 3 weeks are left alone.")
             }
             .listRowBackground(DS.Palette.surface)
         }

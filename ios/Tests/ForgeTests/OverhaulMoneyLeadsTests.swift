@@ -66,7 +66,7 @@ final class OverhaulMoneyLeadsTests: XCTestCase {
                                      testIds: [LBLeadLogic.id(quote: quotes[5])], now: now)
         XCTAssertEqual(f.map(\.id), ["q:1"])
         XCTAssertEqual(f.first?.stage, .quoted)
-        XCTAssertEqual(f.first?.detail, "Quoted · quiet 3d")
+        XCTAssertEqual(f.first?.detail, "Quoted · asked 3d ago", "website leads only know when they came in")
         XCTAssertTrue(f.first?.text.hasPrefix("Hi Linda,") ?? false)
         XCTAssertTrue(f.first?.text.contains("mowing") ?? false)
         XCTAssertEqual(f.first?.target, .quote("1"))
@@ -85,6 +85,8 @@ final class OverhaulMoneyLeadsTests: XCTestCase {
         XCTAssertEqual(f.map(\.id), ["nd:3", "nd:1"])
         XCTAssertTrue(f.last?.text.hasPrefix("Hi Pat,") ?? false)
         XCTAssertTrue(f.last?.text.contains("mowing") ?? false)
+        XCTAssertEqual(f.last?.detail, "Contacted · quiet 2d", "timed from the reply")
+        XCTAssertEqual(f.first?.detail, "Contacted · asked 3d ago")
     }
 
     func testQuietLabel() {
@@ -102,7 +104,7 @@ final class OverhaulMoneyLeadsTests: XCTestCase {
         done.status = "completed"
         let owed = LBPaidLogic.Owed(jobs: [done])
         let s = LawnBrosContext.block(jobs: [done], quotes: quotes, leads: [], owed: owed, now: now, limit: 4000)
-        XCTAssertTrue(s.contains("Follow-ups due: 1: [q:1] Linda Moore - quoted · quiet 3d"), s)
+        XCTAssertTrue(s.contains("Follow-ups due: 1: [q:1] Linda Moore - quoted · asked 3d ago"), s)
         XCTAssertTrue(s.contains("still owed $60 on 1 completed job marked not paid yet"), s)
         let none = LawnBrosContext.block(jobs: [], quotes: [], leads: [], now: now, limit: 4000)
         XCTAssertFalse(none.contains("Follow-ups"))

@@ -69,14 +69,18 @@ enum LBPipeline {
         var hoursQuiet: Double
         /// The follow-up text, filled in for this lead.
         var text: String
+        /// True when the time counts from the request itself (no reply time is known), so it reads "asked … ago".
+        var sinceRequest = true
         var id: String {
             switch target {
             case .quote(let i): return "q:" + i
             case .nextdoor(let k): return "nd:" + k
             }
         }
-        /// "Quoted · quiet 3d"
-        var detail: String { stage.label + " · quiet " + LBPipeline.quietLabel(hoursQuiet) }
+        /// "Quoted · quiet 3d" (from the reply time) or "Contacted · asked 3d ago" (from the request).
+        var detail: String {
+            stage.label + (sinceRequest ? " · asked \(LBPipeline.quietLabel(hoursQuiet)) ago" : " · quiet " + LBPipeline.quietLabel(hoursQuiet))
+        }
     }
 
     /// Quiet this long before a follow-up shows.
@@ -107,13 +111,15 @@ enum LBPipeline {
         let stage = LBLeadLogic.stage(l, localDone: localDone, quotedLocally: quoted.contains(l.key))
         guard stage == .contacted || stage == .quoted, !testIds.contains(LBLeadLogic.id(lead: l)) else { return nil }
         // The reply time when the sheet has it; else when the post came in.
-        let since = LawnBrosLogic.parseTime(l.statusAt).map { now.timeIntervalSince($0) / 3600 } ?? LawnBrosLogic.hoursWaiting(l, now: now)
+        let replied = LawnBrosLogic.parseTime(l.statusAt).map { now.timeIntervalSince($0) / 3600 }
+        let since = replied ?? LawnBrosLogic.hoursWaiting(l, now: now)
         // Never chase a post that's past the give-up age, even if the reply was recent.
         if let age = LawnBrosLogic.hoursWaiting(l, now: now), age > giveUpAfterHours { return nil }
         guard isDue(hoursQuiet: since), let since else { return nil }
         let text = LawnBrosLogic.fill(LBConst.nextdoorTemplates[2].text, first: LawnBrosLogic.firstName(l.author),
                                       service: (l.services.split(separator: ",").first.map(String.init) ?? "yard work").lowercased())
-        return FollowUp(target: .nextdoor(l.key), name: l.author.nilIfEmpty ?? "Neighbor", phone: l.phone, stage: stage, hoursQuiet: since, text: text)
+        return FollowUp(target: .nextdoor(l.key), name: l.author.nilIfEmpty ?? "Neighbor", phone: l.phone, stage: stage, hoursQuiet: since, text: text,
+                        sinceRequest: replied == nil)
     }
 
     /// Every follow-up due, quiet longest first.
