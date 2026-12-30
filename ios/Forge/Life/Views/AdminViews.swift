@@ -47,15 +47,7 @@ struct PeopleView: View {
                 CatchUpSection()   // friends you're seeing less than usual
                 if !admin.birthdays.isEmpty {
                     Section {
-                        ForEach(admin.birthdays, id: \.self) { b in
-                            HStack(spacing: DS.Space.sm) {
-                                DSIconBadge(symbol: "gift", color: DS.Palette.area(.people))
-                                ListRow(title: b.name, subtitle: b.turns.map { "Turns \($0)" }) {
-                                    DSChip(LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next,
-                                           color: DS.Palette.area(.people))
-                                }
-                            }
-                        }
+                        ForEach(admin.birthdays, id: \.self) { b in birthdayRow(b) }
                     } header: { SectionHeader(title: "Upcoming birthdays") }
                     .listRowBackground(DS.Palette.surface)
                 }
@@ -107,6 +99,32 @@ struct PeopleView: View {
     }
 
     private func log(_ f: Friend) { logging = LogTarget(person: f.id.uuidString.lowercased(), title: f.name) }
+
+    /// "Jake · Tomorrow · turns 30" with the date chip; tap opens their page (gift ideas, notes, call or text).
+    /// Long-press: a prefilled "Happy birthday" text you send yourself in Messages, or Edit.
+    private func birthdayRow(_ b: Birthday) -> some View {
+        let person = admin.people.first { $0.id == b.id }
+        let soon = BirthdayLabels.isSoon(b.next)
+        let color = soon ? DS.Palette.accent : DS.Palette.area(.people)
+        return NavigationLink { PersonDetailView(personId: b.id) } label: {
+            HStack(spacing: DS.Space.sm) {
+                DSIconBadge(symbol: "gift", color: DS.Palette.area(.people))
+                ListRow(title: b.name, subtitle: BirthdayLabels.subtitle(next: b.next, turns: b.turns)) {
+                    DSChip(LifeCoding.parse(b.next)?.formatted(.dateTime.month(.abbreviated).day()) ?? b.next, color: color)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel(BirthdayLabels.accessibility(name: b.name, next: b.next, turns: b.turns))
+        }
+        .contextMenu {
+            if let url = BirthdayLabels.messageURL(phone: person?.phone, name: b.name) {
+                Link(destination: url) { Label("Text happy birthday", systemImage: "message") }
+            }
+            if let person {
+                Button("Edit", systemImage: "pencil") { editing = person }
+            }
+        }
+    }
 
     private func friendRow(_ f: Friend) -> some View {
         NavigationLink { PersonDetailView(personId: f.id) } label: { FriendRow(friend: f) }

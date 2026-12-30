@@ -115,6 +115,20 @@ enum ConcertFilter: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+extension ConcertFilter {
+    /// The segmented control's label: "Pending 3" so you see what's waiting without switching. Past never counts.
+    func segmentTitle(count: Int) -> String {
+        guard self != .past, count > 0 else { return title }
+        return "\(title) \(count > 99 ? "99+" : String(count))"
+    }
+
+    /// VoiceOver: "Pending, 3 shows".
+    func segmentAccessibility(count: Int) -> String {
+        guard self != .past else { return title }
+        return "\(title), " + (count == 1 ? "1 show" : "\(count) shows")
+    }
+}
+
 enum ConcertList {
     /// Shows for a filter. Pending / Yes / No: today or later, soonest first. Past: before today, newest first.
     /// `today` is "yyyy-MM-dd" (the user's local day); dates compare as strings, which is exact for that format.

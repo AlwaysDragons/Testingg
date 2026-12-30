@@ -185,6 +185,35 @@ struct PersonDetailView: View {
                 .listRowBackground(DS.Palette.surface)
             }
 
+            // Birthday (with when it's next and the age) and gift ideas, when saved.
+            if let person, BirthdayLabels.birthdayText(person.birthday) != nil || !person.gifts.isEmpty {
+                Section {
+                    if let text = BirthdayLabels.birthdayText(person.birthday) {
+                        let next = admin.birthdays.first { $0.id == person.id }
+                        HStack(spacing: DS.Space.sm) {
+                            DSIconBadge(symbol: "gift", color: DS.Palette.area(.people))
+                            ListRow(title: text, subtitle: next.map { BirthdayLabels.subtitle(next: $0.next, turns: $0.turns) })
+                        }
+                        .accessibilityElement(children: .combine)
+                        if let next, BirthdayLabels.isSoon(next.next), let url = BirthdayLabels.messageURL(phone: person.phone, name: person.name) {
+                            Link(destination: url) {
+                                HStack(spacing: DS.Space.sm) {
+                                    DSIconBadge(symbol: "message", color: DS.Palette.area(.people))
+                                    ListRow(title: "Text happy birthday", subtitle: "Opens Messages, you send it")
+                                }
+                            }
+                            .accessibilityLabel("Text \(person.name) happy birthday in Messages")
+                        }
+                    }
+                    ForEach(person.gifts, id: \.self) { gift in
+                        Label(gift, systemImage: "lightbulb").font(DS.Typo.body).foregroundStyle(DS.Palette.primary)
+                            .textSelection(.enabled)
+                            .accessibilityLabel("Gift idea: \(gift)")
+                    }
+                } header: { SectionHeader(title: person.gifts.isEmpty ? "Birthday" : "Birthday and gift ideas") }
+                .listRowBackground(DS.Palette.surface)
+            }
+
             if let notes = person?.notes, !notes.isEmpty {
                 Section { Text(notes).font(DS.Typo.body).textSelection(.enabled) } header: { SectionHeader(title: "Notes") }
                     .listRowBackground(DS.Palette.surface)
