@@ -23,6 +23,45 @@ struct AgentClient {
         var links: [ChatLink]? = nil
         /// Reminders the turn changed, with their values before, for the "Done" row's Undo (AutoApply.swift). Nil from an older server.
         var edits: [ChatEdit]? = nil
+
+        enum CodingKeys: String, CodingKey { case reply, deviceActions, toolCalls, changes, created, sources, charts, followUps, links, edits }
+
+        /// Tolerant (round 6): by the time a reply arrives the turn ran and was saved, so one odd entry (a reminder row
+        /// with a missing column, a card of a kind this build doesn't know) drops only that entry. It used to fail the
+        /// whole reply, which put your text back for a resend that repeated the changes.
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            reply = (try? c.decodeIfPresent(String.self, forKey: .reply)) ?? ""
+            deviceActions = Self.list(c, .deviceActions) ?? []
+            toolCalls = Self.list(c, .toolCalls) ?? []
+            changes = Self.list(c, .changes)
+            created = Self.list(c, .created)
+            sources = Self.list(c, .sources)
+            charts = Self.list(c, .charts)
+            followUps = Self.list(c, .followUps)
+            links = Self.list(c, .links)
+            edits = Self.list(c, .edits)
+        }
+
+        /// The entries that decode; nil when the key is missing or isn't a list.
+        private static func list<T: Decodable>(_ c: KeyedDecodingContainer<CodingKeys>, _ key: CodingKeys) -> [T]? {
+            (try? c.decodeIfPresent(LossyList<T>.self, forKey: key))?.items
+        }
+    }
+
+    /// A JSON list that keeps the entries that decode and skips the rest.
+    struct LossyList<T: Decodable>: Decodable {
+        let items: [T]
+        /// Reads any value (object, string, null) so the list moves past an entry that didn't decode.
+        private struct Skip: Decodable { init(from decoder: Decoder) throws {} }
+        init(from decoder: Decoder) throws {
+            var c = try decoder.unkeyedContainer()
+            var out: [T] = []
+            while !c.isAtEnd {
+                if let v = try? c.decode(T.self) { out.append(v) } else if (try? c.decode(Skip.self)) == nil { break }
+            }
+            items = out
+        }
     }
 
     /// The ai-agent function's MAX_DEVICE_CONTEXT_CHARS (12,000 since AI round 3; an older deployment cuts at 4,000).

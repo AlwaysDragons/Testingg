@@ -83,7 +83,7 @@ struct ChatText: View {
     /// Bare "https://…" or "example.com" become tappable, like links the model wrote in Markdown.
     static func linkBareURLs(_ text: inout AttributedString) {
         let plain = String(text.characters)
-        guard plain.contains("."), let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue) else { return }
+        guard plain.contains("."), let detector = ChatTextCache.shared.linkDetector else { return }
         var searchFrom = text.startIndex
         for match in detector.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
             guard let url = match.url, let r = Range(match.range, in: plain) else { continue }
@@ -96,6 +96,13 @@ struct ChatText: View {
 
     /// The reply as plain text for VoiceOver: markers gone, one block per line, bullets read as a list.
     static func plain(_ text: String) -> String {
+        if let hit = ChatTextCache.shared.plain(text) { return hit }
+        let out = plainUncached(text)
+        ChatTextCache.shared.setPlain(out, for: text)
+        return out
+    }
+
+    private static func plainUncached(_ text: String) -> String {
         blocks(splitMore(text).body).map { block -> String in
             switch block {
             case .heading(let t), .paragraph(let t), .quote(let t): return String(inline(t).characters)
@@ -184,4 +191,26 @@ extension ChatText {
     ```
     Details at https://hevy.com
     """
+}
+
+/// Long chats redraw every visible reply when a step arrives or a card changes; the link detector is built once and
+/// each reply's VoiceOver text is worked out once (it parses every block), not on every redraw.
+final class ChatTextCache: @unchecked Sendable {
+    static let shared = ChatTextCache()
+    let linkDetector: NSDataDetector? = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+    private let lock = NSLock()
+    private var plainText: [String: String] = [:]
+    /// Enough for a long chat; cleared in one go past it (cheap, and the visible replies fill it again).
+    static let limit = 300
+
+    func plain(_ key: String) -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return plainText[key]
+    }
+
+    func setPlain(_ value: String, for key: String) {
+        lock.lock(); defer { lock.unlock() }
+        if plainText.count >= Self.limit { plainText.removeAll(keepingCapacity: true) }
+        plainText[key] = value
+    }
 }

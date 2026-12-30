@@ -154,21 +154,34 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
   // Web tools' dynamic filtering runs in a code-execution container; later requests reuse it.
   let container: string | undefined;
 
+  const request = (extra: Record<string, unknown> = {}) => deps.createMessage({
+    model: deps.model ?? DEFAULT_MODEL,
+    max_tokens: 16000,
+    system: deps.system ?? SYSTEM_PROMPT,
+    tools,
+    messages,
+    thinking: { type: "adaptive" },
+    output_config: { effort: deps.effort ?? "medium" },
+    cache_control: { type: "ephemeral" },
+    // Retry policy declines on a fallback model instead of failing the turn.
+    betas: ["server-side-fallback-2026-07-01"],
+    fallbacks: "default",
+    ...(container ? { container } : {}),
+    ...extra,
+  } as Anthropic.Beta.Messages.MessageCreateParamsNonStreaming);
+  // A tool that throws (a dropped connection, a bug) is a tool error the model can read and work around, never a
+  // failed turn; reads started early can't reject unhandled either.
+  const run = async (name: string, input: unknown): Promise<ToolOutcome> => {
+    try {
+      return await deps.runTool(name, input);
+    } catch (err) {
+      console.error(`ai-agent: tool ${name} threw`, err instanceof Error ? err.message : String(err));
+      return { ok: false, error: "tool_failed: this tool couldn't run just now; try once more or tell the user it didn't work" };
+    }
+  };
+
   for (let step = 0; step < MAX_STEPS; step++) {
-    const response = await deps.createMessage({
-      model: deps.model ?? DEFAULT_MODEL,
-      max_tokens: 16000,
-      system: deps.system ?? SYSTEM_PROMPT,
-      tools,
-      messages,
-      thinking: { type: "adaptive" },
-      output_config: { effort: deps.effort ?? "medium" },
-      cache_control: { type: "ephemeral" },
-      // Retry policy declines on a fallback model instead of failing the turn.
-      betas: ["server-side-fallback-2026-07-01"],
-      fallbacks: "default",
-      ...(container ? { container } : {}),
-    });
+    const response = await request();
     if (response.container?.id) container = response.container.id;
     turn.push(response.content);
     reportProgress(response.content, deps.onProgress);
@@ -197,7 +210,7 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
     const results: ToolResult[] = [];
     const early = new Map<string, Promise<ToolOutcome>>();
     for (const batch of readBatches(toolUses, deps.finish?.definition.name)) {
-      if (batch.length > 1) for (const use of batch) early.set(use.id, deps.runTool(use.name, use.input));
+      if (batch.length > 1) for (const use of batch) early.set(use.id, run(use.name, use.input));
     }
     for (const use of toolUses) {
       if (deps.finish && use.name === deps.finish.definition.name) {
@@ -210,7 +223,7 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
         results.push({ type: "tool_result", tool_use_id: use.id, content: JSON.stringify({ error: v.error }), is_error: true });
         continue;
       }
-      const outcome = await (early.get(use.id) ?? deps.runTool(use.name, use.input));
+      const outcome = await (early.get(use.id) ?? run(use.name, use.input));
       if (outcome.ok) toolResults.push({ name: use.name, result: outcome.result });
       toolCalls.push({ name: use.name, input: use.input, ok: outcome.ok, ...(outcome.ok ? {} : { error: outcome.error }) });
       if (outcome.ok && outcome.deviceAction) deviceActions.push(outcome.deviceAction);
@@ -224,8 +237,21 @@ export async function runAgent(history: MessageParam[], userTurn: MessageParam, 
     messages.push({ role: "user", content: results });
   }
 
-  return { reply: "That took too many steps. Try a smaller request.", toolCalls, deviceActions, stopReason: "max_steps", toolResults };
+  // Out of rounds: one last call without tools, so the reply says what was done (the changes above are real)
+  // instead of dropping it all for "too many steps". Task modes need their finish tool, so they don't get this.
+  if (!deps.finish) {
+    try {
+      const response = await request({ tool_choice: { type: "none" } });
+      turn.push(response.content);
+      const sources = collectSources(response.content, turn);
+      const reply = textOf(response.content, sources);
+      if (reply) return { reply, toolCalls, deviceActions, stopReason: "max_steps", toolResults, sources };
+    } catch { /* fall back to the plain line */ }
+  }
+  return { reply: MAX_STEPS_REPLY, toolCalls, deviceActions, stopReason: "max_steps", toolResults };
 }
+
+export const MAX_STEPS_REPLY = "That took too many steps. Try a smaller request.";
 
 /** Live progress: one line per tool this response runs or ran (web search included). Only chat passes onProgress. */
 function reportProgress(content: Anthropic.Beta.Messages.BetaContentBlock[], onProgress?: (labels: string[]) => void) {

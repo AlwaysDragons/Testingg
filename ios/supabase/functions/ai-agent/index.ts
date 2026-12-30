@@ -13,6 +13,8 @@
 // AI round 5: `auto_apply_edits: true` (Settings → Assistant → "Apply edits without asking") marks Hevy and calendar
 // edits `auto_apply` so the phone runs them with Undo, and `edits` carries the previous values of reminders the turn
 // changed (auto_apply.ts). Earlier messages are clipped (prompt_compact.ts) to save tokens.
+// Round 6: a turn that fails after it changed something answers 200 with `partial: true`, a short reply and the cards
+// for what was done (partial.ts), instead of an error the app would resend. A tool that throws is a tool error.
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -34,6 +36,7 @@ import { streamLine } from "./progress.ts";
 import { parseQuoteImages, quoteLead, runQuote } from "./lb_quote.ts";
 import { AUTO_APPLY_CONTEXT, autoApplyOutcome, type EditSnapshot, withEditSnapshot } from "./auto_apply.ts";
 import { clipHistory } from "./prompt_compact.ts";
+import { hasEffects, newTurnLog, partialReply, recordOutcome } from "./partial.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
@@ -158,15 +161,21 @@ Deno.serve(async (req) => {
   // Deletes in chat wait for Confirm when the app can run them (confirm_deletes.ts).
   // Reminder edits keep their previous values for Undo; Hevy / calendar edits are marked for the phone to apply.
   const edits: EditSnapshot[] = [];
+  // What this turn already did, so a failure later in the turn never invites a resend that repeats it (partial.ts).
+  const log = newTurnLog();
   const chatTool = async (name: string, input: unknown) => {
     if (confirmDeletes && CONFIRMED_DELETES[name]) {
-      return proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle());
+      const proposed = await proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle());
+      recordOutcome(log, name, proposed);
+      return proposed;
     }
     const { outcome, edit } = await withEditSnapshot(name, input,
       (id) => db.from("reminders").select("*").eq("id", id).maybeSingle(),
       () => runTool(name, input, (fn, args) => db.rpc(fn, args), toolExtras));
     if (edit) edits.push(edit);
-    return autoApplyEdits ? autoApplyOutcome(name, outcome) : outcome;
+    const out = autoApplyEdits ? autoApplyOutcome(name, outcome) : outcome;
+    recordOutcome(log, name, out);
+    return out;
   };
 
   const turn = async (onProgress?: (labels: string[]) => void): Promise<{ status: number; body: Record<string, unknown> }> => {
@@ -208,6 +217,17 @@ Deno.serve(async (req) => {
     } catch (err) {
       // Log details server-side only; the app gets a generic error.
       console.error("ai-agent failed", err);
+      // Something already changed: end as a reply with its cards (and keep your message), so the app doesn't hand
+      // the text back for a resend that would do it all again.
+      if (hasEffects(log)) {
+        const reply = partialReply(log);
+        const { error: e } = await db.from("ai_messages").insert({ role: "assistant", content: reply, ...inThread });
+        if (e) console.error("ai-agent: saving the partial reply failed", e.message);
+        return { status: 200, body: {
+          reply, device_actions: log.deviceActions, tool_calls: [], changes: changeCards(log.writes),
+          created: createdRows(log.writes), sources: [], charts: [], follow_ups: [], links: [], edits, partial: true,
+        } };
+      }
       // The app hands the text back for a resend: drop this turn's saved copy so it isn't in the history twice.
       if (saved?.id) await db.from("ai_messages").delete().eq("id", saved.id);
       return failureBody(err);
