@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import WidgetKit
 
 struct BudgetStatus: Decodable, Equatable, Sendable {
     struct Category: Decodable, Equatable, Sendable, Hashable { var category: String; var spent: Double; var budget: Double?; var left: Double? }
@@ -41,6 +42,8 @@ final class MoneyStore {
     var lastError: String?
     /// The budget status couldn't be loaded and there's nothing from earlier to show.
     private(set) var statusFailed = false
+    /// Expenses saved while offline (or from Siri) that haven't reached the server yet.
+    private(set) var queuedExpenses = 0
     private var client: SupabaseClient?
 
     func connect(_ client: SupabaseClient?) async {
@@ -56,6 +59,7 @@ final class MoneyStore {
     @ObservationIgnored private var reloadGeneration = 0
 
     func reload() async {
+        queuedExpenses = PendingActions.load().pending.filter { $0.kind == .logExpense }.count
         guard let client else { return }
         reloadGeneration += 1
         let generation = reloadGeneration
@@ -86,9 +90,28 @@ final class MoneyStore {
             ])
             lastError = nil
             ok = true
+        } catch let error where ChatStore.isOffline(error) {
+            // No signal: keep it in the same queue as Siri expenses (sent when the app is back online or
+            // reopened; idempotent, so never twice) instead of losing what was typed.
+            queueOffline(amount: amount, category: category, note: note)
+            lastError = nil
+            return true
         } catch { lastError = PlainError.message(error) }
         await reload()
         return ok
+    }
+
+    private func queueOffline(amount: Double, category: String, note: String?) {
+        let action = WidgetAction(id: WidgetActionDispatch.newId("expense"), kind: .logExpense, amount: amount,
+                                  category: category, note: note?.nilIfBlank, createdAt: Date())
+        PendingActions.enqueue(action)   // also counts it on the Budget widget right away
+        WidgetCenter.shared.reloadTimelines(ofKind: "ForgeBudget")
+        queuedExpenses += 1
+        // This month's total on the Money page counts it too, until the server's total replaces it.
+        if var s = status, MoneyOffline.isThisMonth(s.month, now: Date()) {
+            s.spent += amount
+            status = s
+        }
     }
 
     @discardableResult
@@ -186,6 +209,20 @@ enum AmountText {
         }
         guard let v = Double(normalized), v.isFinite else { return nil }
         return negative ? -v : v
+    }
+}
+
+/// Pure helpers for expenses saved without signal.
+enum MoneyOffline {
+    /// Whether the budget status's month ("2026-12" or "2026-12-01") is the current one.
+    static func isThisMonth(_ month: String, now: Date, calendar: Calendar = .current) -> Bool {
+        month.hasPrefix(WidgetSnapshot.Money.monthKey(now, calendar: calendar))
+    }
+
+    /// "1 expense waiting to sync", nil when nothing waits.
+    static func waitingLine(_ count: Int) -> String? {
+        guard count > 0 else { return nil }
+        return (count == 1 ? "1 expense" : "\(count) expenses") + " saved offline · syncs when you're back online"
     }
 }
 

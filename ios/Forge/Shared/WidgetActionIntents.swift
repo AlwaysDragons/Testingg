@@ -144,8 +144,9 @@ struct LogExpenseIntent: LiveActivityIntent {
         let n = note?.trimmingCharacters(in: .whitespacesAndNewlines)
         await WidgetActionDispatch.run(WidgetAction(id: WidgetActionDispatch.newId("expense"), kind: .logExpense, amount: amount,
                                                     category: cat.isEmpty ? "other" : cat, note: (n?.isEmpty ?? true) ? nil : n, createdAt: Date()))
-        let shown = amount.formatted(.number.precision(.fractionLength(0...2)))
-        return .result(dialog: IntentDialog(stringLiteral: "Logged \(shown) for \(cat.isEmpty ? "other" : cat)."))
+        // The snapshot already counts this expense (optimistic), so "left" includes it.
+        let said = ExpenseSiriText.logged(amount: amount, category: cat.isEmpty ? "other" : cat, money: WidgetSnapshot.load()?.money, at: Date())
+        return .result(dialog: IntentDialog(stringLiteral: said))
     }
 }
 

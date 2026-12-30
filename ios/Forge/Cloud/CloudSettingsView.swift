@@ -11,6 +11,7 @@ struct CloudSettingsView: View {
     @State private var code = ""
     @State private var busy = false
     @State private var confirmDisconnect = false
+    @State private var confirmSignOut = false
 
     private let providers = [("hevy", "Hevy"), ("healthkit", "Apple Health")]
 
@@ -28,6 +29,11 @@ struct CloudSettingsView: View {
         }
         .navigationTitle("Cloud sync")
         .disabled(busy)
+        .confirmationDialog("Sign out of Forge?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out", role: .destructive) { run { await cloud.signOut() } }
+        } message: {
+            Text("Your data stays in the cloud and comes back when you sign in again.")
+        }
         .confirmationDialog("Disconnect this Supabase project?", isPresented: $confirmDisconnect, titleVisibility: .visible) {
             Button("Disconnect", role: .destructive) { run { await cloud.resetConfiguration() } }
         } message: {
@@ -62,8 +68,10 @@ struct CloudSettingsView: View {
                 .textContentType(.emailAddress)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-            Button("Send code") { run { await cloud.sendCode(email: email) } }
-                .disabled(!email.contains("@"))
+                .submitLabel(.send)
+                .onSubmit { if SignInInput.looksLikeEmail(email) { run { await cloud.sendCode(email: email) } } }
+            Button { run { await cloud.sendCode(email: email) } } label: { busyLabel("Send code") }
+                .disabled(!SignInInput.looksLikeEmail(email))
         } header: {
             Text("Sign in")
         } footer: {
@@ -76,8 +84,11 @@ struct CloudSettingsView: View {
             TextField("6-digit code", text: $code)
                 .keyboardType(.numberPad)
                 .textContentType(.oneTimeCode)
-            Button("Sign in") { run { await cloud.verify(code: code); code = "" } }
-                .disabled(code.count < 6)
+                .accessibilityLabel("Sign-in code")
+            // A pasted "123 456" or "123-456" works: only the digits are sent.
+            Button { run { await cloud.verify(code: SignInInput.code(code)); code = "" } } label: { busyLabel("Sign in") }
+                .disabled(SignInInput.code(code).count < 6)
+            Button("Send a new code") { run { await cloud.sendCode(email: address) } }
             Button("Use a different email") { cloud.cancelCode() }
         } header: {
             Text("Code sent to \(address)")
@@ -121,8 +132,17 @@ struct CloudSettingsView: View {
             }
         }
         Section {
-            Button("Sign out", role: .destructive) { run { await cloud.signOut() } }
+            Button("Sign out", role: .destructive) { confirmSignOut = true }
             Button("Disconnect project", role: .destructive) { confirmDisconnect = true }
+        }
+    }
+
+    /// The button's title, with a spinner while it works (the form is disabled meanwhile).
+    private func busyLabel(_ title: String) -> some View {
+        HStack {
+            Text(title)
+            Spacer()
+            if busy { ProgressView().accessibilityLabel("Working") }
         }
     }
 
