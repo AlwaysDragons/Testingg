@@ -110,7 +110,10 @@ struct TodayWidgetView: View {
                     Text("Today").font(.caption).foregroundStyle(.secondary)
                     Text(stale ? "Open Forge to refresh" : snapshot.line).font(.subheadline).lineLimit(4)
                     Spacer(minLength: 0)
-                    if !stale { Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
+                    if !stale {
+                        Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                        UpdatedLine(snapshot: snapshot, now: now)   // only once the data is an hour old
+                    }
                 }
                 VStack(alignment: .leading, spacing: 10) {
                     ForEach(snapshot.areas.prefix(stale ? 0 : 2)) { tile($0) }
@@ -120,6 +123,14 @@ struct TodayWidgetView: View {
             VStack(alignment: .leading, spacing: 6) {
                 if let first = snapshot.areas.first, !stale {
                     tile(first)
+                } else if !snapshot.isBlank, !stale {
+                    // No pinned area: today's open count is the hero number instead of an empty corner.
+                    Text("Today").font(.caption).foregroundStyle(.secondary)
+                    Text("\(snapshot.dueToday + snapshot.overdue)")
+                        .font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
+                        .foregroundStyle(snapshot.overdue > 0 ? Color.red : Color.primary)   // red only when something is late
+                        .contentTransition(.numericText())
+                        .accessibilityLabel("\(snapshot.dueToday + snapshot.overdue) open today")
                 } else {
                     Text("Today").font(.caption).foregroundStyle(.secondary)
                 }

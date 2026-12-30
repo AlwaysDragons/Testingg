@@ -7,13 +7,15 @@ import WidgetKit
 extension WidgetBridge {
     /// `snapshot` plus tasks, nutrition, Lawn Bros and shifts, with queued widget taps applied on top.
     /// Also keeps the shift Live Activity in step and sends any queued taps.
-    static func phase3(_ base: WidgetSnapshot, store: LifeStore, model: AppModel, now: Date = Date()) -> WidgetSnapshot {
+    /// `pay`: the YMCA settings and estimates already read for this write (nil reads them here).
+    static func phase3(_ base: WidgetSnapshot, store: LifeStore, model: AppModel, now: Date = Date(),
+                       pay: (settings: PaySettings, result: PayCalendar.Result?)? = nil) -> WidgetSnapshot {
         var s = base
         let locked = Set(store.areas.filter(AreaLock.isLocked).map(\.id))
         s.tasks = tasks(store: store, locked: locked, now: now)
         s.nutrition = nutrition(store: store, imperial: model.useLbs, now: now)
         s.lawnBros = lawnBros(areas: store.areas)
-        s.shifts = shifts(now: now)
+        s.shifts = pay.map { shifts(from: $0.result, settings: $0.settings, now: now) } ?? shifts(now: now)
         WidgetActionSync.shared.start()
         ShiftActivityController.shared.refresh(s.shifts ?? [], now: now)
         Task { await LawnJobTimer.shared.endOrphanedActivities() }
@@ -89,7 +91,12 @@ extension WidgetBridge {
     /// Shifts running now or starting within a day, from the YMCA pay settings and Calendar.
     static func shifts(now: Date) -> [WidgetSnapshot.ShiftWindow]? {
         let settings = PaySettings.decode(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "")
-        guard let r = PayCalendar.estimates(settings: settings, now: now) else { return nil }
+        return shifts(from: PayCalendar.estimates(settings: settings, now: now), settings: settings, now: now)
+    }
+
+    /// Same, from estimates already read.
+    static func shifts(from estimates: PayCalendar.Result?, settings: PaySettings, now: Date) -> [WidgetSnapshot.ShiftWindow]? {
+        guard let r = estimates else { return nil }
         let horizon = now.addingTimeInterval(24 * 60 * 60)
         var seen = Set<String>()
         return (r.recent.flatMap(\.shifts) + r.next.shifts + r.following.shifts)

@@ -74,11 +74,25 @@ actor SupabaseClient {
     private var refreshTask: Task<Void, Error>?
 
     private func refreshIfNeeded() async throws {
-        guard session != nil else { throw APIError.missingKey("Supabase sign-in") }
-        if session!.expiresAt.timeIntervalSinceNow < 60 { _ = adoptNewerStoredSession() }
+        guard let current = session else { throw APIError.missingKey("Supabase sign-in") }
+        if current.expiresAt.timeIntervalSinceNow < 60 { _ = adoptNewerStoredSession() }
         guard let s = session, s.expiresAt.timeIntervalSinceNow < 60 else { return }
+        try await runRefresh(s.refreshToken)
+    }
+
+    /// The server rejected a token the device thought was still valid (clock skew, revoked on another
+    /// device): refresh now, whatever `expiresAt` says. Shares an in-flight refresh like `refreshIfNeeded`.
+    private func forceRefresh(rejected token: String) async throws {
+        guard let s = session else { throw APIError.missingKey("Supabase sign-in") }
+        // Someone already refreshed since the rejected request was sent: just use the new token.
+        if s.accessToken != token { return }
+        if adoptNewerStoredSession() { return }
+        try await runRefresh(s.refreshToken)
+    }
+
+    private func runRefresh(_ token: String) async throws {
         if let refreshTask { return try await refreshTask.value }
-        let task = Task { try await refresh(s.refreshToken) }
+        let task = Task { try await refresh(token) }
         refreshTask = task
         defer { refreshTask = nil }
         try await task.value
@@ -126,7 +140,14 @@ actor SupabaseClient {
     @discardableResult
     func rest(_ method: String, _ table: String, query: [URLQueryItem] = [], body: Data? = nil, prefer: String? = nil) async throws -> Data {
         try await refreshIfNeeded()
-        return try await send(method, "rest/v1/\(table)", query: query, body: body, auth: true, prefer: prefer)
+        let sentToken = session?.accessToken
+        do {
+            return try await send(method, "rest/v1/\(table)", query: query, body: body, auth: true, prefer: prefer)
+        } catch APIError.http(401, _) where sentToken != nil {
+            // An expired JWT is refused before anything runs, so sending it again is safe for any method.
+            try await forceRefresh(rejected: sentToken ?? "")
+            return try await send(method, "rest/v1/\(table)", query: query, body: body, auth: true, prefer: prefer)
+        }
     }
 
     /// Calls the Edge Function `/functions/v1/<name>` as the signed-in user.
@@ -166,11 +187,49 @@ actor SupabaseClient {
 
     // MARK: Transport
 
+    /// Sends the request; reads (GET / HEAD) that fail for a passing reason (dropped connection, timeout,
+    /// 502-504) are tried again up to twice with a short wait, so a flaky network doesn't show "Couldn't sync".
+    /// Writes are never repeated (the first one may have landed).
     private func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: Data?, auth: Bool, prefer: String? = nil, timeout: TimeInterval = 30,
                       contentType: String = "application/json", extraHeaders: [String: String] = [:]) async throws -> Data {
-        var comps = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false)!
+        var attempt = 0
+        while true {
+            do {
+                return try await sendOnce(method, path, query: query, body: body, auth: auth, prefer: prefer, timeout: timeout,
+                                          contentType: contentType, extraHeaders: extraHeaders)
+            } catch {
+                guard let wait = Self.retryDelay(method: method, error: error, attempt: attempt), !Task.isCancelled else { throw error }
+                attempt += 1
+                try await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            }
+        }
+    }
+
+    /// Seconds to wait before trying a failed request again, or nil to give up (pure, unit-tested).
+    nonisolated static func retryDelay(method: String, error: Error, attempt: Int, maxRetries: Int = 2) -> TimeInterval? {
+        guard attempt < maxRetries, ["GET", "HEAD"].contains(method.uppercased()), isTransient(error) else { return nil }
+        return attempt == 0 ? 0.6 : 1.8
+    }
+
+    /// Failures worth one more try: the network blinked or the gateway was briefly unavailable.
+    /// Not: offline (it won't fix itself in a second), cancelled, auth or client errors.
+    nonisolated static func isTransient(_ error: Error) -> Bool {
+        if case APIError.http(let code, _) = error { return [502, 503, 504].contains(code) }
+        guard let url = error as? URLError else { return false }
+        switch url.code {
+        case .timedOut, .networkConnectionLost, .cannotConnectToHost, .dnsLookupFailed, .cannotFindHost, .secureConnectionFailed:
+            return true
+        default:
+            return false
+        }
+    }
+
+    private func sendOnce(_ method: String, _ path: String, query: [URLQueryItem], body: Data?, auth: Bool, prefer: String?, timeout: TimeInterval,
+                          contentType: String, extraHeaders: [String: String]) async throws -> Data {
+        guard var comps = URLComponents(url: baseURL.appendingPathComponent(path), resolvingAgainstBaseURL: false) else { throw APIError.badResponse }
         if !query.isEmpty { comps.queryItems = query }
-        var req = URLRequest(url: comps.url!)
+        guard let url = comps.url else { throw APIError.badResponse }
+        var req = URLRequest(url: url)
         req.httpMethod = method
         req.timeoutInterval = timeout
         req.setValue(anonKey, forHTTPHeaderField: "apikey")

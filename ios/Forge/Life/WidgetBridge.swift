@@ -5,6 +5,32 @@ import WidgetKit
 /// Writes the widget snapshot after each reload and asks WidgetKit to refresh.
 @MainActor
 enum WidgetBridge {
+    /// The coalesced update waiting to run (see `scheduleUpdate`).
+    private static var pendingUpdate: Task<Void, Never>?
+    private static var pendingAfter: [@MainActor () -> Void] = []
+
+    /// Coalesces bursts (a full reload, then realtime table reloads, then a chat reply's reload) into one
+    /// snapshot write. Each write reads Calendar, the YMCA shifts and the Live Activities on the main thread,
+    /// so doing it once per burst keeps scrolling smooth. `briefing` is read when the write runs; `after`
+    /// runs right after it (e.g. send the fresh snapshot to the Watch).
+    static func scheduleUpdate(store: LifeStore, model: AppModel, briefing: @escaping @MainActor () -> String?,
+                               after: (@MainActor () -> Void)? = nil, delay: UInt64 = 250_000_000) {
+        if let after { pendingAfter.append(after) }
+        pendingUpdate?.cancel()
+        let task: Task<Void, Never> = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: delay)
+            guard !Task.isCancelled else { return }
+            WidgetBridge.pendingUpdate = nil
+            let afters = WidgetBridge.pendingAfter
+            WidgetBridge.pendingAfter = []
+            // Signed out while waiting: `clear()` already blanked the widgets; don't write an empty day over it.
+            guard store.isConnected else { return }
+            WidgetBridge.update(store: store, model: model, briefing: briefing())
+            afters.forEach { $0() }
+        }
+        pendingUpdate = task
+    }
+
     static func update(store: LifeStore, model: AppModel, briefing: String?) {
         let today = store.today
         let tiles = store.homeAreas.prefix(4).map { area -> WidgetSnapshot.AreaTile in
@@ -28,10 +54,15 @@ enum WidgetBridge {
                                       overdue: today.allOverdue, remindersDue: today.remindersAhead, habitsLeft: today.habitsLeft,
                                       areas: Array(tiles), habits: Array(habits), readiness: model.trustedReadiness?.score,
                                       events: upcomingEvents(), gym: gymToday(model: model, gymArea: store.areas.first { $0.kind == "gym" }),
-                                      paycheck: paycheckSnapshot())
+                                      paycheck: nil)
+        // One Calendar read for both the paycheck and the shift widgets (it used to run twice per write).
+        let paySettings = PaySettings.decode(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "")
+        let payNow = Date()
+        let pay = PayCalendar.estimates(settings: paySettings, now: payNow)
+        snapshot.paycheck = paycheck(pay?.next, weekendEarly: paySettings.weekendEarly)
         snapshot.remindersOverdue = today.remindersOverdue
         // Phase 3: tasks, nutrition, Lawn Bros, shifts; queued widget taps stay applied until Supabase has them.
-        snapshot = phase3(snapshot, store: store, model: model)
+        snapshot = phase3(snapshot, store: store, model: model, now: payNow, pay: (settings: paySettings, result: pay))
         // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
         // A new day always re-saves, so task widgets (which treat yesterday's snapshot as stale) don't ask for a refresh.
         if var old = WidgetSnapshot.load(), Date().timeIntervalSince(old.updated) < 60 * 60,
@@ -82,12 +113,6 @@ enum WidgetBridge {
 
     // MARK: Next YMCA paycheck
 
-    /// The next paycheck from the same settings and Calendar shifts as the YMCA pay screen.
-    private static func paycheckSnapshot() -> WidgetSnapshot.Paycheck? {
-        let settings = PaySettings.decode(UserDefaults.standard.string(forKey: PaySettings.storageKey) ?? "")
-        return paycheck(PayCalendar.estimates(settings: settings)?.next, weekendEarly: settings.weekendEarly)
-    }
-
     private static func paycheck(_ e: PaycheckEstimate?, weekendEarly: Bool) -> WidgetSnapshot.Paycheck? {
         guard let e else { return nil }
         return WidgetSnapshot.Paycheck(date: e.payday, gross: e.gross, hours: e.hours, shifts: e.shifts.count, takeHome: e.takeHome,
@@ -110,6 +135,9 @@ enum WidgetBridge {
 
     /// Signed out: widgets stop showing the previous account's habits and numbers.
     static func clear() {
+        pendingUpdate?.cancel()
+        pendingUpdate = nil
+        pendingAfter = []
         // Queued widget taps belong to the signed-out account; drop them so they never write into the next one.
         PendingActions.mutate { $0.pending.removeAll() }
         if let current = WidgetSnapshot.load(), current.line != WidgetSnapshot.empty.line, WidgetSnapshot.empty.save() { WidgetCenter.shared.reloadAllTimelines() }

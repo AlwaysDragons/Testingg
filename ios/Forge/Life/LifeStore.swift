@@ -30,6 +30,8 @@ final class LifeStore {
     @ObservationIgnored private var itemIndex: LifeIndex<Item>?
     @ObservationIgnored private var logIndex: LifeIndex<LogEntry>?
     @ObservationIgnored private var metricIndex: LifeIndex<Metric>?
+    /// Debounced offline-cache write after realtime reloads (a burst of changes saves once).
+    @ObservationIgnored private var cacheSaveTask: Task<Void, Never>?
 
     /// Device-only extras other features register (e.g. calendar events); not stored in Supabase.
     var onReloaded: [@MainActor () -> Void] = []
@@ -71,6 +73,8 @@ final class LifeStore {
         realtime = nil
         repo = nil
         reloadTask?.cancel()
+        cacheSaveTask?.cancel()
+        cacheSaveTask = nil
         pendingReload = []
         areas = []; items = []; logs = []; metrics = []; reminders = []; settings = nil
         hasLoaded = false
@@ -197,7 +201,46 @@ final class LifeStore {
         if let v = take(loaded.4, "reminders", g, &failure) { reminders = v }
         if let v = take(loaded.5, "user_settings", g, &failure) { settings = v }
         if let failure, !ChatStore.isCancellation(failure) { lastError = PlainError.message(failure) }
+        if failure == nil, !tables.isDisjoint(with: Self.coreTables) {
+            // A reload that covered every core table (realtime reconnect) is as good as a full load:
+            // the "Couldn't sync" card and its "Showing data from …" time move on too.
+            if tables.isSuperset(of: Self.coreTables) {
+                lastError = nil
+                lastSynced = Date()
+                hasLoaded = true
+            }
+            // Keep the saved copy current, so a launch without signal shows the latest changes.
+            if hasLoaded { scheduleCacheSave(repo.client) }
+        }
         onTableChange.forEach { $0(tables) }
+    }
+
+    /// The tables `reload` fetches itself (the rest are reloaded by `onTableChange` hooks).
+    static let coreTables: Set<String> = ["areas", "items", "logs", "metrics", "reminders", "user_settings"]
+
+    /// True when the dashboard hasn't loaded within `maxAge` (or never has).
+    nonisolated static func needsRefresh(lastSynced: Date?, now: Date, maxAge: TimeInterval) -> Bool {
+        guard let lastSynced else { return true }
+        // A clock moved backwards (travel, manual change) also counts as stale.
+        return now.timeIntervalSince(lastSynced) >= maxAge || lastSynced > now.addingTimeInterval(60)
+    }
+
+    /// Back in the app after a while: reload right away instead of waiting for realtime to reconnect
+    /// (its backoff adds a few seconds before the first event). Nothing happens while a load is running.
+    func refreshIfStale(maxAge: TimeInterval = 120, now: Date = Date()) async {
+        guard isConnected, !isLoading, Self.needsRefresh(lastSynced: lastSynced, now: now, maxAge: maxAge) else { return }
+        await reloadAll()
+    }
+
+    private func scheduleCacheSave(_ client: SupabaseClient) {
+        cacheSaveTask?.cancel()
+        let task: Task<Void, Never> = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard !Task.isCancelled, let self, self.repo?.client === client else { return }
+            self.cacheSaveTask = nil
+            self.saveCache(client)
+        }
+        cacheSaveTask = task
     }
 
     /// Saves what's on screen for the next launch (off the main thread).
@@ -237,7 +280,8 @@ final class LifeStore {
 
     var visibleAreas: [Area] { areas.filter { !$0.hidden } }
     var homeAreas: [Area] {
-        visibleAreas.filter { $0.pinned && (focusVisible == nil || focusVisible!.contains($0.id.uuidString)) }
+        let allowed = focusVisible
+        return visibleAreas.filter { area in area.pinned && (allowed.map { $0.contains(area.id.uuidString) } ?? true) }
     }
 
     func area(_ id: UUID?) -> Area? { id.flatMap { id in areas.first { $0.id == id } } }

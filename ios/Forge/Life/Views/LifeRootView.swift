@@ -127,6 +127,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             if new == .active {
                 calendar.reload()   // the day may have changed while the app was closed
                 Task {
+                    await store.refreshIfStale()   // away 2+ min: fresh dashboard + widgets now, not after realtime reconnects
                     await store.syncTimezone()   // travel: keeps the assistant's "today" right
                     await Self.remindersChanged(store, reminderSync)
                     await habits.reload()        // "done today" resets at midnight
@@ -189,9 +190,9 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             // Widgets read a snapshot the app writes after every reload.
             store.focusVisible = FocusAreas.visible()
             store.onReloaded = [{
-                WidgetBridge.update(store: store, model: model, briefing: briefing.today?.text)
+                WidgetBridge.scheduleUpdate(store: store, model: model, briefing: { briefing.today?.text },
+                                            after: { WatchBridge.shared.send(WidgetSnapshot.load()) })
                 FocusAreas.saveCatalog(store.areas)
-                WatchBridge.shared.send(WidgetSnapshot.load())
                 Task { await NotificationScheduler.shared.flushPending() }
             }]
             NotificationScheduler.shared.install()
@@ -221,7 +222,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                                                      return map
                                                  })
             store.onTableChange = [{ tables in
-                WidgetBridge.update(store: store, model: model, briefing: briefing.today?.text)
+                WidgetBridge.scheduleUpdate(store: store, model: model, briefing: { briefing.today?.text })
                 if tables.contains("ai_messages") { Task { await chat.reload() } }
                 if tables.contains("captures") { Task { await captures.reload() } }
                 if tables.contains("reminders") || tables.contains("user_settings") { Task { await Self.remindersChanged(store, reminderSync) } }
