@@ -76,4 +76,13 @@ final class GlobalSearchTests: XCTestCase {
         XCTAssertEqual(s.map(\.type), ["item", "reminder", "log"])   // reminder beats log on a tie
         XCTAssertEqual(s[0].results.map(\.title), ["Gym", "Gym bag"])
     }
+
+    func testScreenSearchesIgnoreAccents() {
+        XCTAssertTrue(GlobalSearch.matchesAll("Lunch at Café Rio", query: "cafe rio"))
+        XCTAssertTrue(GlobalSearch.matchesAll("anything", query: "  "))
+        XCTAssertFalse(GlobalSearch.matchesAll("Lunch", query: "lunch dinner"))
+        XCTAssertTrue(ReminderSearch.matches(reminder("Pay José", notes: "rent"), query: "jose RENT"))
+        let doc = LifeDocument(id: UUID(), title: "Résumé", category: nil, notes: nil, locationNote: "Drive", expiresAt: nil, filePath: nil)
+        XCTAssertEqual(DocumentSearch.filter([doc], query: "resume").count, 1)
+    }
 }

@@ -554,7 +554,7 @@ struct JournalView: View {
             } header: { SectionHeader(title: "Today") }
             .listRowBackground(DS.Palette.surface)
             let todayKey = LifeCoding.dayString(Date())
-            let past = everyday.journal.filter { $0.date != todayKey && (search.isEmpty || $0.content.localizedCaseInsensitiveContains(search)) }
+            let past = everyday.journal.filter { $0.date != todayKey && GlobalSearch.matchesAll($0.content, query: search) }
             if !search.isEmpty && past.isEmpty {
                 Section {
                     DSEmptyState(symbol: "magnifyingglass", title: "No entries match", message: "Nothing earlier mentions \u{201C}\(search)\u{201D}.", compact: true)

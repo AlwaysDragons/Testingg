@@ -26,6 +26,14 @@ enum GlobalSearch {
         fold(query).split(separator: " ").map(String.init)
     }
 
+    /// Every typed word appears somewhere in the text (case, accents and punctuation ignored). Empty query: true.
+    static func matchesAll(_ text: String, query: String) -> Bool {
+        let ws = words(query)
+        guard !ws.isEmpty else { return true }
+        let t = fold(text)
+        return ws.allSatisfy { t.contains($0) }
+    }
+
     /// How well a row matches; nil unless every word is in the title or the other text.
     /// Exact title beats title prefix beats a word start beats anywhere in the title beats only the details.
     static func score(title: String, other: String = "", query: String) -> Int? {
