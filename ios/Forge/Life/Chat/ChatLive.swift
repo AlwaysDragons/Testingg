@@ -215,6 +215,7 @@ enum DashboardDeletes {
         "delete_interaction": ("ai_delete_interaction", ["p_id"]),
         "delete_person": ("ai_remove_person", ["p_person"]),
         "delete_metric": ("ai_delete_metric", ["p_name", "p_area", "p_date"]),
+        "delete_document": ("ai_delete_document", ["p_id"]),
     ]
 
     /// The function and arguments a card may run, or nil when the card isn't one of these exact deletes. Pure.
@@ -231,14 +232,24 @@ enum DashboardDeletes {
         return (spec.fn, args)
     }
 
+    /// The file path `ai_delete_document` returns (nil for every other delete, or a document without a file). Pure.
+    nonisolated static func storedFile(from data: Data) -> String? {
+        guard let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let path = obj["file_path"] as? String, !path.isEmpty, !path.contains("..") else { return nil }
+        return path
+    }
+
     /// Returns the card's done line.
     static func run(_ p: ProposedAction, client: SupabaseClient) async throws -> String {
         guard let r = request(p) else { throw CalendarService.ProposalError.other("This delete can't run here.") }
+        let data: Data
         do {
-            _ = try await client.rest("POST", "rpc/\(r.fn)", body: try JSONEncoder().encode(r.args))
+            data = try await client.rest("POST", "rpc/\(r.fn)", body: try JSONEncoder().encode(r.args))
         } catch APIError.http(let code, _) where (400..<500).contains(code) && code != 401 {
             throw CalendarService.ProposalError.other("Couldn't delete it. It may already be gone.")
         }
+        // A document's attached file goes too, the same as deleting it on the Documents screen.
+        if let path = storedFile(from: data) { try? await client.removeObject(bucket: "documents", path: path) }
         return p.string("tool") == "delete_person" ? "Removed" : "Deleted"
     }
 }

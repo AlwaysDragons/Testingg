@@ -28,7 +28,7 @@ import { type AgentDeps, DEFAULT_MODEL, deviceBlock, historyFrom, loadThreadHist
 import { changeCards } from "./results.ts";
 import { chartsFrom, splitFollowUps } from "./chart_tool.ts";
 import { createdRows, taskFor, toolsFor } from "./tasks.ts";
-import { runTool } from "./tools.ts";
+import { APP_CONFIRM_ONLY_TOOLS, runTool, type ToolOutcome } from "./tools.ts";
 import { storageSigner } from "./job_photos_tools.ts";
 import { CONFIRMED_DELETES, proposeDelete } from "./confirm_deletes.ts";
 import { linksFrom } from "./screen_tool.ts";
@@ -163,7 +163,8 @@ Deno.serve(async (req) => {
   const edits: EditSnapshot[] = [];
   // What this turn already did, so a failure later in the turn never invites a resend that repeats it (partial.ts).
   const log = newTurnLog();
-  const chatTool = async (name: string, input: unknown) => {
+  const chatTool = async (name: string, input: unknown): Promise<ToolOutcome> => {
+    if (!confirmDeletes && APP_CONFIRM_ONLY_TOOLS.has(name)) return { ok: false, error: "needs_app_update: delete it in the app" };
     if (confirmDeletes && CONFIRMED_DELETES[name]) {
       const proposed = await proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle());
       recordOutcome(log, name, proposed);

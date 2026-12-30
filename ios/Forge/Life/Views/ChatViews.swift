@@ -277,6 +277,7 @@ struct ChatTranscript: View {
     /// Live steps the assistant reported (empty from a server that doesn't stream).
     var progress: [String] = []
     @Environment(ChatScreenModel.self) private var screen
+    @Environment(ChatStore.self) private var chat
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tracker = ChatScrollTracker()
 
@@ -291,6 +292,9 @@ struct ChatTranscript: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         LazyVStack(alignment: .leading, spacing: DS.Space.l) {
+                            if chat.hasEarlier && !messages.isEmpty {
+                                earlierButton(proxy)
+                            }
                             ForEach(messages) { m in
                                 VStack(spacing: DS.Space.sm) {
                                     if let marker = markers[m.id] { ChatMarkerView(marker: marker) }
@@ -378,6 +382,30 @@ struct ChatTranscript: View {
                 }
             }
         }
+    }
+
+    /// Long chats load the newest messages; this loads the page before them and keeps your place.
+    private func earlierButton(_ proxy: ScrollViewProxy) -> some View {
+        Button {
+            DS.Haptics.selection()
+            let keep = messages.first?.id
+            Task { @MainActor in
+                await chat.loadEarlier()
+                if let keep { proxy.scrollTo(keep, anchor: .top) }
+            }
+        } label: {
+            HStack(spacing: DS.Space.s) {
+                if chat.loadingEarlier { ProgressView().controlSize(.small) }
+                Text(chat.loadingEarlier ? "Loading earlier messages" : "Show earlier messages")
+            }
+            .font(DS.Typo.caption)
+            .foregroundStyle(DS.Palette.secondary)
+            .frame(maxWidth: .infinity, minHeight: DS.Layout.minTouch)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(chat.loadingEarlier)
+        .accessibilityHint("Loads older messages in this chat")
     }
 
     private var rowTransition: AnyTransition {
@@ -509,26 +537,35 @@ private struct MessageRow: View {
         return HStack {
             Spacer(minLength: DS.Space.xxl)
             VStack(alignment: .trailing, spacing: DS.Space.xs) {
-                if hasPhoto {
-                    Label("Photo", systemImage: "photo")
-                        .font(DS.Typo.caption)
-                        .foregroundStyle(DS.Palette.secondary)
+                VStack(alignment: .trailing, spacing: DS.Space.xs) {
+                    if hasPhoto {
+                        Label("Photo", systemImage: "photo")
+                            .font(DS.Typo.caption)
+                            .foregroundStyle(DS.Palette.secondary)
+                    }
+                    Text(shown)
+                        .font(DS.Typo.body)
+                        .foregroundStyle(DS.Palette.primary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(shown)
-                    .font(DS.Typo.body)
-                    .foregroundStyle(DS.Palette.primary)
-                    .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, DS.Space.m - 2)
+                .padding(.vertical, DS.Space.s + 2)
+                // A subtle neutral bubble (Claude / ChatGPT style); replies are plain text, so the two read apart at a glance.
+                .background(DS.Palette.raised, in: shape)
+                .contentShape(.contextMenuPreview, shape)
+                .contextMenu { menu(copy: shown) }
+                // Never reached the assistant (offline, server error): Retry on the note below sends it again.
+                if message.notSent {
+                    Label("Not sent", systemImage: "exclamationmark.circle")
+                        .font(DS.Typo.caption)
+                        .foregroundStyle(DS.Palette.critical)
+                        .accessibilityHidden(true)
+                }
             }
-            .padding(.horizontal, DS.Space.m - 2)
-            .padding(.vertical, DS.Space.s + 2)
-            // A subtle neutral bubble (Claude / ChatGPT style); replies are plain text, so the two read apart at a glance.
-            .background(DS.Palette.raised, in: shape)
-            .contentShape(.contextMenuPreview, shape)
-            .contextMenu { menu(copy: shown) }
         }
         .frame(maxWidth: .infinity, alignment: .trailing)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("You said" + (hasPhoto ? ", with a photo" : "") + ": " + shown)
+        .accessibilityLabel("You said" + (hasPhoto ? ", with a photo" : "") + ": " + shown + (message.notSent ? ". Not sent" : ""))
         .accessibilityAction(named: "Edit") { edit() }
     }
 
