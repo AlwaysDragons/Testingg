@@ -14,7 +14,7 @@ enum LawnBrosContext {
         let year = String(LawnBrosLogic.day(now).prefix(4))
         return block(jobs: lb.jobs, quotes: lb.quotes, leads: lb.leads, localDone: lb.localDone,
                      quoted: LBLocalLeads.shared.quoted, testIds: LBLocalLeads.shared.testIds,
-                     reviews: lb.reviews, goal: lb.goal(year), now: now, limit: limit)
+                     reviews: lb.reviews, goal: lb.goal(year), owed: LBPaidPrompt.shared.owed(lb.jobs), now: now, limit: limit)
     }
 
     /// "5h", "2d" (nil when the time is unknown).
@@ -49,7 +49,8 @@ enum LawnBrosContext {
     /// leads first, then jobs, money, customers and reviews; the end is what gets trimmed.
     nonisolated static func block(jobs: [LBJob], quotes allQuotes: [LBQuote], leads allLeads: [LBNextdoorLead],
                                   localDone: Set<String> = [], quoted: Set<String> = [], testIds: Set<String> = [],
-                                  reviews: [LBReview] = [], goal: Double = 0, now: Date = Date(), limit: Int = 1800) -> String {
+                                  reviews: [LBReview] = [], goal: Double = 0, owed: LBPaidLogic.Owed? = nil,
+                                  now: Date = Date(), limit: Int = 1800) -> String {
         let quotes = LBLeadLogic.withoutTests(allQuotes, testIds: testIds)
         let leads = LBLeadLogic.withoutTests(allLeads, testIds: testIds)
         let today = LawnBrosLogic.day(now)
@@ -88,6 +89,12 @@ enum LawnBrosContext {
         parts.append("Nextdoor leads: \(openNd.count) open, \(waiting) waiting for a reply"
                      + (ndItems.isEmpty ? "" : ": " + capped(ndItems, budget: 360, max: 6)))
 
+        // Contacted / quoted leads quiet 2+ days (the app's Follow up list; texts open Messages, never sent).
+        let follow = LBPipeline.followUps(quotes: quotes, leads: leads, localDone: localDone, quoted: quoted, testIds: testIds, now: now)
+        if !follow.isEmpty {
+            parts.append("Follow-ups due: \(follow.count): " + capped(follow.map { "[\($0.id)] \($0.name) - \($0.detail.lowercased())" }, budget: 220, max: 4))
+        }
+
         // Jobs: today through the next 6 days, with ids.
         func job(_ j: LBJob, day: Bool) -> String {
             var s = "[\(j.id)] "
@@ -117,6 +124,9 @@ enum LawnBrosContext {
         var money = "Money: this month earned \(LawnBrosLogic.money(s.months[month].earned)), season \(year) earned \(LawnBrosLogic.money(s.earned)) from \(s.done) completed jobs"
         if s.ahead > 0 { money += ", booked ahead \(LawnBrosLogic.money(s.booked)) (" + SiriSpeech.count(s.ahead, "job") + ")" }
         if goal > 0 { money += ", goal \(LawnBrosLogic.money(goal))" }
+        if let owed, !owed.isEmpty {
+            money += ", still owed \(LawnBrosLogic.money(owed.total)) on " + SiriSpeech.count(owed.jobs.count, "completed job") + " marked not paid yet"
+        }
         parts.append(money)
 
         // Customers (names; the tools take the name).

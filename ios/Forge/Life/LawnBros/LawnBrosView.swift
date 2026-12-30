@@ -62,7 +62,7 @@ struct LawnBrosView: View {
                 case .leads: LBLeadsSections(query: query, accent: accent, open: open)
                 case .jobs: LBJobsSections(query: query, accent: accent, open: open)
                 case .customers: LBCustomersSections(query: query, accent: accent, open: open)
-                case .money: LBMoneySections(accent: accent)
+                case .money: LBMoneySections(accent: accent, open: open)
                 case .social: LBSocialSections(query: query, accent: accent, open: open)   // LawnBrosSocialViews
                 }
             }

@@ -27,6 +27,19 @@ enum LBPaidLogic {
         return !record.paid
     }
 
+    /// Money still owed: completed jobs answered "Not yet" (or with an unpaid invoice), oldest first.
+    struct Owed: Equatable, Sendable {
+        var jobs: [LBJob] = []
+        var total: Double { jobs.reduce(0) { $0 + $1.price } }
+        var isEmpty: Bool { jobs.isEmpty }
+    }
+
+    static func owed(_ jobs: [LBJob], record: (String) -> LBInvoiceRecord?) -> Owed {
+        let list = jobs.filter { isUnpaid(status: $0.status, record: record($0.id)) }
+            .sorted { $0.date != $1.date ? $0.date < $1.date : $0.id < $1.id }
+        return Owed(jobs: list)
+    }
+
     /// Ask only when a job moves into completed (not when it was already completed).
     static func shouldAsk(from old: String, to new: String) -> Bool { new == "completed" && old != "completed" }
 }
@@ -62,6 +75,20 @@ final class LBPaidPrompt {
         version += 1
         dismiss()
         if method != nil { DS.Haptics.success() }
+    }
+
+    /// Marks a job paid from a list (swipe on "Still owed") without touching a pending question.
+    func markPaid(_ method: LBPaidLogic.Method, job: LBJob, today: String) {
+        let store = LBInvoiceStore.shared
+        store.save(LBPaidLogic.apply(method, to: store.record(for: job, today: today)), jobId: job.id)
+        version += 1
+        DS.Haptics.success()
+    }
+
+    /// Completed jobs still owed (see `LBPaidLogic.owed`).
+    func owed(_ jobs: [LBJob]) -> LBPaidLogic.Owed {
+        _ = version
+        return LBPaidLogic.owed(jobs) { LBInvoiceStore.shared.existingRecord($0) }
     }
 
     func isUnpaid(_ job: LBJob) -> Bool {
