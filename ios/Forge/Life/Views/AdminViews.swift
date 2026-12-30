@@ -269,11 +269,12 @@ struct DocumentsView: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
-            let byCategory = Dictionary(grouping: shown) { $0.category?.capitalizedFirst ?? "Other" }
-            ForEach(byCategory.keys.sorted(), id: \.self) { cat in
+            // Categories A-Z with "Other" last; expired and expiring-soon documents first in each.
+            let groups = DocumentGroups.groups(shown)
+            ForEach(groups, id: \.category) { group in
                 Section {
-                    ForEach(byCategory[cat] ?? []) { d in docRow(d) }
-                } header: { SectionHeader(title: cat) }
+                    ForEach(group.documents) { d in docRow(d) }
+                } header: { SectionHeader(title: group.category) }
                 .listRowBackground(DS.Palette.surface)
             }
         }
@@ -296,23 +297,28 @@ struct DocumentsView: View {
     }
 
     private func docRow(_ d: LifeDocument) -> some View {
-        let expires = d.expiresAt.flatMap(LifeCoding.parse)
-        let soon = expires.map { $0.timeIntervalSinceNow < 30 * 86_400 } ?? false
-        let expired = expires.map { $0 < Date() } ?? false
+        // By whole days: a document that expires today is still good today (it used to read "Expired" from midnight).
+        let status = DocumentExpiry.status(d.expiresAt)
+        let expired = status.isExpired
+        let soon = status.needsAttention && !expired
+        let place = d.locationNote?.nilIfBlank
         return Button { editing = d } label: {
             HStack(spacing: DS.Space.sm) {
                 DSIconBadge(symbol: d.filePath == nil ? "doc" : "doc.richtext", color: expired ? DS.Palette.critical : soon ? DS.Palette.warning : DS.Palette.accent)
                 // Where it is wraps to the detail line; the expiry is the one status chip.
-                ListRow(title: d.title, subtitle: d.locationNote ?? expires.map { "Expires " + $0.formatted(date: .abbreviated, time: .omitted) }) {
-                    if let expires {
-                        if expired { DSChip(urgency: .urgent, text: "Expired") }
-                        else if soon { DSChip(urgency: .attention, text: expires.formatted(.dateTime.month(.abbreviated).day())) }
-                        else { DSChip(expires.formatted(.dateTime.month(.abbreviated).year())) }
+                ListRow(title: d.title, subtitle: place ?? status.line()) {
+                    if let chip = status.chip() {
+                        if expired { DSChip(urgency: .urgent, text: chip) }
+                        else if soon { DSChip(urgency: .attention, text: chip) }
+                        else { DSChip(chip) }
                     }
                 }
             }
         }
         .buttonStyle(.plain)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(DocumentExpiry.accessibilityLabel(title: d.title, status: status, place: place))
+        .accessibilityAddTraits(.isButton)
         .accessibilityHint("Edit")
         .swipeActions(edge: .trailing) {
             Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deleting = d }

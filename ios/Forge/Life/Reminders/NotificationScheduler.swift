@@ -185,7 +185,13 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
             if await applyDirect(action: action, reminder: id) { return }
             pendingActions.append((action, id)); return
         }
-        guard let r = store.reminders.first(where: { $0.id == id }), let change = Self.change(for: action, reminder: r) else { return }
+        // Not in the loaded list (made or changed elsewhere since the last reload): apply it straight to the
+        // database instead of dropping the tap.
+        guard let r = store.reminders.first(where: { $0.id == id }) else {
+            if await applyDirect(action: action, reminder: id) { await store.reload(["reminders"]) }
+            return
+        }
+        guard let change = Self.change(for: action, reminder: r) else { return }
         ReminderRepeat.noteAction(action, reminder: r)
         await store.updateReminder(r, change.fields())
     }

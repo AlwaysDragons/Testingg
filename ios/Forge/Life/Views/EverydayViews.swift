@@ -248,7 +248,7 @@ struct WeeklyReviewView: View {
                 }
             } else {
                 Section {
-                    if everyday.isGenerating {
+                    if everyday.isWritingReview {
                         VStack(alignment: .leading, spacing: DS.Space.sm) {
                             DSSkeleton(lines: 4)
                             Text("Writing your review from this week's items, logs and check-ins.")
@@ -307,7 +307,7 @@ struct WeeklyReviewView: View {
                 }
             }
         }
-        .overlay { if everyday.isGenerating && current != nil { ProgressView() } }
+        .overlay { if everyday.isWritingReview && current != nil { ProgressView() } }
         .confirmationDialog("Replace your edited review?", isPresented: $confirmRewrite, titleVisibility: .visible) {
             Button("Generate again", role: .destructive) { Task { await everyday.generateReview() } }
         } message: { Text("A new review replaces the edits you made this week.") }
@@ -544,7 +544,7 @@ struct JournalView: View {
                     Text(today.content).font(DS.Typo.body).onTapGesture { editing = Date() }
                         .accessibilityAddTraits(.isButton).accessibilityHint("Edit")
                         .swipeActions(edge: .leading) { Button("Edit", systemImage: "pencil") { editing = Date() }.tint(DS.Palette.accent) }
-                } else if everyday.isGenerating {
+                } else if everyday.journalGeneratingDay == LifeCoding.dayString(Date()) {
                     DSSkeleton(lines: 3, showsBadge: false).padding(.vertical, DS.Space.s)
                 } else {
                     DSEmptyState(symbol: "book", title: "No entry yet today", message: "Written from today's logs, check-ins and workouts.",
@@ -643,7 +643,8 @@ private struct JournalEditor: View {
                             saving = false
                         }
                     }
-                    .disabled(saving)
+                    // A blank save would replace the entry with nothing and stop it being written again.
+                    .disabled(saving || text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
             }
             .onAppear { everyday.lastError = nil; text = everyday.entry(for: day)?.content ?? "" }

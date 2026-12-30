@@ -62,6 +62,11 @@ final class EverydayStore {
     private(set) var journal: [JournalEntry] = []
     private(set) var review: WeeklyReview?
     private(set) var isGenerating = false
+    /// The day ("yyyy-MM-dd") whose journal entry is being written, so Journal's Today shows a skeleton only for
+    /// today's entry (yesterday's backfill used to make Today look like it was loading).
+    private(set) var journalGeneratingDay: String?
+    /// The weekly review is being written (not a journal entry).
+    var isWritingReview: Bool { isGenerating && journalGeneratingDay == nil }
     var showCheckin = false
     var showReview = false
     var lastError: String?
@@ -180,7 +185,8 @@ final class EverydayStore {
     func generateJournal(for day: Date) async {
         guard let client, !isGenerating else { return }
         isGenerating = true
-        defer { isGenerating = false }
+        journalGeneratingDay = LifeCoding.dayString(day)
+        defer { isGenerating = false; journalGeneratingDay = nil }
         struct R: Decodable { let content: String; let saved: Bool }
         do {
             _ = try await AgentClient(supabase: client).task("journal", params: ["date": .string(LifeCoding.dayString(day))], as: R.self)

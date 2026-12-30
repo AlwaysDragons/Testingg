@@ -78,7 +78,9 @@ final class CaptureStore {
     /// suggested one): the assistant files it there instead of guessing.
     func sort(_ capture: Capture, area: String? = nil) async -> Outcome? {
         guard let client else { return nil }
-        var params: [String: JSONValue] = ["capture_id": .string(capture.id.uuidString.lowercased()), "text": .string(capture.rawText), "source": .string(capture.source)]
+        // Same cap as a new capture: a long one saved via Siri or the connector would otherwise fail every retry.
+        let text = CaptureSortText.text(capture.rawText, limit: ChatStore.maxChars)
+        var params: [String: JSONValue] = ["capture_id": .string(capture.id.uuidString.lowercased()), "text": .string(text), "source": .string(capture.source)]
         // The server takes 1-60 characters (UTF-16, like JS) with no control characters; area names are capped at 60 already.
         if let a = area?.trimmingCharacters(in: .whitespacesAndNewlines), !a.isEmpty, a.utf16.count <= 60, !a.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7f }) {
             params["area"] = .string(a)

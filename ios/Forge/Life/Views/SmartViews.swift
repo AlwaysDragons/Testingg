@@ -30,7 +30,7 @@ struct SearchView: View {
     /// On-device matches (instant, offline too) merged with the server's, ranked, minus anything in a
     /// Face ID-locked area.
     private func rankedResults() -> [GlobalSearch.Ranked] {
-        guard query.count >= 2 else { return [] }
+        guard SearchQuery.isSearchable(query) else { return [] }
         let concerts = ConcertsStore.shared.hasLoaded ? ConcertsStore.shared.concerts : []
         let local = GlobalSearch.local(query, items: store.items, reminders: store.reminders, people: admin.people,
                                        documents: admin.documents, concerts: concerts)
@@ -46,7 +46,7 @@ struct SearchView: View {
         let ranked = rankedResults()
         let results = ranked.map(\.result)
         List {
-            if query.count < 2 {
+            if !SearchQuery.isSearchable(query) {
                 if !recents.isEmpty {
                     Section {
                         ForEach(recents, id: \.self) { r in
@@ -77,7 +77,7 @@ struct SearchView: View {
             }
             let sections = GlobalSearch.sections(ranked)
             let types = sections.map(\.type)
-            if query.count >= 2, types.count > 1 {
+            if SearchQuery.isSearchable(query), types.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: DS.Space.s) {
                         chip("All", selected: filter == nil) { filter = nil }
@@ -88,7 +88,7 @@ struct SearchView: View {
                 .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.m, bottom: 0, trailing: DS.Space.m))
             }
             // Best section first, best row first; a long section shows its top 8 until "Show all".
-            let shown = query.count < 2 ? [] : sections.filter { filter == nil || $0.type == filter }
+            let shown = !SearchQuery.isSearchable(query) ? [] : sections.filter { filter == nil || $0.type == filter }
             ForEach(shown, id: \.type) { section in
                 Section {
                     let limit = filter == nil && !expanded.contains(section.type) ? 8 : Int.max
