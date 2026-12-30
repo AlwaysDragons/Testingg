@@ -123,6 +123,8 @@ export async function runQuote(create: CreateMessage, model: string, lead: Quote
       tools: [SUBMIT_QUOTE_TOOL],
       tool_choice: { type: "tool", name: "submit_quote" },
       messages,
+      // The rules, tool and pictures are the same on a retry: the second ask reads them from the cache.
+      cache_control: { type: "ephemeral" },
     });
     const use = res.content.find((b) => b.type === "tool_use" && b.name === "submit_quote") as { id?: string; input?: unknown } | undefined;
     if (!use) return { ok: false, error: "quote_failed" };

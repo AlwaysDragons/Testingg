@@ -71,6 +71,7 @@ Deno.test("runQuote forces submit_quote, retries once on a bad answer", async ()
   assertEquals(seen.length, 2);
   assertEquals(seen[0].tool_choice, { type: "tool", name: "submit_quote" });
   assertEquals((seen[1].messages as unknown[]).length, 3);
+  assertEquals(seen[0].cache_control, { type: "ephemeral" });   // a retry re-reads rules + pictures from the cache
   const never = await runQuote(async () => ({ content: [{ type: "text" }] }), "m", {}, parseQuoteImages([IMG]) as never);
   assertEquals(never, { ok: false, error: "quote_failed" });
   const bad = await runQuote(async () => ({ content: [{ type: "tool_use", id: "x", name: "submit_quote", input: {} }] }), "m", {}, parseQuoteImages([IMG]) as never);

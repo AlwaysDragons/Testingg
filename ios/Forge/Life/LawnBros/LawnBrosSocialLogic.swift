@@ -145,7 +145,9 @@ enum LBSocialLogic {
 
     /// The shared name for a metric key ("Reactions" → "likes").
     static func canonical(_ key: String) -> String {
-        let k = key.lowercased()
+        // "Video Views", " likes", "view-count" all read as their snake_case name.
+        let k = key.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+            .replacingOccurrences(of: " ", with: "_").replacingOccurrences(of: "-", with: "_")
         return metricAliases[k] ?? k
     }
 
@@ -159,7 +161,7 @@ enum LBSocialLogic {
             guard let d = Double(t), d.isFinite, d >= 0 else { return nil }
             return d * mult
         }
-        guard let d = v.double, d.isFinite else { return nil }
+        guard let d = v.double, d.isFinite, d >= 0 else { return nil }   // counts are never negative
         return d
     }
 
@@ -245,6 +247,29 @@ enum LBSocialLogic {
         if v >= 999_950 { return short(v / 1_000_000, "M") }
         if v >= 999.5 { return short(v / 1000, "K") }
         return String(Int(v.rounded()))
+    }
+
+    /// This week against last: "+25%", "−40%", "Same", "New" (none last week); nil when either week has no number.
+    static func change(_ this: Double?, last: Double?) -> String? {
+        guard let this, let last, this.isFinite, last.isFinite else { return nil }
+        if last == 0 { return this > 0 ? "New" : nil }
+        let pct = ((this - last) / last * 100).rounded()
+        if pct == 0 { return "Same" }
+        return (pct > 0 ? "+" : "\u{2212}") + String(Int(abs(pct))) + "%"
+    }
+
+    /// VoiceOver for a week stat: "Views 1.2K, last week 900, up 33%". Unreported numbers say "not reported".
+    static func statAccessibility(_ name: String, _ this: Double?, last: Double?) -> String {
+        func said(_ v: Double?) -> String { v == nil ? "not reported" : formatCount(v) }
+        var out = "\(name) \(said(this)), last week \(said(last))"
+        if let c = change(this, last: last) {
+            switch c {
+            case "Same": out += ", same as last week"
+            case "New": break
+            default: out += c.hasPrefix("+") ? ", up \(c.dropFirst())" : ", down \(c.dropFirst())"
+            }
+        }
+        return out
     }
 
     /// "1.2K views · 34 likes · 2 leads"; nil when nothing was reported.

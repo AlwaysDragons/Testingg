@@ -39,7 +39,7 @@ struct LBSocialSections: View {
                     }
                 }
                 .padding(.vertical, DS.Space.xs)
-                .accessibilityElement(children: .combine)
+                .accessibilityElement(children: .contain)
             }
         } header: {
             if social.available && !posts.isEmpty { SectionHeader(title: "This week") }
@@ -82,12 +82,21 @@ struct LBSocialSections: View {
     }
 
     private func weekStat(_ label: String, _ value: Double?, last: Double?) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
+        let change = LBSocialLogic.change(value, last: last)
+        return VStack(alignment: .leading, spacing: 2) {
             Text(LBSocialLogic.formatCount(value)).font(DS.Typo.number).lineLimit(1).minimumScaleFactor(0.7)
             Text(label).font(DS.Typo.caption)
-            Text("Last wk " + LBSocialLogic.formatCount(last)).font(DS.Typo.micro).foregroundStyle(DS.Palette.secondary).lineLimit(1)
+            HStack(spacing: 4) {
+                Text("Last wk " + LBSocialLogic.formatCount(last)).foregroundStyle(DS.Palette.secondary)
+                if let change, change != "Same" {
+                    Text(change).foregroundStyle(change.hasPrefix("\u{2212}") ? DS.Palette.warning : accent)
+                }
+            }
+            .font(DS.Typo.micro).lineLimit(1).minimumScaleFactor(0.8)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(LBSocialLogic.statAccessibility(label, value, last: last))
     }
 
     private func chip(_ p: LBSocialPlatform?) -> some View {
