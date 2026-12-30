@@ -25,8 +25,10 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var charts: [ChatChartSpec] = []
     /// Tap-to-send follow-ups the assistant suggested (local only).
     var followUps: [String] = []
+    /// Buttons that open a screen of the app (local only; Life/Chat/ChatLive.swift).
+    var links: [ChatLink] = []
 
-    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty }
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty || !links.isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
 }
@@ -43,6 +45,7 @@ extension ChatMessage {
         sources = old.sources
         charts = old.charts
         followUps = old.followUps
+        links = old.links
     }
 }
 
@@ -60,6 +63,9 @@ struct ChatThread: Codable, Identifiable, Hashable, Sendable {
 final class ChatStore {
     private(set) var messages: [ChatMessage] = []
     private(set) var isSending = false
+    /// What the assistant is doing right now, as it reports it ("Checking reminders"); empty when the server
+    /// doesn't stream (the typing line then guesses from your words, as before).
+    private(set) var progress: [String] = []
     /// Presentation state for the chat sheet (opened from the chat bar or "Ask about this").
     var isPresented = false
     var draft = ""
@@ -374,7 +380,8 @@ final class ChatStore {
         let thread = threadId
         messages.append(ChatMessage(id: UUID(), role: "user", content: photo == nil ? message : "[Photo] \(message)", createdAt: sentAt))
         isSending = true
-        defer { isSending = false }   // `sendTask` is cleared by the task itself (see `submit`)
+        progress = []
+        defer { isSending = false; progress = [] }   // `sendTask` is cleared by the task itself (see `submit`)
         do {
             // A new chat is saved with its first message, titled after it.
             if let thread, thread == unsavedThreadId {
@@ -394,7 +401,9 @@ final class ChatStore {
             let extra = await messageContext(message)
             let context = [extra, deviceContext()].compactMap { $0 }.joined(separator: ". ")
             let reply = try await AgentClient(supabase: client).send(message, deviceContext: context.isEmpty ? nil : context,
-                                                                     threadId: threadsAvailable ? thread : nil, image: photo)
+                                                                     threadId: threadsAvailable ? thread : nil, image: photo,
+                                                                     confirmDeletes: true,
+                                                                     onProgress: { [weak self] labels in self?.addProgress(labels, thread: thread) })
             sentPhoto = true
             for handler in onDeviceActions { await handler(reply.deviceActions) }
             // You switched chats while waiting: the reply is saved in its own chat.
@@ -406,6 +415,7 @@ final class ChatStore {
             line.sources = ChatSource.cleaned(reply.sources ?? [])
             line.charts = ChatChartSpec.cleaned(reply.charts)
             line.followUps = ChatFollowUps.cleaned(reply.followUps)
+            line.links = ChatLink.cleaned(reply.links)
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
             line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
             messages.append(line)
@@ -442,6 +452,13 @@ final class ChatStore {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true))
             if draft.isEmpty, !typed.isEmpty { draft = typed }  // keep what you typed so you can resend it
         }
+    }
+
+    /// A round of live steps, only while that chat is still open.
+    private func addProgress(_ labels: [String], thread: UUID?) {
+        guard isSending, thread == threadId else { return }
+        let merged = ChatProgress.merge(progress, labels)
+        if merged != progress { progress = merged }
     }
 
     /// "Created 1 item", "Updated reminder" … from the tool calls that succeeded and wrote something.
@@ -505,6 +522,25 @@ final class ChatStore {
     func confirm(_ messageId: UUID, _ proposalId: String) async -> Bool {
         guard let p = proposal(messageId, proposalId) else { return false }
         switch p.state { case .pending, .failed: break; default: return false }   // no double runs
+        // Dashboard deletes (AI round 4): the same database function the assistant would have called, then a refresh.
+        if p.kind == .dashboardDelete {
+            guard let client else {
+                updateProposal(messageId, proposalId) { $0.state = .failed("Sign in under Settings → Cloud sync first.") }
+                return false
+            }
+            updateProposal(messageId, proposalId) { $0.state = .running }
+            do {
+                let done = try await DashboardDeletes.run(p, client: client)
+                updateProposal(messageId, proposalId) { $0.state = .done(done) }
+                // Refresh the app; a reminder that was in Apple Reminders is removed there by the sync.
+                let actions = [AgentClient.DeviceAction(type: "reminder.delete", reminder: nil)]
+                for handler in onDeviceActions { await handler(actions) }
+                return true
+            } catch {
+                updateProposal(messageId, proposalId) { $0.state = .failed(Self.proposalError(error)) }
+                return false
+            }
+        }
         guard let runner = proposalRunner else {
             updateProposal(messageId, proposalId) { $0.state = .failed("This change can't run here yet. Try again in a moment.") }
             return false
@@ -673,6 +709,7 @@ final class ChatStore {
 
     /// A timeout (on the phone or at the gateway) doesn't mean the agent stopped.
     nonisolated static func mayStillBeRunning(_ error: Error) -> Bool {
+        if error is AgentStreamInterrupted { return true }   // the stream dropped after the turn started
         if (error as? URLError)?.code == .timedOut { return true }
         if case APIError.http(let code, _) = error { return code == 504 || code == 546 }
         return false
@@ -684,6 +721,7 @@ final class ChatStore {
             if msg.contains("bad_api_key") { return "Your Claude API key was rejected. Check it in Settings → API keys." }
             if msg.contains("message_too_long") || msg.contains("params_too_long") { return "That message is too long. Keep it under 4,000 characters." }
             if msg.contains("no_credit") { return "Your Anthropic account is out of credit. Add some at console.anthropic.com." }
+            if msg.contains("overloaded") { return "Claude is busy right now. Tap Retry in a moment." }
             if msg.contains("rate_limited") { return "Claude is rate limiting your key right now. Wait a minute, then tap Retry." }
             if msg.contains("unknown_thread") || msg.contains("invalid_thread") { return "This chat was deleted. Start a new chat and send it again." }
             switch code {

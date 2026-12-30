@@ -146,7 +146,7 @@ struct ChatSheet: View {
                     .scrollDismissesKeyboard(.interactively)
                     .transition(.opacity)
                 } else {
-                    ChatTranscript(messages: chat.messages, isSending: chat.isSending)
+                    ChatTranscript(messages: chat.messages, isSending: chat.isSending, progress: chat.progress)
                 }
             }
             // One solid bottom dock: chips, attachment and the input bar. It's a safe-area inset, so the
@@ -274,6 +274,8 @@ private final class ChatScrollTracker {
 struct ChatTranscript: View {
     let messages: [ChatMessage]
     let isSending: Bool
+    /// Live steps the assistant reported (empty from a server that doesn't stream).
+    var progress: [String] = []
     @Environment(ChatScreenModel.self) private var screen
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var tracker = ChatScrollTracker()
@@ -298,7 +300,7 @@ struct ChatTranscript: View {
                                 .transition(rowTransition)
                             }
                             if isSending {
-                                TypingIndicator(hint: ChatProgress.hint(for: messages.last(where: { $0.role == "user" })?.content))
+                                TypingIndicator(hint: ChatProgress.hint(for: messages.last(where: { $0.role == "user" })?.content), steps: progress)
                                     .id("typing")
                                     .transition(.opacity)
                             }
@@ -411,36 +413,65 @@ private struct ChatMarkerView: View {
 struct TypingIndicator: View {
     /// What it's probably checking ("Checking your calendar"), from your message (`ChatProgress`).
     var hint: String? = nil
+    /// What it is actually doing, as the assistant reports it (Life/Chat/ChatLive.swift); wins over the hint.
+    var steps: [String] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var start = Date()
 
     var body: some View {
-        TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 20, paused: false)) { context in
-            let t = context.date.timeIntervalSince(start)
-            HStack(spacing: DS.Space.sm) {
-                HStack(spacing: DS.Space.xs + 1) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Circle()
-                            .fill(DS.Palette.secondary)
-                            .frame(width: 7, height: 7)
-                            .opacity(reduceMotion ? 0.6 : ChatTimeline.typingDotOpacity(time: t, index: i))
+        VStack(alignment: .leading, spacing: DS.Space.xs) {
+            TimelineView(.animation(minimumInterval: reduceMotion ? 1 : 1.0 / 20, paused: false)) { context in
+                let t = context.date.timeIntervalSince(start)
+                let line = ChatProgress.line(hint: hint, steps: steps, seconds: t)
+                HStack(spacing: DS.Space.sm) {
+                    HStack(spacing: DS.Space.xs + 1) {
+                        ForEach(0..<3, id: \.self) { i in
+                            Circle()
+                                .fill(DS.Palette.secondary)
+                                .frame(width: 7, height: 7)
+                                .opacity(reduceMotion ? 0.6 : ChatTimeline.typingDotOpacity(time: t, index: i))
+                        }
+                    }
+                    .padding(DS.Space.sm)
+                    .background(DS.Palette.raised, in: Capsule())
+                    if let line {
+                        Text(line)
+                            .font(DS.Typo.caption)
+                            .foregroundStyle(DS.Palette.secondary)
+                            .lineLimit(1)
+                            .contentTransition(.opacity)
+                            .transition(.opacity)
+                            .id(line)
                     }
                 }
-                .padding(DS.Space.sm)
-                .background(DS.Palette.raised, in: Capsule())
-                if let line = ChatProgress.line(hint: hint, seconds: t) {
-                    Text(line)
-                        .font(DS.Typo.caption)
-                        .foregroundStyle(DS.Palette.secondary)
-                        .contentTransition(.opacity)
-                        .transition(.opacity)
-                }
+                .animation(DS.Motion.quick, value: line)
             }
-            .animation(DS.Motion.quick, value: ChatProgress.line(hint: hint, seconds: t))
+            // Steps already done this turn, as small checked chips (the newest few).
+            let done = ChatProgress.doneSteps(steps)
+            if !done.isEmpty {
+                HStack(spacing: DS.Space.xs) {
+                    ForEach(done, id: \.self) { step in
+                        Label(step, systemImage: "checkmark")
+                            .font(DS.Typo.micro)
+                            .foregroundStyle(DS.Palette.tertiary)
+                            .lineLimit(1)
+                            .padding(.horizontal, DS.Space.sm)
+                            .padding(.vertical, DS.Space.xxs)
+                            .background(DS.Palette.raised, in: Capsule())
+                            .transition(.opacity)
+                    }
+                }
+                .animation(DS.Motion.quick, value: done)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hint.map { "Assistant is replying. \($0)" } ?? "Assistant is replying")
+        .accessibilityLabel(accessibilityText)
+    }
+
+    private var accessibilityText: String {
+        if let last = steps.last { return "Assistant is replying. \(last)" }
+        return hint.map { "Assistant is replying. \($0)" } ?? "Assistant is replying"
     }
 }
 
@@ -516,6 +547,9 @@ private struct MessageRow: View {
             }
             if !message.sources.isEmpty {
                 ChatSourcesRow(sources: message.sources)
+            }
+            if !message.links.isEmpty {
+                ChatLinksRow(links: message.links)
             }
             if !message.changes.isEmpty {
                 ResultCards(message: message, undoing: chat.undoingId == message.id,

@@ -34,6 +34,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case concertDecide = "concert.decide"
         case ordersUpdate = "orders.update"
         case ordersAdd = "orders.add"
+        // Dashboard deletes in chat (AI round 4, Life/Chat/ChatLive.swift): the assistant's delete, after Confirm.
+        case dashboardDelete = "dashboard.delete"
 
         var isHevy: Bool { rawValue.hasPrefix("hevy.") }
         var isLawnBros: Bool { rawValue.hasPrefix("lawnbros.") }
@@ -107,6 +109,7 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .concertDecide: return "Answer a concert"
         case .ordersUpdate: return "Change a package"
         case .ordersAdd: return "Track a package"
+        case .dashboardDelete: return "Delete this?"
         }
     }
 
@@ -134,6 +137,47 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
     func isNull(_ key: String) -> Bool { payload[key] == .null }
     var exercises: [JSONValue] { payload["exercises"]?.array ?? [] }
 
+    /// Deletes and sends: the card's Confirm button says so ("Delete", "Send") and is tinted as a warning.
+    var isDestructive: Bool {
+        switch kind {
+        case .dashboardDelete, .calendarDelete, .lbJobDelete, .lbQuoteDelete, .lbLeadDelete, .lbReviewDelete: return true
+        case .ordersUpdate: return string("action") == "delete"
+        default: return false
+        }
+    }
+
+    /// The Confirm button's word: "Delete" for deletes, "Send" for an email, else "Confirm".
+    var confirmTitle: String {
+        if kind == .gmailSend { return "Send" }
+        return isDestructive ? "Delete" : "Confirm"
+    }
+
+    /// What Confirm does, for VoiceOver.
+    var confirmHint: String {
+        if kind.isGmail { return GmailCardText.confirmHint(kind) }
+        if kind.isHevy { return "Applies this change in Hevy" }
+        if kind.isLawnBros { return "Applies this change in Lawn Bros" }
+        switch kind {
+        case .dashboardDelete: return "Deletes it from your dashboard"
+        case .concertDecide: return "Saves your answer in Concerts"
+        case .ordersUpdate, .ordersAdd: return "Applies this change in Packages"
+        default: return "Applies this change to your calendar"
+        }
+    }
+
+    /// The line while it runs.
+    var runningText: String {
+        if kind.isGmail { return GmailCardText.running(kind) }
+        if kind.isHevy { return "Applying in Hevy" }
+        if kind.isLawnBros { return "Applying in Lawn Bros" }
+        switch kind {
+        case .dashboardDelete: return "Deleting"
+        case .concertDecide: return "Saving in Concerts"
+        case .ordersUpdate, .ordersAdd: return "Updating Packages"
+        default: return "Applying to your calendar"
+        }
+    }
+
     var isFinished: Bool {
         switch state { case .done, .cancelled, .undone: return true; default: return false }
     }
@@ -150,6 +194,7 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
         case .concertDecide: return "music.note"
         case .ordersUpdate: return string("action") == "delete" ? "trash" : "shippingbox"
         case .ordersAdd: return "shippingbox"
+        case .dashboardDelete: return "trash"
         case .lbJobDelete, .lbQuoteDelete, .lbLeadDelete, .lbReviewDelete: return "trash"
         case .lbJobUpsert, .lbJobStatus, .lbJobRepeat, .lbMarkPastDone, .lbQuoteAdd, .lbQuoteUpdate, .lbLeadStage,
              .lbLeadTest, .lbCustomerOneTime, .lbReviewUpsert, .lbGoalSet:
@@ -192,6 +237,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
             return GmailCardText.detail(self)
         case .concertDecide, .ordersUpdate, .ordersAdd:
             return AppActions.detail(self)
+        case .dashboardDelete:
+            return string("tool") == "delete_person" ? "Removes their hangouts too. This can't be undone." : "This can't be undone."
         case .lbJobUpsert:
             var parts: [String] = []
             if let s = string("service") { parts.append(s) }

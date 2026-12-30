@@ -156,6 +156,21 @@ actor SupabaseClient {
         return try await send("POST", "functions/v1/\(name)", body: body, auth: true, timeout: timeout, extraHeaders: headers)
     }
 
+    /// The request `invoke` would send, for reading a streamed answer outside the actor (the chat's live progress).
+    func functionRequest(_ name: String, body: Data, timeout: TimeInterval = 90, headers: [String: String] = [:]) async throws -> URLRequest {
+        try await refreshIfNeeded()
+        var req = URLRequest(url: baseURL.appendingPathComponent("functions/v1/\(name)"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = timeout
+        req.setValue(anonKey, forHTTPHeaderField: "apikey")
+        req.setValue("Bearer \(session?.accessToken ?? anonKey)", forHTTPHeaderField: "Authorization")
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        req.setValue("application/x-ndjson, application/json", forHTTPHeaderField: "Accept")
+        for (k, v) in headers { req.setValue(v, forHTTPHeaderField: k) }
+        req.httpBody = body
+        return req
+    }
+
     // MARK: Storage (private buckets; files under "<user_id>/...")
 
     /// Uploads (or replaces) a file in a private bucket.

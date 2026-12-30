@@ -8,6 +8,8 @@ import { CONCERT_TOOLS } from "./concerts.ts";
 // AI round 3: charts in chat (chat only) and app areas the assistant can now change (concerts, packages, journal).
 import { CHART_TOOLS } from "./chart_tool.ts";
 import { type AppActionType, APP_TOOLS } from "./app_tools.ts";
+// AI round 4: buttons under a reply that open a screen of the app (chat only).
+import { SCREEN_TOOLS } from "./screen_tool.ts";
 
 // Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
 // no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
@@ -42,7 +44,7 @@ export type Rpc = { fn: string; args: Record<string, unknown> };
 // Reminder actions mirror a row the tool already wrote. Hevy and Calendar actions are proposals: nothing is written
 // here, and the app runs them only after the user taps Confirm on the card (the Hevy key never leaves the phone).
 export type ConfirmActionType = "hevy.workout.update" | "hevy.workout.create" | "hevy.routine.upsert" | "calendar.event.upsert" | "calendar.event.delete"
-  | LawnBrosActionType | GmailActionType | AppActionType;
+  | LawnBrosActionType | GmailActionType | AppActionType | "dashboard.delete";
 // Gmail (the user's own Google account, signed in on the phone; tokens never leave it). A draft is saved, or an email
 // sent, only after Confirm on the card; sending is its own card and can't be undone.
 export type GmailActionType = "gmail.draft.create" | "gmail.send";
@@ -969,6 +971,7 @@ export const TOOLS = {
   // ---- Charts in chat (chart_tool.ts) and concerts / packages / journal (app_tools.ts) ----
   ...CHART_TOOLS,
   ...APP_TOOLS,
+  ...SCREEN_TOOLS,
 } satisfies Record<string, ToolSpec<any>>;
 
 /** Tools that only make sense with the phone (the app confirms and runs them); the MCP connector leaves them out. */
