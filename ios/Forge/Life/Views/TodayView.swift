@@ -19,6 +19,8 @@ struct TodayView: View {
     @State private var lawnBrosJob: LBIdBox?
     /// A bulk move of overdue to-dos is running.
     @State private var bulkBusy = false
+    /// A one-tap calendar move that failed (read-only calendar, event gone).
+    @State private var moveError: String?
     @ScaledMetric(relativeTo: .footnote) private var timeWidth: CGFloat = 64
     /// Re-tapping Today in the tab bar closes pages opened from Today (`TabReselects`).
     @Environment(\.tabReselects) private var reselects
@@ -57,6 +59,9 @@ struct TodayView: View {
             .sheet(item: $reviewQueue) { OverdueReviewSheet(ids: $0.ids) }
             .sheet(item: $checkinType) { CheckinSheet(type: $0.type).environment(everyday) }
             .sheet(item: $lawnBrosJob) { b in LBJobSheet(jobId: b.id, accent: LawnBrosToday.accent(store.areas)).tint(LawnBrosToday.accent(store.areas)) }
+            .alert("Couldn't move it", isPresented: Binding(get: { moveError != nil }, set: { if !$0 { moveError = nil } })) {
+                Button("OK", role: .cancel) {}
+            } message: { Text(moveError ?? "") }
             .toolbar {
                 if useTimeline {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -190,6 +195,10 @@ struct TodayView: View {
             }
             ForEach(day.nowNext) { entry in entryRow(entry, now: now) }
         } header: { SectionHeader(title: day.nowNext.contains(where: { ($0.time ?? .distantFuture) <= now }) ? "Now" : "Next", prominent: true) }
+        footer: {
+            // One calm line: what's left today, so the glance answers "how much more?".
+            if let summary = DaySummary.text(day) { Text(summary).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+        }
         .listRowBackground(DS.Palette.surface)
     }
 
@@ -308,6 +317,10 @@ struct TodayView: View {
                 Button("Done", systemImage: "checkmark") { DS.Haptics.success(); Task { await store.setDone(item, true) } }
                     .tint(DS.Palette.positive)
             }
+            .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+                Button("Tomorrow", systemImage: "sunrise") { bulkMove([item], .tomorrow) }.tint(DS.Palette.accent)
+            }
+            .contextMenu { itemMenu(item) }
         case .event(let e):
             if let jobId = LawnBrosLogic.jobId(fromEventId: e.id) {
                 Button { lawnBrosJob = LBIdBox(id: jobId) } label: {
@@ -319,12 +332,36 @@ struct TodayView: View {
                 }
                 .buttonStyle(.plain)
             } else {
-                HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
-                    timeText(time)
-                    ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "calendar", accent: eventColor(e))
+                // Tap for the event (and Edit); long-press for one-tap moves.
+                NavigationLink { EventDetailHost(eventId: e.id) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: DS.Space.m) {
+                        timeText(time)
+                        ListRow(title: e.title, subtitle: eventSubtitle(e, now: now), symbol: "calendar", accent: eventColor(e))
+                    }
+                    .accessibilityElement(children: .combine)
                 }
-                .accessibilityElement(children: .combine)
+                .contextMenu {
+                    ForEach(EventShift.available(isAllDay: e.isAllDay, writable: true, start: e.start, now: now)) { shift in
+                        Button(shift.title, systemImage: shift.symbol) { moveEvent(e, shift) }
+                    }
+                }
             }
+        }
+    }
+
+    /// One-tap move of a calendar event; read-only calendars and missing events say why.
+    private func moveEvent(_ e: CalEvent, _ shift: EventShift) {
+        if calendar.move(e.id, shift) { DS.Haptics.success() } else { DS.Haptics.warning(); moveError = calendar.lastError ?? "Try again in Calendar." }
+    }
+
+    /// Long-press on a to-do: finish it, or push it without opening it.
+    @ViewBuilder
+    private func itemMenu(_ item: Item) -> some View {
+        Button("Done", systemImage: "checkmark") { DS.Haptics.success(); Task { await store.setDone(item, true) } }
+        if item.dueDate != nil {
+            Button("Today", systemImage: "sun.max") { bulkMove([item], .today) }
+            Button("Tomorrow", systemImage: "sunrise") { bulkMove([item], .tomorrow) }
+            Button("Remove due date", systemImage: "calendar.badge.minus") { bulkMove([item], .clearDate) }
         }
     }
 
@@ -338,11 +375,15 @@ struct TodayView: View {
         e.colorHex.map { DS.Palette.area(hex: $0) } ?? DS.Palette.secondary
     }
 
+    /// "Until 3 PM · 25 min left" while it runs; "In 20 min · 1 h · Work" when it's close; else length · calendar.
     private func eventSubtitle(_ e: CalEvent, now: Date) -> String? {
-        if e.start <= now && e.end > now { return "Until \(ReminderDates.clock(e.end))" }
+        if e.start <= now && e.end > now {
+            return ["Until \(ReminderDates.clock(e.end))", TimelineStatus.label(start: e.start, end: e.end, now: now)].compactMap { $0 }.joined(separator: " · ")
+        }
         let m = Int(e.end.timeIntervalSince(e.start) / 60)
         let length = m >= 60 ? "\(m / 60) h" + (m % 60 == 0 ? "" : " \(m % 60) min") : "\(m) min"
-        return e.calendarTitle.isEmpty ? length : "\(length) · \(e.calendarTitle)"
+        let soon = TimelineStatus.label(start: e.start, end: e.end, now: now, horizonMinutes: 60)
+        return [soon, length, e.calendarTitle.nilIfEmpty].compactMap { $0 }.joined(separator: " · ")
     }
 
     // MARK: Without Calendar
@@ -387,6 +428,12 @@ struct TodayView: View {
             }
             .tint(DS.Palette.positive)
         }
+        .swipeActions(edge: .trailing, allowsFullSwipe: false) {
+            if item.dueDate != nil {
+                Button("Tomorrow", systemImage: "sunrise") { bulkMove([item], .tomorrow) }.tint(DS.Palette.accent)
+            }
+        }
+        .contextMenu { itemMenu(item) }
     }
 
     /// Items with a midnight due date are date-only too ("Today", "3 days late").
@@ -452,12 +499,9 @@ struct TodayView: View {
         }
     }
 
-    /// "Done · mood 4, energy 3".
+    /// "Done · Mood good · energy steady" (the same words as the check-in scales).
     static func checkinSummary(_ c: Checkin) -> String {
-        var parts: [String] = []
-        if let m = c.mood { parts.append("mood \(m)") }
-        if let e = c.energy { parts.append("energy \(e)") }
-        return parts.isEmpty ? "Done" : "Done · " + parts.joined(separator: ", ")
+        CheckinWords.summary(mood: c.mood, energy: c.energy).map { "Done · " + $0 } ?? "Done"
     }
 }
 

@@ -16,8 +16,8 @@ struct CheckinSheet: View {
         _type = State(initialValue: type ?? EverydayStore.currentType())
     }
 
-    private static let moodWords = ["Very low", "Low", "Okay", "Good", "Great"]
-    private static let energyWords = ["Drained", "Tired", "Steady", "Good", "Energized"]
+    private static let moodWords = CheckinWords.mood
+    private static let energyWords = CheckinWords.energy
 
     var body: some View {
         NavigationStack {

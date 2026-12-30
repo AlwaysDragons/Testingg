@@ -383,10 +383,15 @@ struct ReminderRow: View {
         .contextMenu {
             if !reminder.isDone {
                 Button("Done", systemImage: "checkmark") { complete() }
-                Button("Snooze 1 hour", systemImage: "clock") { move(ReminderDates.keepTimed(Date().addingTimeInterval(3600))) }
-                Button("Later today", systemImage: "clock.arrow.circlepath") { move(TodayLayout.laterToday()) }
-                Button("Tomorrow", systemImage: "sunrise") { move(TodayLayout.moveToTomorrow(reminder.remindAt ?? Date())) }
-                Button("Next week", systemImage: "calendar") { move(TodayLayout.moveToNextWeek(reminder.remindAt ?? Date())) }
+                // Snooze choices fitted to the time of day, each with where it lands ("Tomorrow 9 AM").
+                Section("Snooze") {
+                    ForEach(SnoozeChoices.choices(at: reminder.remindAt)) { choice in
+                        Button { move(choice.date) } label: {
+                            Label { Text(choice.title); Text(choice.detail()) } icon: { Image(systemName: choice.symbol) }
+                        }
+                    }
+                    Button("Pick a date…", systemImage: "calendar.badge.clock") { onTap() }
+                }
             }
             Button("Delete", systemImage: "trash", role: .destructive) { delete() }
         }

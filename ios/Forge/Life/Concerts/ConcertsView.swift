@@ -11,6 +11,8 @@ struct ConcertsView: View {
     @State private var search = ""
     @State private var undo = WidgetUndo()
     @State private var openArtist: ConcertArtistRoute?
+    /// "Add to Calendar": the system editor, prefilled; you tap Add there.
+    @State private var calendarDraft: ConcertDraftBox?
     private var concerts: ConcertsStore { ConcertsStore.shared }
     private var player: ConcertPreviewPlayer { ConcertPreviewPlayer.shared }
     private let accent = DS.Palette.accent
@@ -22,7 +24,10 @@ struct ConcertsView: View {
         List {
             Section {
                 Picker("Show", selection: $filter) {
-                    ForEach(ConcertFilter.allCases) { f in Text(f.title).tag(f) }
+                    ForEach(ConcertFilter.allCases) { f in
+                        let n = ConcertList.count(concerts.concerts, f, today: concerts.today)
+                        Text(f.segmentTitle(count: n)).tag(f).accessibilityLabel(f.segmentAccessibility(count: n))
+                    }
                 }
                 .pickerStyle(.segmented)
                 .listRowBackground(Color.clear)
@@ -72,6 +77,13 @@ struct ConcertsView: View {
         .task { await concerts.reload() }
         .navigationDestination(item: $openArtist) { route in
             ConcertArtistView(artist: route.artist, undo: undo)
+        }
+        .sheet(item: $calendarDraft) { box in
+            EventEditSheet(source: .draft(box.draft)) { saved in
+                calendarDraft = nil
+                if saved { DS.Haptics.success() }
+            }
+            .ignoresSafeArea()
         }
         .concertsScreen()
         .dsBottomDock(isPresented: undo.pending != nil || player.nowPlaying != nil) {
@@ -135,6 +147,9 @@ struct ConcertsView: View {
         if c.decision != .yes { Button("Yes", systemImage: "checkmark") { ConcertDecisions.decide(c, .yes, undo: undo) } }
         if c.decision != .no { Button("No", systemImage: "xmark") { ConcertDecisions.decide(c, .no, undo: undo) } }
         if c.decision != .pending { Button("Back to pending", systemImage: "arrow.uturn.backward") { ConcertDecisions.decide(c, .pending, undo: undo) } }
+        if c.showDate >= concerts.today, let draft = ConcertCalendarDraft.make(c) {
+            Button("Add to Calendar", systemImage: "calendar.badge.plus") { calendarDraft = ConcertDraftBox(draft: draft) }
+        }
     }
 }
 

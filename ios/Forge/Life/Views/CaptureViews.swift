@@ -80,12 +80,28 @@ struct InboxView: View {
     @Environment(CaptureStore.self) private var captures
     @Environment(LifeStore.self) private var store
     @State private var sorting: UUID?
+    /// A capture waiting on "Delete?" (deletes ask first, like people and documents).
+    @State private var deleting: Capture?
+    /// The last File / Sort that didn't go through (offline, assistant busy); the capture stays in the inbox.
+    @State private var sortFailed: String?
 
     var body: some View {
         List {
             if captures.inbox.isEmpty && captures.recent.isEmpty {
-                Section { EmptyState(symbol: "tray", title: "Inbox is empty", message: "Captures that couldn't be sorted wait here.") }
-                    .listRowBackground(DS.Palette.surface)
+                Section {
+                    EmptyState(symbol: "tray", title: "Inbox is empty", message: "Captures that couldn't be sorted wait here.",
+                               actionTitle: "Capture something") { captures.open() }
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
+            if let sortFailed {
+                Section {
+                    DSErrorState(title: "Couldn't sort it", message: sortFailed, compact: true) {
+                        self.sortFailed = nil
+                        await captures.reload()
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
             }
             if !captures.inbox.isEmpty {
                 Section {
@@ -110,13 +126,14 @@ struct InboxView: View {
                                 }
                             }
                             Button("Let the assistant pick", systemImage: "sparkle") { file(c, in: nil) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { deleting = c }
                         }
                         .swipeActions(edge: .leading) {
                             Button("Sort", systemImage: "sparkle") { file(c, in: nil, haptic: false) }
                                 .tint(DS.Palette.accent)
                         }
                         .swipeActions(edge: .trailing) {
-                            Button("Delete", systemImage: "trash", role: .destructive) { Task { await captures.delete(c) } }
+                            Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deleting = c }
                         }
                     }
                 } header: { SectionHeader(title: "To sort · \(captures.inbox.count)") } footer: {
@@ -143,6 +160,13 @@ struct InboxView: View {
         .navigationTitle("Inbox")
         .navigationBarTitleDisplayMode(.inline)
         .refreshable { await captures.reload() }
+        .confirmationDialog("Delete this capture?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } }),
+                            titleVisibility: .visible, presenting: deleting) { c in
+            Button("Delete", role: .destructive) {
+                deleting = nil
+                Task { await captures.delete(c) }
+            }
+        } message: { c in Text("\u{201C}\(c.rawText.prefix(80))\u{201D} will be removed. This can't be undone.") }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button { captures.open() } label: { Image(systemName: "plus") }.accessibilityLabel("Capture")
@@ -167,11 +191,20 @@ struct InboxView: View {
     private func file(_ c: Capture, in area: String?, haptic: Bool = true) {
         guard sorting == nil else { return }
         sorting = c.id
+        sortFailed = nil
         Task {
-            _ = await captures.sort(c, area: area)
+            let outcome = await captures.sort(c, area: area)
             await store.reloadAll()
             sorting = nil
-            if haptic { DS.Haptics.success() }
+            if outcome?.sorted == true {
+                if haptic { DS.Haptics.success() }
+            } else {
+                // Saved either way: it waits in the inbox until it can be filed.
+                DS.Haptics.warning()
+                sortFailed = outcome == nil
+                    ? (!NetworkStatus.shared.isOnline ? "You're offline. It's still in your inbox." : "The assistant didn't answer. It's still in your inbox.")
+                    : "The assistant wasn't sure where it goes. Press and hold to pick an area."
+            }
         }
     }
 }
