@@ -44,7 +44,7 @@ struct ChatEditRow: View {
         case .undone:
             ChatQuietRow(kind: .neutral(symbol: "arrow.uturn.backward"), text: "Undone — " + edit.summary(), struck: true)
         case .failed:
-            ChatQuietRow(kind: .failed, text: "Couldn't undo. Try again.", undo: onUndo)
+            ChatQuietRow(kind: .failed, text: "Couldn't undo — " + edit.summary() + ". Try again.", undo: onUndo)
         }
     }
 }
@@ -96,6 +96,10 @@ struct ChatQuietRow: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .combine)
         .accessibilityLabel(text + (detail.map { ". " + $0 } ?? "") + (noUndoNote.map { ". " + $0 } ?? ""))
+        // The combined row hides its button from VoiceOver; Undo stays one swipe away as an action.
+        .accessibilityActions {
+            if let undo { Button("Undo", action: undo) }
+        }
     }
 }
 

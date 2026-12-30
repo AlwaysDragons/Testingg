@@ -416,7 +416,8 @@ final class ChatStore {
             for handler in onDeviceActions { await handler(reply.deviceActions) }
             // You switched chats while waiting: the reply is saved in its own chat.
             guard thread == threadId else { return }
-            var line = ChatMessage(id: UUID(), role: "assistant", content: reply.reply, createdAt: Date())
+            let replyText = reply.reply.trimmingCharacters(in: .whitespacesAndNewlines)
+            var line = ChatMessage(id: UUID(), role: "assistant", content: replyText.isEmpty ? "Done." : reply.reply, createdAt: Date())
             line.changes = reply.changes ?? []
             line.created = reply.created ?? []
             line.proposals = ProposedAction.from(reply.deviceActions)
@@ -452,6 +453,8 @@ final class ChatStore {
             let note = ChatMessage(id: UUID(), role: "assistant", content: Self.stopped, createdAt: Date(), isError: true)
             stillWorkingSince[note.id] = sentAt
             messages.append(note)
+            // A turn that had already started still finishes on the server: pick its reply up even when realtime is down.
+            scheduleCatchUp()
         } catch where Self.mayStillBeRunning(error) {
             sentPhoto = true
             // The server may still finish (and save) this turn: don't hand the text back for a resend
@@ -459,15 +462,24 @@ final class ChatStore {
             let note = ChatMessage(id: UUID(), role: "assistant", content: Self.stillWorking, createdAt: Date(), isError: true)
             stillWorkingSince[note.id] = sentAt
             messages.append(note)
-            Task { [weak self] in
-                for delay in [20, 60] {
-                    try? await Task.sleep(for: .seconds(delay))
-                    await self?.reload()
-                }
-            }
+            scheduleCatchUp()
         } catch {
             messages.append(ChatMessage(id: UUID(), role: "assistant", content: Self.friendly(error), createdAt: Date(), isError: true))
             if draft.isEmpty, !typed.isEmpty { draft = typed }  // keep what you typed so you can resend it
+        }
+    }
+
+    /// Reloads the chat a little later (20 s, then 60 s) so a reply the server saved after the phone stopped waiting
+    /// replaces the "Stopped" / "Still working" note. One at a time: a newer one replaces the older.
+    @ObservationIgnored private var catchUpTask: Task<Void, Never>?
+    private func scheduleCatchUp() {
+        catchUpTask?.cancel()
+        catchUpTask = Task { [weak self] in
+            for delay in [20, 60] {
+                try? await Task.sleep(for: .seconds(delay))
+                if Task.isCancelled { return }
+                await self?.reload()
+            }
         }
     }
 
@@ -601,9 +613,15 @@ final class ChatStore {
             updateProposal(messageId, proposalId) { $0.state = .undone; $0.undo = nil }
             return true
         } catch {
-            updateProposal(messageId, proposalId) { $0.state = .done(message + ". Couldn't undo: " + Self.proposalError(error)) }
+            updateProposal(messageId, proposalId) { $0.state = .done(Self.undoFailedText(message, error: Self.proposalError(error))) }
             return false
         }
+    }
+
+    /// "Moved it. Couldn't undo: You're offline." A second failed Undo replaces the reason instead of adding another.
+    nonisolated static func undoFailedText(_ message: String, error: String) -> String {
+        let base = message.range(of: ". Couldn't undo: ").map { String(message[..<$0.lowerBound]) } ?? message
+        return base + ". Couldn't undo: " + error
     }
 
     /// A short, safe message: Hevy and Calendar errors are written for people; anything else stays generic.
@@ -761,6 +779,7 @@ final class ChatStore {
     /// A timeout (on the phone or at the gateway) doesn't mean the agent stopped.
     nonisolated static func mayStillBeRunning(_ error: Error) -> Bool {
         if error is AgentStreamInterrupted { return true }   // the stream dropped after the turn started
+        if error is DecodingError { return true }   // it answered (the turn ran and was saved), just not in a shape we read
         if (error as? URLError)?.code == .timedOut { return true }
         if case APIError.http(let code, _) = error { return code == 504 || code == 546 }
         return false
