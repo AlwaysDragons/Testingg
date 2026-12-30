@@ -10,6 +10,9 @@
 // { type: "ping" } every 10 s, then one { type: "done", result: <the JSON above> } or { type: "error", status, error }.
 // `confirm_deletes: true` (sent by apps that can run them) turns the dashboard delete tools into Confirm cards
 // (confirm_deletes.ts); without it deletes run right away, as before.
+// AI round 5: `auto_apply_edits: true` (Settings → Assistant → "Apply edits without asking") marks Hevy and calendar
+// edits `auto_apply` so the phone runs them with Undo, and `edits` carries the previous values of reminders the turn
+// changed (auto_apply.ts). Earlier messages are clipped (prompt_compact.ts) to save tokens.
 // Task modes: POST { "mode": "briefing", "params": {...} } returns { result, reply, device_actions, tool_calls }
 // (see tasks.ts); task runs are not saved to the chat history.
 //
@@ -29,6 +32,8 @@ import { CONFIRMED_DELETES, proposeDelete } from "./confirm_deletes.ts";
 import { linksFrom } from "./screen_tool.ts";
 import { streamLine } from "./progress.ts";
 import { parseQuoteImages, quoteLead, runQuote } from "./lb_quote.ts";
+import { AUTO_APPLY_CONTEXT, autoApplyOutcome, type EditSnapshot, withEditSnapshot } from "./auto_apply.ts";
+import { clipHistory } from "./prompt_compact.ts";
 
 const MAX_MESSAGE_CHARS = 4000;
 const HISTORY_LIMIT = 20;
@@ -79,6 +84,7 @@ Deno.serve(async (req) => {
   let image: ReturnType<typeof parseImage> = null;
   let stream = false;
   let confirmDeletes = false;
+  let autoApplyEdits = false;
   let quoteImages: unknown = undefined;
   try {
     const body = await req.json();
@@ -92,6 +98,7 @@ Deno.serve(async (req) => {
     if (image === "invalid") return json({ error: "image_invalid" }, 400);
     stream = body?.stream === true;
     confirmDeletes = body?.confirm_deletes === true;
+    autoApplyEdits = body?.auto_apply_edits === true;
     quoteImages = body?.images;
     if (typeof body?.device_context === "string") deviceContext = body.device_context.trim().slice(0, MAX_DEVICE_CONTEXT_CHARS);
   } catch {
@@ -134,7 +141,7 @@ Deno.serve(async (req) => {
     db.rpc("ai_memory_context"),
   ]);
   if (!isUser) return unauthorized();
-  const history = historyFrom([...rows].reverse());
+  const history = clipHistory(historyFrom([...rows].reverse()));
   // A trailing user turn means the last request failed before a reply; don't send two user turns.
   if (history.length && history[history.length - 1].role === "user") history.pop();
 
@@ -145,13 +152,22 @@ Deno.serve(async (req) => {
   if (saveError) return json({ error: saveError.code === "23503" ? "unknown_thread" : "save_failed" }, saveError.code === "23503" ? 400 : 500);
 
   // Per-request facts go in the user turn (not the system prompt) so the cached prefix stays stable.
-  const context = nowLine(settings?.timezone, settings?.default_notify_mode) + memoryBlock(memories) + deviceBlock(deviceContext);
+  const context = nowLine(settings?.timezone, settings?.default_notify_mode) + memoryBlock(memories) + deviceBlock(deviceContext)
+    + (autoApplyEdits ? AUTO_APPLY_CONTEXT : "");
 
   // Deletes in chat wait for Confirm when the app can run them (confirm_deletes.ts).
-  const chatTool = (name: string, input: unknown) =>
-    confirmDeletes && CONFIRMED_DELETES[name]
-      ? proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle())
-      : runTool(name, input, (fn, args) => db.rpc(fn, args), toolExtras);
+  // Reminder edits keep their previous values for Undo; Hevy / calendar edits are marked for the phone to apply.
+  const edits: EditSnapshot[] = [];
+  const chatTool = async (name: string, input: unknown) => {
+    if (confirmDeletes && CONFIRMED_DELETES[name]) {
+      return proposeDelete(name, input, (table, id) => db.from(table).select("*").eq("id", id).maybeSingle());
+    }
+    const { outcome, edit } = await withEditSnapshot(name, input,
+      (id) => db.from("reminders").select("*").eq("id", id).maybeSingle(),
+      () => runTool(name, input, (fn, args) => db.rpc(fn, args), toolExtras));
+    if (edit) edits.push(edit);
+    return autoApplyEdits ? autoApplyOutcome(name, outcome) : outcome;
+  };
 
   const turn = async (onProgress?: (labels: string[]) => void): Promise<{ status: number; body: Record<string, unknown> }> => {
     try {
@@ -187,7 +203,7 @@ Deno.serve(async (req) => {
       return { status: 200, body: {
         reply: result.reply, device_actions: result.deviceActions, tool_calls: result.toolCalls,
         changes: changeCards(toolResults), created: createdRows(toolResults), sources: result.sources ?? [],
-        charts: chartsFrom(toolResults), follow_ups: followUps, links: linksFrom(toolResults),
+        charts: chartsFrom(toolResults), follow_ups: followUps, links: linksFrom(toolResults), edits,
       } };
     } catch (err) {
       // Log details server-side only; the app gets a generic error.

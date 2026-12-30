@@ -6,6 +6,8 @@ struct LifeSettingsView: View {
     @Environment(CloudSync.self) private var cloud
     @Environment(AppModel.self) private var model
     @AppStorage(ChatStore.hevyAutoApplyKey) private var hevyAutoApply = false
+    /// On by default (the user asked for it); `AutoApply.isOn` reads the same default.
+    @AppStorage(AutoApply.key) private var autoApplyEdits = true
     @Environment(EverydayStore.self) private var everyday
     @Environment(AdminStore.self) private var admin
     @Environment(ReminderSync.self) private var reminderSync
@@ -83,6 +85,13 @@ struct LifeSettingsView: View {
                         NavigationLink { GmailSettingsView() } label: { row("Gmail", "envelope", detail: GmailAuth.shared.statusLine) }
                         NavigationLink { OrdersSettingsView() } label: { row("Orders and packages", "shippingbox") }
                         NavigationLink { ConcertsView() } label: { row("Concerts", "music.mic", detail: "Shows Claude Duet finds near you") }
+                        Toggle(isOn: $autoApplyEdits) {
+                            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                                Text("Apply edits without asking")
+                                Text("Changes to Hevy workouts and routines, reminders and calendar events apply right away, with Undo. Deletes, sends and new items still ask.")
+                                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                            }
+                        }
                         Toggle(isOn: $hevyAutoApply) {
                             VStack(alignment: .leading, spacing: DS.Space.xxs) {
                                 Text("Apply Hevy changes right away")

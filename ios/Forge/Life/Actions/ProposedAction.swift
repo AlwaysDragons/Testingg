@@ -58,6 +58,8 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
     /// The validated tool arguments, keys always snake_case (see `snakeKeys`).
     let payload: [String: JSONValue]
     var state: State = .pending
+    /// Ran without a Confirm tap ("Apply edits without asking", `AutoApply`): the chat shows a compact Done row.
+    var autoApplied = false
     /// How to reverse it once it ran; nil when that isn't cheap (a new Hevy workout, a deleted repeating event).
     var undo: UndoToken? = nil
 
@@ -309,6 +311,10 @@ enum UndoToken: Hashable, Sendable {
     case renameWorkout(id: String, title: String)
     /// A Hevy routine that was only renamed: rename it back.
     case renameRoutine(id: String, title: String)
+    /// A Hevy workout as it was before an edit (the full PUT body built from Hevy's own copy): send it back.
+    case restoreWorkout(id: String, body: JSONValue)
+    /// A Hevy routine as it was before an edit: send it back.
+    case restoreRoutine(id: String, body: JSONValue)
     /// A Lawn Bros change: put it back with the Lawn Bros store's own saves.
     case lawnBros(LBUndo)
     /// A Gmail draft this app just saved: delete it.

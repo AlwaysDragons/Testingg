@@ -27,8 +27,12 @@ struct ChatMessage: Codable, Identifiable, Hashable, Sendable {
     var followUps: [String] = []
     /// Buttons that open a screen of the app (local only; Life/Chat/ChatLive.swift).
     var links: [ChatLink] = []
+    /// Reminders this turn changed, with Undo (local only; AutoApply.swift).
+    var edits: [ChatEdit] = []
+    /// What the assistant did while answering ("Checking reminders"), shown as one collapsible line (local only).
+    var steps: [String] = []
 
-    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty || !links.isEmpty }
+    var hasExtras: Bool { !actions.isEmpty || !changes.isEmpty || !created.isEmpty || undone || !proposals.isEmpty || !sources.isEmpty || !charts.isEmpty || !followUps.isEmpty || !links.isEmpty || !edits.isEmpty || !steps.isEmpty }
 
     enum CodingKeys: String, CodingKey { case id, role, content, createdAt }
 }
@@ -46,6 +50,8 @@ extension ChatMessage {
         charts = old.charts
         followUps = old.followUps
         links = old.links
+        edits = old.edits
+        steps = old.steps
     }
 }
 
@@ -399,10 +405,12 @@ final class ChatStore {
             }
             try Task.checkCancellation()
             let extra = await messageContext(message)
-            let context = [extra, deviceContext()].compactMap { $0 }.joined(separator: ". ")
+            // Compact (AI round 5): same facts in fewer characters, so more fits under the cap and each turn costs less.
+            let context = ChatContextCompactor.compact([extra, deviceContext()].compactMap { $0 }.joined(separator: ". "))
+            let autoEdits = AutoApply.isOn()
             let reply = try await AgentClient(supabase: client).send(message, deviceContext: context.isEmpty ? nil : context,
                                                                      threadId: threadsAvailable ? thread : nil, image: photo,
-                                                                     confirmDeletes: true,
+                                                                     confirmDeletes: true, autoApplyEdits: autoEdits,
                                                                      onProgress: { [weak self] labels in self?.addProgress(labels, thread: thread) })
             sentPhoto = true
             for handler in onDeviceActions { await handler(reply.deviceActions) }
@@ -416,13 +424,22 @@ final class ChatStore {
             line.charts = ChatChartSpec.cleaned(reply.charts)
             line.followUps = ChatFollowUps.cleaned(reply.followUps)
             line.links = ChatLink.cleaned(reply.links)
+            line.edits = ChatEdit.merged(reply.edits ?? [])
+            // A reminder with a "Done — … Undo" row doesn't also need its result card.
+            let edited = Set(line.edits.map { $0.id.lowercased() })
+            line.changes.removeAll { $0.kind == "reminder" && $0.id.map { edited.contains($0.lowercased()) } == true }
+            line.steps = progress
             // Cards say what changed; the caption keeps only what has no card (a check-in, a focus timer ...).
-            line.actions = Self.describe(reply.toolCalls, excluding: line.changes.isEmpty ? [] : Self.cardTools)
+            line.actions = Self.describe(reply.toolCalls, excluding: (reply.changes ?? []).isEmpty ? [] : Self.cardTools)
             messages.append(line)
             ChatSpeech.shared.replyArrived(line, to: message)   // read aloud when you asked by holding the mic
-            // Settings → Assistant → "Apply Hevy changes right away": run Hevy proposals without waiting for Confirm.
-            if UserDefaults.standard.bool(forKey: Self.hevyAutoApplyKey) {
-                for p in line.proposals where p.kind.isHevy { await confirm(line.id, p.id) }
+            // Settings → Assistant → "Apply edits without asking" (edits of existing Hevy workouts / routines and calendar
+            // events; on by default) and the older "Apply Hevy changes right away" (every Hevy change): run without Confirm.
+            // Deletes, sends, money and new items never pass `AutoApply.shouldRun`.
+            let hevyAll = UserDefaults.standard.bool(forKey: Self.hevyAutoApplyKey)
+            for p in line.proposals where AutoApply.shouldRun(p, editsOn: autoEdits, hevyAll: hevyAll) {
+                if AutoApply.allows(p) { updateProposal(line.id, p.id) { $0.autoApplied = true } }
+                await confirm(line.id, p.id)
             }
             if let thread, let i = threads.firstIndex(where: { $0.id == thread }) {
                 var moved = threads.remove(at: i)
@@ -602,6 +619,40 @@ final class ChatStore {
             }
         }
         return "That didn't work. Try again."
+    }
+
+    // MARK: Reminder edits (AI round 5)
+
+    /// Puts a reminder the assistant changed back the way it was, then lets the Reminders sync follow. Returns true on success.
+    @discardableResult
+    func undoEdit(_ messageId: UUID, _ editId: String) async -> Bool {
+        guard let client, let i = editMessageIndex(messageId, editId),
+              let j = messages[i].edits.firstIndex(where: { $0.id == editId }) else { return false }
+        let edit = messages[i].edits[j]
+        guard edit.isUndoable, edit.state == .done || edit.state == .failed, let rowId = UUID(uuidString: edit.id) else { return false }
+        setEdit(messageId, editId, .undoing)
+        do {
+            try await LifeRepository(client: client).patch("reminders", id: rowId, edit.restoreFields())
+            setEdit(messageId, editId, .undone)
+            let actions = [AgentClient.DeviceAction(type: "reminder.upsert", reminder: nil)]
+            for handler in onDeviceActions { await handler(actions) }
+            return true
+        } catch {
+            setEdit(messageId, editId, .failed)
+            return false
+        }
+    }
+
+    /// The saved row can replace the local line mid-undo (new message id): find the edit by its own id too.
+    private func editMessageIndex(_ messageId: UUID, _ editId: String) -> Int? {
+        messages.firstIndex { m in m.id == messageId && m.edits.contains { $0.id == editId } }
+            ?? messages.firstIndex { m in m.edits.contains { $0.id == editId } }
+    }
+
+    private func setEdit(_ messageId: UUID, _ editId: String, _ state: ChatEdit.State) {
+        guard let i = editMessageIndex(messageId, editId),
+              let j = messages[i].edits.firstIndex(where: { $0.id == editId }) else { return }
+        messages[i].edits[j].state = state
     }
 
     // MARK: Undo
