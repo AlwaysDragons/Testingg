@@ -756,3 +756,10 @@ No migration, no server change, nothing written to Hevy. Not touched: one-tap se
 - **Plan the week**: weekly review suggestions already added as open items in that area show Added, so reopening the review and tapping Add / Add all no longer makes duplicates (`WeeklyPlan`).
 - Tests: `EverydayRound7Tests` (9) with the quick-add suites — 60 passed on Linux, Swift 6.0.3. SwiftUI/UserNotifications edits were not compiled here.
 - No migration, no server change. Manual steps: none. Edits outside the everyday files: one line in `LifeRootView` (check-in tap handler).
+## Round 8: money, YMCA pay, Home (agent "home8")
+- **Budget editor (new)**: Money page → "Set a budget" / "Edit budget" opens a sheet for the monthly budget and per-category budgets (blank = none). Saved into the Money area's config with every other key kept (currency, lock, hero metric); warns when categories add up to more than the month. Used to be possible only through the assistant. `BudgetPlan` (Life/MoneyRound8.swift).
+- **Recent expenses (new)**: this month's newest 5 expenses (category icon, note, "Today 9:14 AM" / "Yesterday" / weekday, amount), "Show all N". Swipe → Delete asks first; long-press → Log again, Copy amount.
+- **Faster Add expense**: "Again" chips for expenses logged 2+ times in 60 days (fill amount, category, note; Save still saves) and category chips with icons (the menu stays).
+- **YMCA pay**: next paycheck shows a "Tomorrow" / "In 3 days" chip and an earned-so-far bar. Pay rules untouched (`PayCountdown`).
+- **Home**: today's date under the greeting ("Wednesday, December 30"); the late-night "First up" line still takes its place. Greeting follows the minute timeline.
+- Tests: `MoneyRound8Tests` (8), `PayCountdownTests` (2), `HomeDateLineTests` (1), run on Linux with Swift 6.0.3, all passing. SwiftUI edits not compiled here. No migration, no server change.
