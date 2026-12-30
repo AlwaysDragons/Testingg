@@ -67,7 +67,8 @@ export type ConfirmAction = {
   /** One line for the card, e.g. 'Rename your last Hevy workout to "Onelife day 31"'. */
   summary: string;
   /** The validated tool arguments (snake_case keys, times normalized to ISO 8601 with an offset). */
-  payload: Record<string, unknown>;
+  payload: Record<string, unknown>;  /** "Apply edits without asking" (auto_apply.ts): the phone runs this edit without the Confirm card. */
+  auto_apply?: true;
 };
 export type DeviceAction = { type: "reminder.upsert" | "reminder.delete"; reminder: unknown } | ConfirmAction;
 
