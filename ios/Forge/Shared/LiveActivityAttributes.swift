@@ -24,6 +24,8 @@ struct ShiftActivityAttributes: ActivityAttributes {
 struct LawnJobActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var startedAt: Date
+        /// "Next: Sarah · 10:30 AM" / "Last job today"; nil when unknown (older states decode without it).
+        var nextJob: String? = nil
     }
     var jobId: String
     /// First name only (customer details stay off the Lock Screen when locked).

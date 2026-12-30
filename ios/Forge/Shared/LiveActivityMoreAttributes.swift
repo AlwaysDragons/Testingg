@@ -55,7 +55,8 @@ struct RouteDayActivityAttributes: ActivityAttributes {
     var startedAt: Date
 }
 
-/// The next calendar event, from about 30 minutes before it starts until 10 minutes after.
+/// "Next up": the next calendar event or timed reminder, from up to an hour before it until it starts.
+/// (Named for the older event-only card; a reminder sets `isReminder` and has `end == start`.)
 struct EventActivityAttributes: ActivityAttributes {
     struct ContentState: Codable, Hashable {
         var start: Date
@@ -67,6 +68,8 @@ struct EventActivityAttributes: ActivityAttributes {
     var calendarTitle: String
     /// The calendar's color as "#RRGGBB" (nil = Forge blue).
     var colorHex: String?
+    /// A Forge reminder rather than a calendar event (nil on activities started by older builds).
+    var isReminder: Bool? = nil
 }
 #endif
 

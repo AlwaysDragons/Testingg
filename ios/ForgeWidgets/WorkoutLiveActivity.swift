@@ -9,13 +9,11 @@ import WidgetKit
 // Started by ForgeLiveActivity in the app. Older states without the set fields still draw (no buttons).
 
 struct WorkoutLiveActivity: Widget {
-    static let tint = Color(.sRGB, red: 0.30, green: 0.56, blue: 1.0, opacity: 1)
+    static let tint = LAStyle.workoutTint
 
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: WorkoutActivityAttributes.self) { context in
             WorkoutLockScreenView(attributes: context.attributes, state: context.state, tint: Self.tint)
-                .activityBackgroundTint(Color.black.opacity(0.88))
-                .activitySystemActionForegroundColor(.white)
                 .widgetURL(URL(string: "forge://workout"))
         } dynamicIsland: { context in
             let a = context.attributes
@@ -24,17 +22,14 @@ struct WorkoutLiveActivity: Widget {
             let resting = LiveActivityFormat.isResting(restEndsAt: s.restEndsAt, now: now)
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(LiveActivityFormat.exerciseLine(s.exercise))
-                            .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        Text(s.setText ?? LiveActivityFormat.setsLabel(done: s.setsDone, total: s.totalSets))
-                            .font(.system(size: 22, weight: .bold, design: .rounded)).monospacedDigit()
-                            .lineLimit(1).minimumScaleFactor(0.6)
-                        if let label = s.setLabel {
-                            Text(label).font(.caption2).foregroundStyle(.secondary)
-                        }
+                    LABadge(symbol: resting ? "timer" : "dumbbell.fill", tint: Self.tint, size: 40).padding(.leading, 4)
+                }
+                DynamicIslandExpandedRegion(.center) {
+                    LAIslandCenter(label: LiveActivityFormat.exerciseLine(s.exercise), tint: Self.tint) {
+                        Text(LiveActivityText.workoutHeadline(resting: false, setText: s.setText, setLabel: s.setLabel,
+                                                              setsDone: s.setsDone, totalSets: s.totalSets))
+                            .monospacedDigit()
                     }
-                    .padding(.leading, 4)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     WorkoutClock(attributes: a, state: s, resting: resting, now: now, tint: Self.tint,
@@ -66,8 +61,9 @@ struct WorkoutLiveActivity: Widget {
     }
 }
 
-/// Lock Screen banner: next set on the left, rest countdown (or elapsed) on the right, a progress bar,
-/// then "+15" and "Log set 2".
+/// Lock Screen card (shared hero style): "Workout · Push day", a big "Rest 1:30" countdown while resting
+/// (else the next set, "140 × 10"), "Bench Press · **Set 2 of 3**", the rest / sets bar, and a strip with
+/// "3/12 sets" plus "+15" and "Log set 2". Same intents and behavior as before; only the look changed.
 private struct WorkoutLockScreenView: View {
     let attributes: WorkoutActivityAttributes
     let state: WorkoutActivityAttributes.ContentState
@@ -76,28 +72,47 @@ private struct WorkoutLockScreenView: View {
     var body: some View {
         let now = Date()
         let resting = LiveActivityFormat.isResting(restEndsAt: state.restEndsAt, now: now)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(LiveActivityFormat.exerciseLine(state.exercise))
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.6)).lineLimit(1)
-                    Text(state.setText ?? LiveActivityFormat.setsLabel(done: state.setsDone, total: state.totalSets))
-                        .font(.system(size: 34, weight: .bold, design: .rounded)).monospacedDigit()
-                        .foregroundStyle(.white).lineLimit(1).minimumScaleFactor(0.6)
-                    if let label = state.setLabel {
-                        Text(label).font(.caption).foregroundStyle(.white.opacity(0.6))
-                    }
-                }
-                Spacer(minLength: 8)
-                WorkoutClock(attributes: attributes, state: state, resting: resting, now: now, tint: tint,
-                             size: 34, labelColor: .white.opacity(0.6), idleColor: .white)
+        let hasButtons = resting || state.nextSetId != nil
+        LAHeroCard(glyph: "dumbbell.fill", label: "Workout · " + attributes.title, tint: tint, showsChevron: !hasButtons) {
+            if resting, let end = state.restEndsAt {
+                LAHeadlineTimer(prefix: "Rest", range: LiveActivityFormat.countdownRange(to: end, now: now), tint: tint)
+            } else {
+                Text(LiveActivityText.workoutHeadline(resting: false, setText: state.setText, setLabel: state.setLabel,
+                                                      setsDone: state.setsDone, totalSets: state.totalSets))
+                    .monospacedDigit()
             }
-
+        } secondary: {
+            LAStyle.line(LiveActivityText.workoutSecondary(exercise: state.exercise, setLabel: state.setLabel,
+                                                           resting: resting, setText: state.setText))
+        } badge: {
+            VStack(alignment: .trailing, spacing: 0) {
+                Text("Elapsed").font(.caption2).foregroundStyle(.secondary)
+                Text(timerInterval: attributes.startedAt...Date.distantFuture, countsDown: false)
+                    .font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit()
+                    .multilineTextAlignment(.trailing).frame(maxWidth: 90, alignment: .trailing)
+            }
+        } bar: {
             WorkoutProgressBar(state: state, resting: resting, tint: tint)
-
-            WorkoutButtonsRow(state: state, resting: resting, tint: tint, secondary: Color.white.opacity(0.18))
+        } strip: {
+            Text(LiveActivityText.workoutStrip(setsDone: state.setsDone, totalSets: state.totalSets, title: ""))
+                .monospacedDigit()
+            if hasButtons {
+                Spacer(minLength: 4)
+                if resting {
+                    Button(intent: AddRestTimeIntent(seconds: 15)) {
+                        LAStripButton(title: "+15", tint: tint, filled: false)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Add 15 seconds of rest")
+                }
+                if let id = state.nextSetId {
+                    Button(intent: LogWorkoutSetIntent(setId: id)) {
+                        LAStripButton(title: LiveActivityFormat.logButtonTitle(state.setLabel), symbol: "checkmark", tint: tint)
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
         }
-        .padding()
     }
 }
 

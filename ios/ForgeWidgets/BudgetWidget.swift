@@ -85,7 +85,7 @@ struct BudgetWidgetView: View {
 
     private func small(_ s: (money: WidgetSnapshot.Money?, status: String)) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Budget", systemImage: "creditcard").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            WGlyphHeader(title: "Budget", symbol: "creditcard.fill", tint: WTint.money)
             Spacer(minLength: 0)
             if let m = s.money {
                 Text(MoneyGlanceText.headline(m))

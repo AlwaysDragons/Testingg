@@ -74,6 +74,7 @@ final class LawnJobTimer {
         static let job = "lawnbros.timer.job"
         static let started = "lawnbros.timer.started"
         static let last = "lawnbros.timer.last."   // + job id → seconds of the last timed run
+        static let info = "lawnbros.timer.info"    // [customer, service, price] of the running job, for redraws
     }
 
     init() {
@@ -97,10 +98,68 @@ final class LawnJobTimer {
         startedAt = now
         UserDefaults.standard.set(id, forKey: Keys.job)
         UserDefaults.standard.set(now, forKey: Keys.started)
-        guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        UserDefaults.standard.set([customer, service, price.map { String($0) } ?? ""], forKey: Keys.info)
+        requestActivity(jobId: id, customer: customer, service: service, price: price, startedAt: now)
+    }
+
+    /// Settings → Live Activities → Lawn Bros job turned back on while a job is being timed.
+    func showActivityIfRunning() async {
+        guard let id = jobId, let started = startedAt else { return }
+        let live = Activity<LawnJobActivityAttributes>.activities.contains { $0.attributes.jobId == id && ($0.activityState == .active || $0.activityState == .stale) }
+        guard !live else { return }
+        let info = UserDefaults.standard.stringArray(forKey: Keys.info) ?? []
+        let job = LawnBrosStore.shared.job(id)
+        let customer = job?.customer ?? (info.first ?? "")
+        let service = job?.service ?? (info.count > 1 ? info[1] : "")
+        let price = job.map(\.price) ?? (info.count > 2 ? Double(info[2]) : nil)
+        requestActivity(jobId: id, customer: customer, service: service, price: price, startedAt: started)
+    }
+
+    private func requestActivity(jobId id: String, customer: String, service: String, price: Double?, startedAt: Date) {
+        guard LiveActivityPrefs.isOn(.lawnJob), ActivityAuthorizationInfo().areActivitiesEnabled else { return }
+        // Customer details stay off the Lock Screen while the Lawn Bros area is Face ID-locked.
+        guard !LiveActivityHub.lawnBrosLocked else { return }
         let attrs = LawnJobActivityAttributes(jobId: id, customer: LawnBrosLogic.firstName(customer), service: service,
                                               price: LiveActivityFormat.jobPrice(price))
-        _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: LawnJobActivityAttributes.ContentState(startedAt: now), staleDate: nil))
+        let state = LawnJobActivityAttributes.ContentState(startedAt: startedAt, nextJob: Self.nextJobLine(after: id))
+        _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: nil))
+    }
+
+    /// "Next: Sarah · 10:30 AM" from today's Lawn Bros jobs, in time order.
+    static func nextJobLine(after id: String) -> String {
+        let lb = LawnBrosStore.shared
+        let stops = LawnBrosLogic.jobs(on: lb.today, lb.jobs).map {
+            LawnJobActivityLogic.Stop(id: $0.id, firstName: $0.customer.trimmingCharacters(in: .whitespaces).isEmpty ? "" : LawnBrosLogic.firstName($0.customer),
+                                      timeLabel: $0.time.isEmpty ? "" : LawnBrosLogic.timeLabel($0.time), isOpen: $0.isOpen)
+        }
+        return LawnJobActivityLogic.nextLine(stops, current: id)
+    }
+
+    /// A Lawn Bros job's status changed anywhere in the app (LawnBrosStore.setStatus). Marked In progress:
+    /// starts its timer when that's turned on in Settings. Done or cancelled: stops its timer and card.
+    /// Any other change: the card's "Next:" line follows. Nothing is ever sent to customers.
+    func statusChanged(_ job: LBJob, to status: String) async {
+        switch LawnJobActivityLogic.action(newStatus: status, jobId: job.id, runningJobId: jobId,
+                                           autoStart: LiveActivityPrefs.lawnJobAutoStart()) {
+        case .start:
+            await start(jobId: job.id, customer: job.customer, service: job.service, price: job.price)
+        case .stop:
+            await stop()
+        case .none:
+            await refreshNextJob()
+        }
+    }
+
+    /// Moves the card's "Next:" line on after the day's jobs change.
+    func refreshNextJob() async {
+        guard let id = jobId else { return }
+        let line = Self.nextJobLine(after: id)
+        for a in Activity<LawnJobActivityAttributes>.activities where a.attributes.jobId == id {
+            var s = a.content.state
+            guard s.nextJob != line else { continue }
+            s.nextJob = line
+            await a.update(ActivityContent(state: s, staleDate: nil))
+        }
     }
 
     /// Ends job Live Activities this phone isn't timing (Forge killed before a stop finished, or the timer was
@@ -125,6 +184,7 @@ final class LawnJobTimer {
         startedAt = nil
         UserDefaults.standard.removeObject(forKey: Keys.job)
         UserDefaults.standard.removeObject(forKey: Keys.started)
+        UserDefaults.standard.removeObject(forKey: Keys.info)
         for a in Activity<LawnJobActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
         return elapsed
     }

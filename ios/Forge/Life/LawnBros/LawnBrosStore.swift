@@ -489,6 +489,7 @@ final class LawnBrosStore {
         if askPaid && LBPaidLogic.shouldAsk(from: current.status, to: status) { LBPaidPrompt.shared.ask(j.id) }
         await enqueue(.setJobStatus(jobId: j.id, status: status))
         RouteDayActivityController.shared.refresh()   // route day Live Activity moves to the next stop
+        await LawnJobTimer.shared.statusChanged(current, to: status)   // job card: auto-start / stop / next job
     }
     func markPastDone() async {
         let ids = LawnBrosLogic.overdueOpen(jobs, today: today).map(\.id)

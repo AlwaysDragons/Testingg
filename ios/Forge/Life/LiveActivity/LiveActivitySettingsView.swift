@@ -26,6 +26,16 @@ struct LiveActivitySettingsView: View {
                             }
                         }
                     }
+                    if kind == .lawnJob, lawnJobOn {
+                        Toggle(isOn: autoStartBinding) {
+                            VStack(alignment: .leading, spacing: DS.Space.xxs) {
+                                Text("Start when marked In progress").font(DS.Typo.body).foregroundStyle(DS.Palette.primary)
+                                Text("Times the job as soon as you set it to In progress. Marking it done always ends it.")
+                                    .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                            }
+                        }
+                        .padding(.leading, DS.Space.xl)
+                    }
                 }
             } footer: {
                 Text("Live Activities appear on the Lock Screen and in the Dynamic Island. Forge starts and updates them when it's open or refreshing in the background, so a change can take until you next open the app to show. iOS ends any Live Activity after 8 hours.")
@@ -35,6 +45,14 @@ struct LiveActivitySettingsView: View {
         .scrollContentBackground(.hidden)
         .dsScreen()
         .navigationTitle("Live Activities")
+    }
+
+    /// Reads `revision` so the sub-switch appears / hides right after the main one changes.
+    private var lawnJobOn: Bool { _ = revision; return LiveActivityPrefs.isOn(.lawnJob) }
+
+    private var autoStartBinding: Binding<Bool> {
+        Binding(get: { _ = revision; return LiveActivityPrefs.lawnJobAutoStart() },
+                set: { on in LiveActivityPrefs.setLawnJobAutoStart(on); revision += 1 })
     }
 
     private func binding(_ kind: LiveActivityKind) -> Binding<Bool> {

@@ -32,7 +32,19 @@ enum LiveActivityHub {
         let ordersLocked = orders.area(store).map(AreaLock.isLocked) ?? false
         PackageActivityController.shared.refresh(orders: orders.orders(store), locked: ordersLocked, now: now)
         RouteDayActivityController.shared.refresh(now: now)
-        EventActivityController.shared.refresh(shiftStarts: shifts.map(\.start), now: now)
+        EventActivityController.shared.refresh(shiftStarts: shifts.map(\.start), reminders: reminderInputs(store), now: now)
+    }
+
+    /// Forge's reminders as Next up candidates (area name and color; locked areas marked so they're skipped).
+    static func reminderInputs(_ store: LifeStore?) -> [NextUpLogic.ReminderInput] {
+        guard let store else { return [] }
+        let areas = Dictionary(store.areas.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        return store.reminders.map { r in
+            let area = r.areaId.flatMap { areas[$0] }
+            return NextUpLogic.ReminderInput(id: r.id.uuidString, title: r.title, remindAt: r.remindAt, isDone: r.isDone,
+                                             areaName: area?.name ?? "", colorHex: area?.accentHex,
+                                             isLocked: area.map(AreaLock.isLocked) ?? false)
+        }
     }
 
     /// Lawn Bros area is Face ID-locked: no customers on the Lock Screen.
@@ -56,7 +68,7 @@ enum LiveActivityHub {
         let shifts = WidgetBridge.shifts(now: now) ?? []
         ShiftActivityController.shared.refresh(shifts, now: now)
         RouteDayActivityController.shared.refresh(now: now)
-        EventActivityController.shared.refresh(shiftStarts: shifts.map(\.start), now: now)
+        EventActivityController.shared.refresh(shiftStarts: shifts.map(\.start), reminders: reminderInputs(store), now: now)
     }
 
     /// A switch in Settings turned off: end that kind now. Turned on: show it if it applies.
@@ -65,6 +77,7 @@ enum LiveActivityHub {
         if on {
             if let s = store { refresh(store: s, shifts: WidgetSnapshot.load()?.shifts ?? []) }
             if kind == .shift { ShiftActivityController.shared.refresh(WidgetSnapshot.load()?.shifts ?? []) }
+            if kind == .lawnJob { Task { await LawnJobTimer.shared.showActivityIfRunning() } }
             return
         }
         Task { @MainActor in
@@ -72,6 +85,8 @@ enum LiveActivityHub {
             case .shift: for a in Activity<ShiftActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             case .packages: for a in Activity<PackageActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             case .routeDay: for a in Activity<RouteDayActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
+            // The timer itself keeps running (it still times the job in the app); only the card goes.
+            case .lawnJob: for a in Activity<LawnJobActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             case .nextEvent: for a in Activity<EventActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             case .focus: for a in Activity<FocusActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
             case .workout: for a in Activity<WorkoutActivityAttributes>.activities { await a.end(nil, dismissalPolicy: .immediate) }
@@ -253,10 +268,11 @@ final class RouteDayActivityController {
     }
 }
 
-// MARK: - Next event
+// MARK: - Next up
 
-/// Counts down to the next calendar event (shown calendars only), from 30 minutes before to 10 after.
-/// Opt-in (Settings → Live Activities → Next event). Reads EventKit on this phone; writes nothing.
+/// "Next up": counts down to the next calendar event (shown calendars only) or timed Forge reminder,
+/// from up to an hour before until it starts, then ends. Opt-in (Settings → Live Activities → Next up).
+/// Started when Forge is opened or refreshed (no push); reads EventKit and the reminders; writes nothing.
 @MainActor
 final class EventActivityController {
     static let shared = EventActivityController()
@@ -264,24 +280,32 @@ final class EventActivityController {
     /// CalendarService's list of calendars hidden from Today (same key; those stay off the Lock Screen too).
     private static let hiddenKey = "calendar.hidden"
 
-    func refresh(shiftStarts: [Date], now: Date = Date()) {
+    func refresh(shiftStarts: [Date], reminders: [NextUpLogic.ReminderInput] = [], now: Date = Date()) {
         let running = Activity<EventActivityAttributes>.activities.filter { isLive($0) }
-        guard LiveActivityPrefs.isOn(.nextEvent), EKEventStore.authorizationStatus(for: .event) == .fullAccess,
-              let pick = EventActivityLogic.pick(candidates(now: now), shiftStarts: shiftStarts, now: now) else {
+        let enabled = LiveActivityPrefs.isOn(.nextEvent)
+        var items: [NextUpLogic.Item] = []
+        if enabled {
+            if EKEventStore.authorizationStatus(for: .event) == .fullAccess {
+                items += NextUpLogic.items(events: candidates(now: now), shiftStarts: shiftStarts)
+            }
+            items += NextUpLogic.items(reminders: reminders)
+        }
+        guard case .show(let pick) = NextUpLogic.decide(items, enabled: enabled, now: now) else {
+            // Nothing within the hour (or it started): the card goes now.
             Task { for a in running { await a.end(nil, dismissalPolicy: .immediate) } }
             return
         }
-        let state = EventActivityAttributes.ContentState(start: pick.start, end: pick.end, location: pick.location)
-        // Redraw at the start (countdown → "Now"), then mark stale at the end of the window.
-        let stale = pick.start > now ? pick.start : EventActivityLogic.endTime(start: pick.start)
+        let state = EventActivityAttributes.ContentState(start: pick.start, end: pick.end ?? pick.start, location: pick.location)
+        // Stale at the start: the card redraws as "Now" until Forge next runs and ends it.
         let keep = running.first { $0.attributes.eventId == pick.id }
         Task {
             for a in running where a.id != keep?.id { await a.end(nil, dismissalPolicy: .immediate) }
             if let keep {
-                await keep.update(ActivityContent(state: state, staleDate: stale))
+                if keep.content.state != state { await keep.update(ActivityContent(state: state, staleDate: pick.start)) }
             } else if ActivityAuthorizationInfo().areActivitiesEnabled {
-                let attrs = EventActivityAttributes(eventId: pick.id, title: pick.title, calendarTitle: pick.calendarTitle, colorHex: pick.colorHex)
-                _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: stale))
+                let attrs = EventActivityAttributes(eventId: pick.id, title: pick.title, calendarTitle: pick.sourceTitle,
+                                                    colorHex: pick.colorHex, isReminder: pick.source == .reminder)
+                _ = try? Activity.request(attributes: attrs, content: ActivityContent(state: state, staleDate: pick.start))
             }
         }
     }
@@ -292,8 +316,8 @@ final class EventActivityController {
         let hidden = Set(UserDefaults.standard.stringArray(forKey: Self.hiddenKey) ?? [])
         let shown = store.calendars(for: .event).filter { !hidden.contains($0.calendarIdentifier) }
         guard !shown.isEmpty else { return [] }
-        let from = now.addingTimeInterval(-EventActivityLogic.trail)
-        let to = now.addingTimeInterval(EventActivityLogic.lead + 60)
+        let from = now
+        let to = now.addingTimeInterval(NextUpLogic.lead + 60)
         let predicate = store.predicateForEvents(withStart: from, end: to, calendars: shown)
         return store.events(matching: predicate).map { e in
             let loc = e.location?.trimmingCharacters(in: .whitespacesAndNewlines)
