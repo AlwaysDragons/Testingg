@@ -43,16 +43,16 @@ struct ProposalCard: View {
         switch proposal.state {
         case .pending:
             HStack(spacing: DS.Space.s) {
-                Button("Confirm", action: onConfirm)
-                    .buttonStyle(.dsPrimary(size: .small))
-                    .accessibilityHint(proposal.kind.isGmail ? GmailCardText.confirmHint(proposal.kind) : proposal.kind.isHevy ? "Applies this change in Hevy" : proposal.kind.isLawnBros ? "Applies this change in Lawn Bros" : "Applies this change to your calendar")
+                Button(proposal.confirmTitle, action: onConfirm)
+                    .buttonStyle(.dsPrimary(proposal.isDestructive ? DS.Palette.critical : nil, size: .small))
+                    .accessibilityHint(proposal.confirmHint)
                 Button("Cancel", action: onCancel)
                     .buttonStyle(.dsQuiet(size: .small))
                     .accessibilityHint("Drops this change")
                 Spacer(minLength: 0)
             }
         case .running:
-            ProposalStatus(kind: .running, text: proposal.kind.isGmail ? GmailCardText.running(proposal.kind) : proposal.kind.isHevy ? "Applying in Hevy" : proposal.kind.isLawnBros ? "Applying in Lawn Bros" : "Applying to your calendar")
+            ProposalStatus(kind: .running, text: proposal.runningText)
         case .failed(let message):
             ProposalStatus(kind: .failed, text: message)
             HStack(spacing: DS.Space.s) {
