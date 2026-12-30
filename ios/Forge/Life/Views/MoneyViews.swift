@@ -12,12 +12,16 @@ struct MoneySection: View {
     @State private var addingTo: Item?
     @State private var deletingSubscription: Subscription?
     @State private var deletingGoal: Item?
+    @State private var showBudget = false
+    @State private var deletingExpense: RecentExpense?
+    @State private var showAllExpenses = false
 
     private var currency: String { money.status?.currency ?? area.config["currency"]?.string ?? "USD" }
     private var accent: Color { DS.Palette.area(for: area) }
 
     var body: some View {
         monthSection
+        recentSection
         incomeSection
         budgetsSection
         whereItWentSection
@@ -29,6 +33,14 @@ struct MoneySection: View {
         let fromBudgets = area.config["budgets"]?.object.keys.map { $0 } ?? []
         let used = money.status?.categories.map(\.category) ?? []
         return Array(Set(fromBudgets + used + ["food", "groceries", "transport", "fun", "home", "bills", "other"])).sorted()
+    }
+
+    /// This area's expenses as the Money page lists them.
+    private var expenses: [RecentExpense] {
+        store.metrics(in: area).filter { $0.name == "expense" }.map {
+            RecentExpense(id: $0.id, amount: $0.value, category: $0.data["category"]?.string ?? "other",
+                          note: $0.data["note"]?.string?.nilIfBlank, date: $0.recordedAt)
+        }
     }
 
     @ViewBuilder
@@ -76,9 +88,73 @@ struct MoneySection: View {
                 .buttonStyle(.dsPrimary(accent))
                 .listRowSeparator(.hidden)
                 // Each sheet hangs off the row that opens it: on a Section it would attach to every row.
-                .sheet(isPresented: $showExpense) { ExpenseSheet(categories: categories) }
+                .sheet(isPresented: $showExpense) {
+                    ExpenseSheet(categories: categories, again: RecentExpenses.again(expenses, now: Date()))
+                }
+                // The Recent rows' delete question hangs here: on a Section it would attach to every row.
+                .confirmationDialog("Delete this expense?", isPresented: Binding(get: { deletingExpense != nil }, set: { if !$0 { deletingExpense = nil } }),
+                                titleVisibility: .visible, presenting: deletingExpense) { e in
+                Button("Delete \(Summaries.money(e.amount, currency))", role: .destructive) {
+                    deletingExpense = nil
+                    Task {
+                        await store.perform { try await $0.delete("metrics", id: e.id) }
+                        await store.reload(["metrics"])
+                        await money.reload()
+                    }
+                }
+            } message: { e in Text("\(e.note ?? e.category.capitalizedFirst) on \(e.date.formatted(date: .abbreviated, time: .shortened)). This month's total updates.") }
+            // Budgets used to be settable only by asking the assistant; now one quiet button opens an editor.
+            let budgetTitle = BudgetPlan.buttonTitle(monthly: BudgetPlan.monthly(area.config), categories: BudgetPlan.categoryBudgets(area.config))
+            Button(budgetTitle, systemImage: "chart.pie") { showBudget = true }
+                .buttonStyle(.dsQuiet(accent, size: .small))
+                .listRowSeparator(.hidden)
+                .sheet(isPresented: $showBudget) { BudgetSheet(area: area, categories: categories, currency: currency) }
         }
         .listRowBackground(DS.Palette.surface)
+    }
+
+    /// The newest expenses this month: what was it, when. Swipe to delete (asks first), long-press to log it again.
+    @ViewBuilder
+    private var recentSection: some View {
+        let all = expenses
+        let total = RecentExpenses.countThisMonth(all, now: Date())
+        let shown = RecentExpenses.thisMonth(all, now: Date(), limit: showAllExpenses ? 200 : 5)
+        if !shown.isEmpty {
+            Section {
+                ForEach(shown) { e in
+                    HStack(spacing: DS.Space.sm) {
+                        DSIconBadge(symbol: ExpenseCategory.symbol(e.category), color: accent, size: .small)
+                        ListRow(title: e.note ?? e.category.capitalizedFirst,
+                                subtitle: (e.note == nil ? "" : e.category.capitalizedFirst + " · ") + RecentExpenses.dayLabel(e.date, now: Date())) {
+                            RowValue(text: Summaries.money(e.amount, currency), color: DS.Palette.primary)
+                        }
+                    }
+                    .accessibilityElement(children: .combine)
+                    .swipeActions(edge: .trailing) {
+                        Button("Delete", systemImage: "trash", role: .destructive) { DS.Haptics.warning(); deletingExpense = e }
+                    }
+                    .contextMenu {
+                        Button("Log again", systemImage: "arrow.clockwise") {
+                            Task {
+                                if await money.addExpense(amount: e.amount, category: e.category, note: e.note) {
+                                    await store.reload(["metrics"])
+                                    DS.Haptics.success()
+                                }
+                            }
+                        }
+                        Button("Copy amount", systemImage: "doc.on.doc") { UIPasteboard.general.string = Summaries.money(e.amount, currency) }
+                        Button("Delete", systemImage: "trash", role: .destructive) { deletingExpense = e }
+                    }
+                }
+                if total > 5 {
+                    Button(showAllExpenses ? "Show fewer" : "Show all \(total)") {
+                        withAnimation(DS.Motion.quick) { showAllExpenses.toggle() }
+                    }
+                    .buttonStyle(.dsQuiet(accent, size: .small))
+                }
+            } header: { SectionHeader(title: "Recent") }
+            .listRowBackground(DS.Palette.surface)
+        }
     }
 
     /// Income this month (YMCA pay, Lawn Bros) and net = income − spent. Each line says where it comes from.
@@ -287,6 +363,8 @@ private struct ExpenseSheet: View {
     @Environment(LifeStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let categories: [String]
+    /// Expenses logged often lately: one tap fills amount, category and note (Save still saves).
+    var again: [ExpenseAgain] = []
     @State private var amount = ""
     /// Starts on the category used last time (most expenses repeat), so logging is amount → Save.
     @State private var category = UserDefaults.standard.string(forKey: "money.lastCategory") ?? "food"
@@ -295,13 +373,53 @@ private struct ExpenseSheet: View {
     @FocusState private var amountFocused: Bool
 
     private var parsed: Double? { amount.positiveNumber }
+    private var currency: String { money.status?.currency ?? "USD" }
 
     var body: some View {
         NavigationStack {
             Form {
+                if !again.isEmpty {
+                    Section {
+                        ScrollView(.horizontal, showsIndicators: false) {
+                            HStack(spacing: DS.Space.s) {
+                                ForEach(again) { a in
+                                    Button {
+                                        amount = RecentExpenses.amountText(a.amount)
+                                        category = a.category
+                                        note = a.note ?? ""
+                                        DS.Haptics.tap()
+                                    } label: {
+                                        Label("\(a.title) · \(Summaries.money(a.amount, currency))", systemImage: ExpenseCategory.symbol(a.category))
+                                            .font(DS.Typo.caption).lineLimit(1)
+                                    }
+                                    .buttonStyle(.dsSecondary(size: .small))
+                                    .accessibilityHint("Fills in this expense. Tap Save to log it.")
+                                }
+                            }
+                        }
+                        .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.m, bottom: DS.Space.s, trailing: DS.Space.m))
+                    } header: { Text("Again") }
+                    .listRowBackground(DS.Palette.surface)
+                }
                 Section {
                     TextField("Amount", text: $amount, prompt: Text.dsPrompt("Amount")).keyboardType(.decimalPad).font(DS.Typo.title)
                         .focused($amountFocused)
+                    // Category as tappable chips (one tap instead of opening a menu); the menu still lists them all.
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: DS.Space.s) {
+                            ForEach(categories, id: \.self) { c in
+                                Button {
+                                    category = c
+                                    DS.Haptics.tap()
+                                } label: {
+                                    Label(c.capitalizedFirst, systemImage: ExpenseCategory.symbol(c)).font(DS.Typo.caption).lineLimit(1)
+                                }
+                                .buttonStyle(c == category ? DSButtonStyle.dsPrimary(nil, size: .small) : DSButtonStyle.dsSecondary(nil, size: .small))
+                                .accessibilityAddTraits(c == category ? .isSelected : [])
+                            }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: DS.Space.s, leading: DS.Space.m, bottom: DS.Space.s, trailing: DS.Space.m))
                     Picker("Category", selection: $category) {
                         ForEach(categories, id: \.self) { c in Text(c.capitalizedFirst).tag(c) }
                     }
@@ -341,7 +459,103 @@ private struct ExpenseSheet: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents(again.isEmpty ? [.medium, .large] : [.large])
+    }
+}
+
+/// Monthly budget and per-category budgets, saved in the Money area's config (other settings kept).
+private struct BudgetSheet: View {
+    @Environment(LifeStore.self) private var store
+    @Environment(MoneyStore.self) private var money
+    @Environment(\.dismiss) private var dismiss
+    let area: Area
+    let categories: [String]
+    let currency: String
+    @State private var monthly = ""
+    @State private var perCategory: [String: String] = [:]
+    @State private var saving = false
+    @State private var failed = false
+    @State private var loaded = false
+
+    /// The area as it is now (realtime may have changed it since the page drew).
+    private var current: Area { store.areas.first { $0.id == area.id } ?? area }
+    private var monthlyValue: Double? { monthly.positiveNumber }
+    private var categoryValues: [String: Double] { perCategory.compactMapValues { $0.positiveNumber } }
+    /// A typed amount that isn't a number blocks Save (blank is fine: no budget).
+    private var invalid: Bool {
+        (!monthly.trimmingCharacters(in: .whitespaces).isEmpty && monthlyValue == nil)
+            || perCategory.values.contains { !$0.trimmingCharacters(in: .whitespaces).isEmpty && $0.positiveNumber == nil }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Monthly budget", text: $monthly, prompt: Text.dsPrompt("Monthly budget")).keyboardType(.decimalPad)
+                        .font(DS.Typo.title)
+                } footer: { Text("Leave blank for no monthly budget. Home and the Budget widget show what's left.") }
+                .listRowBackground(DS.Palette.surface)
+                Section {
+                    ForEach(categories, id: \.self) { c in
+                        HStack(spacing: DS.Space.sm) {
+                            Label(c.capitalizedFirst, systemImage: ExpenseCategory.symbol(c)).dsLineLimit(1)
+                            Spacer(minLength: DS.Space.s)
+                            TextField("None", text: Binding(get: { perCategory[c] ?? "" }, set: { perCategory[c] = $0 }),
+                                      prompt: Text.dsPrompt("None"))
+                                .keyboardType(.decimalPad).multilineTextAlignment(.trailing).monospacedDigit()
+                                .frame(maxWidth: 120)
+                                .accessibilityLabel("\(c.capitalizedFirst) budget")
+                        }
+                    }
+                } header: { Text("By category") } footer: {
+                    if let over = BudgetPlan.overAllocated(monthly: monthlyValue, categories: categoryValues) {
+                        Text("Categories add up to \(Summaries.money(over, currency)) more than the monthly budget.")
+                            .foregroundStyle(DS.Palette.warning)
+                    } else {
+                        Text("Each category with a budget gets a ring on the Money page.")
+                    }
+                }
+                .listRowBackground(DS.Palette.surface)
+                if failed, let e = store.lastError {
+                    Section { Text(e).font(DS.Typo.caption).foregroundStyle(DS.Palette.critical) }.listRowBackground(DS.Palette.surface)
+                }
+            }
+            .scrollContentBackground(.hidden)
+            .dsScreen()
+            .navigationTitle("Budget")
+            .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                guard !loaded else { return }
+                loaded = true
+                let config = current.config
+                monthly = BudgetPlan.monthly(config).map(RecentExpenses.amountText) ?? ""
+                perCategory = BudgetPlan.categoryBudgets(config).mapValues(RecentExpenses.amountText)
+            }
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save") {
+                        guard !saving, !invalid else { return }
+                        var cats: [String: Double?] = [:]
+                        for c in Set(categories).union(perCategory.keys) { cats[c] = perCategory[c]?.positiveNumber }
+                        let config = BudgetPlan.config(current.config, monthly: monthlyValue, categories: cats)
+                        let target = current
+                        saving = true
+                        Task {
+                            await store.updateArea(target, ["config": config])
+                            let ok = store.lastError == nil
+                            saving = false
+                            failed = !ok
+                            guard ok else { return }   // stays open, nothing typed is lost
+                            await money.reload()
+                            DS.Haptics.success()
+                            dismiss()
+                        }
+                    }
+                    .disabled(saving || invalid)
+                }
+            }
+        }
     }
 }
 
