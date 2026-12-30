@@ -561,7 +561,10 @@ struct JournalView: View {
                                  compact: true, actionTitle: "Write today's entry") { Task { await everyday.generateJournal(for: Date()) } }
                         .padding(.vertical, DS.Space.xs)
                 }
-            } header: { SectionHeader(title: "Today") }
+            } header: { SectionHeader(title: "Today") } footer: {
+                // "5 days in a row · 42 entries": the habit of writing, at a glance.
+                if let line = journalLine { Text(line).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary) }
+            }
             .listRowBackground(DS.Palette.surface)
             let todayKey = LifeCoding.dayString(Date())
             let past = everyday.journal.filter { $0.date != todayKey && GlobalSearch.matchesAll($0.content, query: search) }
@@ -575,8 +578,10 @@ struct JournalView: View {
                 Section {
                     ForEach(past) { e in
                         VStack(alignment: .leading, spacing: DS.Space.xs) {
-                            Text(LifeCoding.parse(e.date)?.formatted(date: .complete, time: .omitted) ?? e.date)
+                            // "Yesterday", "Monday", "Sun, Dec 20" (the full date for VoiceOver).
+                            Text(JournalDates.label(e.date))
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                                .accessibilityLabel(LifeCoding.parse(e.date)?.formatted(date: .complete, time: .omitted) ?? e.date)
                             Text(e.content).font(DS.Typo.body).lineLimit(4)
                         }
                         .contentShape(Rectangle())
@@ -617,6 +622,16 @@ struct JournalView: View {
     }
 }
 
+extension JournalView {
+    /// Streak and count under Today; nil with no entries.
+    fileprivate var journalLine: String? {
+        let days = everyday.journal.filter { !$0.content.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.map(\.date)
+        guard !days.isEmpty else { return nil }
+        let count = days.count == 1 ? "1 entry" : "\(days.count) entries"
+        return [DayStreak.label(DayStreak.count(days)), count].compactMap { $0 }.joined(separator: " · ")
+    }
+}
+
 private struct IdentifiedDate: Identifiable {
     let date: Date
     var id: String { LifeCoding.dayString(date) }
@@ -639,6 +654,12 @@ private struct JournalEditor: View {
                     .font(DS.Typo.body)
                     .scrollContentBackground(.hidden)
                     .padding(DS.Space.m)
+                // Live word count, so a quick note vs. a full entry is visible while typing.
+                Text(JournalDates.wordLabel(text) ?? " ")
+                    .font(DS.Typo.caption).monospacedDigit().foregroundStyle(DS.Palette.secondary)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
+                    .padding(.horizontal, DS.Space.m).padding(.bottom, DS.Space.s)
+                    .accessibilityHidden(JournalDates.wordLabel(text) == nil)
             }
             .dsScreen()
             .navigationTitle(day.formatted(date: .abbreviated, time: .omitted))

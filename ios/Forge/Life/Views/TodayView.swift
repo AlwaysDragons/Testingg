@@ -108,6 +108,14 @@ struct TodayView: View {
         let day = useTimeline ? timelineDay(now: now, reminders: reminders) : TodayLayout.Day()
         List {
             SignInNotice(title: "Sign in to see your day", message: "Tasks, reminders and habits come from your account. Set up Cloud sync first.")
+            // Greeting, date and "3 left · 4 done" with a ring: the 3-second answer to "how's today going?".
+            if store.hasLoaded {
+                Section {
+                    TodayHeaderCard(progress: TodayProgress.compute(items: visibleItems, reminders: reminders, now: now), now: now,
+                                    streak: checkinStreak(now: now))
+                }
+                .listRowBackground(DS.Palette.surface)
+            }
             checkinPrompt(now: now)
             if store.isEnabled(.insights) { InsightsSection() }
 
@@ -137,6 +145,9 @@ struct TodayView: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
+
+            // Birthdays, expiring documents and shows you said Yes to, in the next few days.
+            TodayHeadsUpSection(now: now)
 
             // The same work entered as a reminder and a to-do / season task: review, never auto-deleted.
             let duplicates = DuplicateActions.pairs(store: store).count
@@ -497,6 +508,12 @@ struct TodayView: View {
             }
             .buttonStyle(.plain)
         }
+    }
+
+    /// "5 days in a row" of check-ins (any type), when check-ins are on.
+    private func checkinStreak(now: Date) -> String? {
+        guard store.isEnabled(.checkins) else { return nil }
+        return DayStreak.label(DayStreak.count(everyday.checkins.map(\.date), now: now)).map { "Check-ins · " + $0 }
     }
 
     /// "Done · Mood good · energy steady" (the same words as the check-in scales).
