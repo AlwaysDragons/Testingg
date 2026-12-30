@@ -148,7 +148,7 @@ struct GymLiftDetailView: View {
         let series = LiftWeightSeries.points(lift.points, lbs: lbs)
         let prDates = Set(series.filter(\.isPR).map(\.date))
         // PR marks come from the full history; the range only narrows what the chart shows.
-        let visible = range.filter(series, date: \.date)
+        let visible = range.filter(series, date: { $0.date })
         let bests = GymRecords.liftBests(title: lift.title, in: model.countedWorkouts)
         let sessions = Array(lift.points.reversed())
         List {
