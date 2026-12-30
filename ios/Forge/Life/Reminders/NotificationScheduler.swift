@@ -25,7 +25,7 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
     }
 
     static let reminderCategory = "reminder"
-    private static let prefix = "reminder."
+    private static let prefix = ReminderAlertCleanup.prefix
     nonisolated private static let maxPending = 50   // iOS keeps at most 64 pending
 
     func install() {
@@ -69,6 +69,13 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         let all = await center.pendingNotificationRequests().map(\.identifier)
         let pending = all.filter { $0.hasPrefix(Self.prefix) }
         center.removePendingNotificationRequests(withIdentifiers: pending)
+        // Banners already in Notification Center for reminders done, deleted or moved later go away
+        // (signed out: all of them), so the list there matches the app.
+        let delivered = await center.deliveredNotifications().map(\.request.identifier)
+        let stale = settings == nil && reminders.isEmpty
+            ? delivered.filter { $0.hasPrefix(Self.prefix) }
+            : ReminderAlertCleanup.staleDelivered(delivered, reminders: reminders, now: now)
+        if !stale.isEmpty { center.removeDeliveredNotifications(withIdentifiers: stale) }
         guard settings?.notificationsEnabled ?? false, await isAuthorized() else { return }
 
         // Check-ins, briefing, birthdays etc. share iOS's 64 pending slots; past that iOS drops alerts silently.
@@ -148,6 +155,13 @@ final class NotificationScheduler: NSObject, UNUserNotificationCenterDelegate {
         // Await the action itself: once this returns, iOS may suspend a background-launched app
         // before a fire-and-forget Task has saved "Done" / "Snooze".
         if let id, let uuid = UUID(uuidString: id) {
+            if action == UNNotificationDefaultActionIdentifier {
+                // Tapping the banner itself opens Reminders (it used to just open the app).
+                await MainActor.run {
+                    if let url = URL(string: "forge://reminders") { WidgetDeepLinks.request(url) }
+                }
+                return
+            }
             await self.handle(action: action, reminder: uuid)
         } else {
             await MainActor.run { self.handleTap(requestId) }
