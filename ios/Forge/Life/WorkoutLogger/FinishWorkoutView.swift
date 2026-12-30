@@ -16,6 +16,9 @@ struct FinishWorkoutView: View {
     @State private var confirmDiscard = false
     /// Exercises with a record, counted when Save is tapped.
     @State private var savedRecords = 0
+    /// Records for the snapshot, worked out once: typing the title or note redraws the form on every key,
+    /// and this walks the whole workout history.
+    @State private var cachedPRs: [WorkoutLogMath.PR]?
 
     enum Phase: Equatable { case review, saving, saved, failed(String) }
 
@@ -55,6 +58,7 @@ struct FinishWorkoutView: View {
             .onAppear {
                 endedAt = Date()
                 if snapshot == nil { snapshot = session.workout }
+                if cachedPRs == nil, let w = snapshot { cachedPRs = WorkoutLogMath.prs(w, history: model.countedWorkouts) }
                 if title.isEmpty, let w = session.workout {
                     title = WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle)
                 }
@@ -71,7 +75,7 @@ struct FinishWorkoutView: View {
     @ViewBuilder
     private func review(_ w: LoggedWorkout) -> some View {
         // Records and "vs last time" use counted workouts only: a "Not counted" session never sets the bar.
-        let prs = WorkoutLogMath.prs(w, history: model.countedWorkouts)
+        let prs = cachedPRs ?? WorkoutLogMath.prs(w, history: model.countedWorkouts)
         let compare = GymRecords.comparison(w, title: title, history: model.countedWorkouts).flatMap(GymRecords.comparisonLine)
         let unsendable = WorkoutLogMath.unsendable(w)
         let done = WorkoutLogMath.doneSets(w)
@@ -251,7 +255,7 @@ struct FinishWorkoutView: View {
         guard phase != .saving else { return }
         let session = WorkoutSession.shared
         if snapshot == nil { snapshot = session.workout }
-        if let w = snapshot { savedRecords = Set(WorkoutLogMath.prs(w, history: model.countedWorkouts).map(\.exercise)).count }
+        if let w = snapshot { savedRecords = Set((cachedPRs ?? WorkoutLogMath.prs(w, history: model.countedWorkouts)).map(\.exercise)).count }
         phase = .saving
         Task {
             let ok = await session.finish(title: title, description: note, uncounted: uncounted, model: model)

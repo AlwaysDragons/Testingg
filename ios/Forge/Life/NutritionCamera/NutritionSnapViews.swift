@@ -303,8 +303,8 @@ struct NutritionSnapFlow: View {
             }
             var ok = true
             for e in plan.metrics where ok && !written.contains(e.name) {
-                await store.addMetric(to: a, name: e.name, value: e.value, unit: e.unit)
-                if store.lastError == nil { written.insert(e.name) } else { ok = false }
+                // The write's own result: a reload failing right after a saved value must not re-log it on retry.
+                if await store.addMetricChecked(to: a, name: e.name, value: e.value, unit: e.unit) { written.insert(e.name) } else { ok = false }
             }
             if ok { ok = await store.addLog(to: a, note: plan.note, data: plan.data) }
             saving = false

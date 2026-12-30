@@ -260,6 +260,23 @@ enum MeasurementUnits {
         }
     }
 
+    /// Units offered for a type: lengths for tape measurements, weight for weight, % for body fat.
+    static func choices(_ type: String) -> [String] {
+        switch type {
+        case "body_fat": return ["%"]
+        case "weight": return ["lb", "kg"]
+        default: return ["in", "cm"]
+        }
+    }
+
+    /// Fits width × height inside `maxLong` on the long side (never enlarges); whole pixels.
+    static func scaledSize(width: Double, height: Double, maxLong: Double) -> (width: Double, height: Double) {
+        let long = max(width, height)
+        guard long > 0, width > 0, height > 0, maxLong > 0 else { return (0, 0) }
+        let scale = min(1, maxLong / long)
+        return (max(1, (width * scale).rounded()), max(1, (height * scale).rounded()))
+    }
+
     /// Default unit for a measurement type in the user's units.
     static func defaultUnit(_ type: String, lbs: Bool) -> String {
         switch type {

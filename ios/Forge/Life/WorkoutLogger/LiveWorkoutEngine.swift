@@ -197,6 +197,20 @@ enum LiveWorkoutEngine {
         return s.id
     }
 
+    /// Removes a set. The selection moves off it (to the exercise's next open set) and its undo entries go,
+    /// so "Undo" never targets a set that is gone (it used to pop that entry and change nothing visible).
+    static func deleteSet(_ w: inout LoggedWorkout, exerciseId: UUID, setId: UUID) {
+        guard let i = w.exercises.firstIndex(where: { $0.id == exerciseId }),
+              let j = w.exercises[i].sets.firstIndex(where: { $0.id == setId }) else { return }
+        w.exercises[i].sets.remove(at: j)
+        if let stack = w.undoStack { w.undoStack = stack.filter { $0.before.id != setId } }
+        if w.selectedSetId == setId {
+            let sets = w.exercises[i].sets
+            let next = sets[min(j, sets.count)...].first(where: { !$0.done }) ?? sets.first(where: { !$0.done })
+            w.selectedSetId = next?.id
+        }
+    }
+
     /// Empty fields take the values of the nearest earlier set that has them.
     static func filledFromEarlier(_ sets: [LoggedSet], index: Int) -> LoggedSet {
         var s = sets[index]
@@ -270,13 +284,19 @@ enum LiveWorkoutEngine {
         "\(SiriSpeech.count(WorkoutLogMath.doneSets(w), "set")) · \(grouped(WorkoutLogMath.volume(w))) \(w.lbs ? "lb" : "kg")"
     }
 
+    /// "5,150". Read on every live-screen redraw, so the formatter is made once.
     static func grouped(_ v: Double) -> String {
+        guard v.isFinite else { return "0" }
+        return groupedFormatter.string(from: NSNumber(value: v.rounded())) ?? String(Int(v.rounded()))
+    }
+
+    private static let groupedFormatter: NumberFormatter = {
         let f = NumberFormatter()
         f.numberStyle = .decimal
         f.maximumFractionDigits = 0
         f.locale = Locale(identifier: "en_US")
-        return f.string(from: NSNumber(value: v.rounded())) ?? String(Int(v.rounded()))
-    }
+        return f
+    }()
 
     /// "3 sets, 140 lb" for the Up next card.
     static func upNextText(_ e: LoggedExercise, lbs: Bool) -> String {
