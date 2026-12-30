@@ -21,6 +21,8 @@ struct AgentClient {
         var followUps: [String]? = nil
         /// Up to 2 buttons that open a screen of the app (`open_screen`; Life/Chat/ChatLive.swift). Nil from an older server.
         var links: [ChatLink]? = nil
+        /// Reminders the turn changed, with their values before, for the "Done" row's Undo (AutoApply.swift). Nil from an older server.
+        var edits: [ChatEdit]? = nil
     }
 
     /// The ai-agent function's MAX_DEVICE_CONTEXT_CHARS (12,000 since AI round 3; an older deployment cuts at 4,000).
@@ -105,10 +107,13 @@ struct AgentClient {
     /// `image`: an optional JPEG sent with the message (not stored on the server; only a "[Photo]" marker is).
     /// `onProgress`: live steps while the turn runs (the function streams NDJSON; an older one answers plain JSON).
     /// `confirmDeletes`: dashboard deletes come back as Confirm cards this app runs (DashboardDeletes) instead of running.
+    /// `autoApplyEdits`: Settings → Assistant → "Apply edits without asking" (Hevy and calendar edits run without the card).
     func send(_ message: String, deviceContext: String? = nil, threadId: UUID? = nil, image: Data? = nil,
-              confirmDeletes: Bool = false, onProgress: (@MainActor ([String]) -> Void)? = nil) async throws -> Reply {
+              confirmDeletes: Bool = false, autoApplyEdits: Bool = false,
+              onProgress: (@MainActor ([String]) -> Void)? = nil) async throws -> Reply {
         var fields: [String: JSONValue] = ["message": .string(message)]
         if confirmDeletes { fields["confirm_deletes"] = .bool(true) }
+        if autoApplyEdits { fields["auto_apply_edits"] = .bool(true) }
         if let threadId { fields["thread_id"] = .string(threadId.uuidString.lowercased()) }
         // Same cap as the function (MAX_DEVICE_CONTEXT_CHARS); the 3-week look-ahead comes last, so it is what a cut trims.
         if let deviceContext, !deviceContext.isEmpty { fields["device_context"] = .string(String(deviceContext.prefix(Self.maxDeviceContext))) }

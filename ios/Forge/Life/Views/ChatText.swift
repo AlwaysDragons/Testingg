@@ -156,7 +156,7 @@ struct ChatText: View {
                 }
             }
         }
-        .lineSpacing(3)
+        .lineSpacing(4)   // roomy, like Claude / ChatGPT; scales with Dynamic Type
         .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -290,7 +290,7 @@ struct ChatTranscript: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 0) {
-                        LazyVStack(alignment: .leading, spacing: DS.Space.m) {
+                        LazyVStack(alignment: .leading, spacing: DS.Space.l) {
                             ForEach(messages) { m in
                                 VStack(spacing: DS.Space.sm) {
                                     if let marker = markers[m.id] { ChatMarkerView(marker: marker) }
@@ -521,7 +521,8 @@ private struct MessageRow: View {
             }
             .padding(.horizontal, DS.Space.m - 2)
             .padding(.vertical, DS.Space.s + 2)
-            .background(DS.Palette.accent.opacity(0.16), in: shape)
+            // A subtle neutral bubble (Claude / ChatGPT style); replies are plain text, so the two read apart at a glance.
+            .background(DS.Palette.raised, in: shape)
             .contentShape(.contextMenuPreview, shape)
             .contextMenu { menu(copy: shown) }
         }
@@ -535,6 +536,10 @@ private struct MessageRow: View {
     private var reply: some View {
         let shown = ChatText.splitMore(text).body
         return VStack(alignment: .leading, spacing: DS.Space.sm) {
+            // What it checked on the way, as one muted line that opens to the list.
+            if !message.steps.isEmpty {
+                ChatStepsLine(steps: message.steps)
+            }
             RevealingReply(text: shown, animate: screen.revealId == message.id) {
                 if screen.revealId == message.id { screen.revealId = nil }
             }
@@ -557,7 +562,26 @@ private struct MessageRow: View {
                             onUndo: { DS.Haptics.tap(); screen.undoTarget = message },
                             onRetryUndo: { DS.Haptics.tap(); screen.runUndo(chat, message.id) })
             }
-            ForEach(message.proposals) { p in
+            ForEach(message.edits) { e in
+                ChatEditRow(edit: e) {
+                    DS.Haptics.tap()
+                    Task { if await chat.undoEdit(message.id, e.id) { DS.Haptics.success() } else { DS.Haptics.warning() } }
+                }
+            }
+            ForEach(message.proposals.filter(\.autoApplied)) { p in
+                AutoEditRow(proposal: p,
+                            onConfirm: {
+                                guard chat.canConfirm(message.id, p.id) else { return }
+                                DS.Haptics.tap()
+                                Task { if await chat.confirm(message.id, p.id) { DS.Haptics.success() } else { DS.Haptics.warning() } }
+                            },
+                            onCancel: { DS.Haptics.selection(); chat.cancel(message.id, p.id) },
+                            onUndo: {
+                                DS.Haptics.tap()
+                                Task { if await chat.undoProposal(message.id, p.id) { DS.Haptics.success() } }
+                            })
+            }
+            ForEach(message.proposals.filter { !$0.autoApplied }) { p in
                 ProposalCard(proposal: p,
                              onConfirm: {
                                  guard chat.canConfirm(message.id, p.id) else { return }   // double tap: one run, one haptic
@@ -576,7 +600,11 @@ private struct MessageRow: View {
                     .foregroundStyle(DS.Palette.secondary)
                     .accessibilityLabel("Done: " + message.actions.joined(separator: ", "))
             }
-            ChatSpeakButton(message: message)
+            if isLast && !isSending {
+                ReplyActions(message: message, text: shown, canRetry: canRetry) { DS.Haptics.tap(); chat.retry(message) }
+            } else {
+                ChatSpeakButton(message: message)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
