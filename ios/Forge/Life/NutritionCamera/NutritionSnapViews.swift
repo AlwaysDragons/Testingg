@@ -58,6 +58,10 @@ struct NutritionSnapFlow: View {
     /// Metrics already written by an earlier attempt, so a retry after a failure doesn't log them twice.
     @State private var written: Set<String> = []
     @State private var analysis: Task<Void, Never>?
+    /// Today's nutrition totals taken before this meal's first write (see `MealLoggedSummary`).
+    @State private var totalsBefore: [Nutrition.Target]?
+    /// Set once the meal is logged: a short confirmation shows, then the flow closes on its own.
+    @State private var logged: (title: String, today: String?)?
 
     var body: some View {
         Group {
@@ -93,6 +97,7 @@ struct NutritionSnapFlow: View {
         saveError = nil
         // A new photo is a new meal: nothing of it has been written yet.
         written = []
+        totalsBefore = nil
     }
 
     private func analyze() {
@@ -139,6 +144,38 @@ struct NutritionSnapFlow: View {
 
     private func review(_ image: UIImage) -> some View {
         NavigationStack {
+            if let logged {
+                loggedView(logged)
+            } else {
+                reviewForm(image)
+            }
+        }
+    }
+
+    /// "Logged" with the meal and today's totals; closes by itself (or on Done).
+    private func loggedView(_ l: (title: String, today: String?)) -> some View {
+        VStack(spacing: DS.Space.s) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.largeTitle.weight(.semibold))
+                .foregroundStyle(DSArea.nutrition.color)
+                .accessibilityHidden(true)
+            Text("Logged").font(DS.Typo.title)
+            Text(l.title).font(DS.Typo.secondary).foregroundStyle(DS.Palette.secondary).multilineTextAlignment(.center)
+            if let today = l.today {
+                Text(today).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).multilineTextAlignment(.center)
+            }
+            Button("Done") { dismiss() }
+                .buttonStyle(.dsSecondary(DSArea.nutrition.color, size: .small))
+                .padding(.top, DS.Space.s)
+        }
+        .padding(DS.Space.xl)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .dsScreen()
+        .accessibilityElement(children: .contain)
+    }
+
+    private func reviewForm(_ image: UIImage) -> some View {
+        Group {
             Form {
                 Section {
                     Image(uiImage: image)
@@ -301,6 +338,10 @@ struct NutritionSnapFlow: View {
                 saveError = store.lastError ?? "Couldn't open the Nutrition area. Try again."
                 return
             }
+            // Before the first write only: a retry must not count what the first try already saved.
+            if totalsBefore == nil && written.isEmpty {
+                totalsBefore = Nutrition.targets(config: a.config, metrics: store.metrics(in: a))
+            }
             var ok = true
             for e in plan.metrics where ok && !written.contains(e.name) {
                 // The write's own result: a reload failing right after a saved value must not re-log it on retry.
@@ -310,6 +351,10 @@ struct NutritionSnapFlow: View {
             saving = false
             if ok {
                 DS.Haptics.success()
+                let summary = (title: MealLoggedSummary.title(plan), today: MealLoggedSummary.today(before: totalsBefore ?? [], plan: plan))
+                logged = summary
+                UIAccessibility.post(notification: .announcement, argument: (["Logged " + summary.title, summary.today].compactMap { $0 }).joined(separator: ". "))
+                try? await Task.sleep(nanoseconds: 1_800_000_000)
                 dismiss()
             } else {
                 DS.Haptics.warning()

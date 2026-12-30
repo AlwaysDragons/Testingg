@@ -437,6 +437,11 @@ enum WorkoutFinishMath {
         if let i = out.firstIndex(where: { $0.id == item.id }) { out[i] = item } else { out.append(item) }
         return out
     }
+
+    /// A finished workout leaves the pending list only once Hevy has it (or you deleted it), so "not pending" = done.
+    static func isSaved(_ id: UUID, pending: [PendingHevyWorkout]) -> Bool {
+        !pending.contains { $0.id == id }
+    }
 }
 
 /// Exactly-once upload: before trying again, look for the workout in Hevy's recent list.

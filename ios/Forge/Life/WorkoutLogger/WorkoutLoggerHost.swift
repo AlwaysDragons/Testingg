@@ -69,7 +69,21 @@ struct WorkoutMiniBar: View {
             }
             .buttonStyle(PressableCardStyle())
             .accessibilityLabel("Workout in progress")
+            .accessibilityValue(WorkoutMiniBarText.spoken(title: WorkoutLogMath.defaultTitle(startedAt: w.startedAt, routine: w.routineTitle),
+                                                          sets: WorkoutLogMath.doneSets(w), restEndsAt: session.restEndsAt, now: Date()))
             .accessibilityHint("Opens the workout")
         }
+    }
+}
+
+/// What VoiceOver reads for the mini-bar (the visible clock ticks every second, so it isn't read).
+enum WorkoutMiniBarText {
+    static func spoken(title: String, sets: Int, restEndsAt: Date?, now: Date) -> String {
+        var parts = [title, sets == 1 ? "1 set logged" : "\(sets) sets logged"]
+        if let end = restEndsAt {
+            let left = Int(max(0, end.timeIntervalSince(now)).rounded(.up))
+            if left > 0 { parts.append(left >= 60 ? "rest \(left / 60) min \(left % 60) s left" : "rest \(left) s left") }
+        }
+        return parts.joined(separator: ", ")
     }
 }

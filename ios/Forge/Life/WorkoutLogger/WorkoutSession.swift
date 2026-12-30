@@ -365,6 +365,18 @@ final class WorkoutSession {
 
     @discardableResult
     func retry(_ item: PendingHevyWorkout, model: AppModel) async -> Bool {
+        // An automatic retry (back online, app reopened) may already be sending it: a tap then used to return
+        // false at once and show "Not in Hevy yet" while that send was about to succeed. Wait for it instead.
+        if inFlight.contains(item.id) {
+            var waited = 0
+            while inFlight.contains(item.id) && waited < 200 {
+                try? await Task.sleep(nanoseconds: 300_000_000)
+                waited += 1
+            }
+            if !inFlight.contains(item.id) { return WorkoutFinishMath.isSaved(item.id, pending: pending) }
+            return false
+        }
+        if WorkoutFinishMath.isSaved(item.id, pending: pending) { return true }
         let current = pending.first(where: { $0.id == item.id }) ?? item
         return await upload(current, model: model)
     }

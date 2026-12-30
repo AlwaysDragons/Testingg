@@ -714,3 +714,12 @@ No migration, no server change, nothing written to Hevy. Needs a real iPhone: wa
 - **Social**: week stats show the change against last week (+25% / −40%) with VoiceOver text ("Views 1.2K, last week 900, up 33%"); metric names like "Video Views" / "view-count" map to their shared name; negative numbers are ignored.
 - Tests: XCTest `LawnBrosRound6Tests` (7; run on Linux with Swift 6.0.3 together with `LawnBrosJobPhotoTests` and `LawnBrosSocialTests`, all pass); Deno `lb_quote_test.ts` checks the cache setting (lb_quote / job_photos / social tests pass, deno check clean). SwiftUI / UIKit files not compiled here.
 - No migration. Manual step: redeploy `ai-agent` for the quote caching (optional; the app works either way).
+
+## Round 7: gym & health journeys (start → log → finish → Hevy, snap a meal)
+Tests in `Tests/ForgeTests/GymHealthRound7Tests.swift` (Snap food and mini-bar parts run on the Linux harness: 5 pass; SwiftUI not compiled here).
+- **Retry race**: tapping Retry (Finish screen or Gym → Today) while an automatic retry was already sending (back online, app reopened) returned at once and showed "Not in Hevy yet" while the send was about to succeed. Retry now waits for that send and reports its result (`WorkoutSession.retry`, `WorkoutFinishMath.isSaved`). Exactly-once upload unchanged.
+- **Unsaved workout delete asks first**: swiping Delete on "… isn't in Hevy yet" removed the only copy of a finished workout at once. Now a confirmation ("removes it for good"); VoiceOver gets Retry / Delete actions on the row.
+- **Start from a routine**: the Routines list pops back to Gym → Today under the live screen, so minimizing or finishing lands on Today instead of the list.
+- **Mini-bar VoiceOver**: reads the workout, sets logged and rest left ("Legs, 4 sets logged, rest 45 s left").
+- **Snap food → Logged**: after logging, a short "Logged" screen shows the meal and today's totals ("Today: 1,940 of 2,400 kcal · 127 of 140 g protein"), announced to VoiceOver, then closes on its own (or Done). Totals are what was logged before the meal plus the meal's own numbers, taken before the first write, so a failed reload or a retry can't drop or double it (`MealLoggedSummary`).
+No migration, no server change, nothing written to Hevy. Not touched: one-tap set logging, rest timer, minimize/resume, weight-suggestion rules, HealthKitManager. Needs a real iPhone: routine list pop timing under the live screen, Logged screen at large Dynamic Type.

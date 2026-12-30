@@ -5,6 +5,8 @@ import SwiftUI
 struct StartWorkoutSection: View {
     @Environment(AppModel.self) private var model
     let accent: Color
+    /// A finished workout Hevy doesn't have yet: deleting it loses the workout, so it asks first.
+    @State private var confirmDrop: PendingHevyWorkout?
 
     var body: some View {
         let session = WorkoutSession.shared
@@ -38,9 +40,19 @@ struct StartWorkoutSection: View {
                 }
                 .listRowBackground(DS.Palette.surface)
                 .swipeActions(edge: .trailing) {
-                    Button("Delete", role: .destructive) { session.dropPending(p) }
+                    // Not `role: .destructive`: that removes the row before the question is answered.
+                    Button("Delete") { confirmDrop = p }.tint(DS.Palette.critical)
                 }
+                .accessibilityAction(named: "Retry") { Task { await session.retry(p, model: model) } }
+                .accessibilityAction(named: "Delete") { confirmDrop = p }
             }
+        }
+        .confirmationDialog("Delete this workout?", isPresented: Binding(get: { confirmDrop != nil }, set: { if !$0 { confirmDrop = nil } }),
+                            titleVisibility: .visible, presenting: confirmDrop) { p in
+            Button("Delete workout", role: .destructive) { session.dropPending(p); confirmDrop = nil }
+            Button("Keep it", role: .cancel) { confirmDrop = nil }
+        } message: { p in
+            Text("\(p.title) isn't in Hevy yet. Deleting it here removes it for good.")
         }
     }
 }
@@ -74,6 +86,7 @@ struct StartFromNextSessionRow: View {
 /// Most recently done first, each with its first exercises, and a search once there are more than a few.
 struct RoutinePickerView: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
     let accent: Color
     @State private var routines: [[String: Any]] = []
     @State private var loading = true
@@ -105,7 +118,11 @@ struct RoutinePickerView: View {
                         Button {
                             let session = WorkoutSession.shared
                             if session.workout == nil {
+                                guard routines.indices.contains(entry.index) else { return }
                                 session.start(WorkoutLogMath.fromRoutine(routines[entry.index], lbs: model.useLbs))
+                                // Back to Gym → Today under the live screen: minimizing or finishing lands there,
+                                // not back on this list. After the cover is up, so the two transitions don't fight.
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { dismiss() }
                             } else {
                                 session.isPresented = true
                             }
