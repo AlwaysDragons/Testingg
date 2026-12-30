@@ -756,3 +756,11 @@ No migration, no server change, nothing written to Hevy. Not touched: one-tap se
 - **Plan the week**: weekly review suggestions already added as open items in that area show Added, so reopening the review and tapping Add / Add all no longer makes duplicates (`WeeklyPlan`).
 - Tests: `EverydayRound7Tests` (9) with the quick-add suites — 60 passed on Linux, Swift 6.0.3. SwiftUI/UserNotifications edits were not compiled here.
 - No migration, no server change. Manual steps: none. Edits outside the everyday files: one line in `LifeRootView` (check-in tap handler).
+## Round 8: gym & health (visible touches)
+Pure logic in `Forge/Life/Gym/GymHealthRound8.swift`, tests `Tests/ForgeTests/GymHealthRound8Tests.swift` (11, pass on the Linux harness, Swift 6.0.3; SwiftUI not compiled here).
+- **Plates per side** (live workout): barbell lifts (Hevy "… (Barbell)") show "Per side: 45 · 25 · 5" under the weight steppers, "Just the bar (45 lb)", or "(1 lb short)" when standard plates can't make it. 45 lb / 20 kg bar. VoiceOver: "Load 45 and 25 pounds on each side". Read-only; logging, rest timer, suggestions untouched.
+- **Nutrition rings**: each ring says "62 g to go", "Goal met" (green) or, for calories only, "180 kcal over".
+- **Habits**: daily habits show 7 dots for the last week (today slightly larger), VoiceOver "Done 5 of the last 7 days". Weekly/monthly habits unchanged.
+- **Measurements**: with 3+ entries, a bold "−2.5 in since you started (Oct 3)" line under the since-last change (units converted; nothing said when they can't be).
+- **Sleep week** (Health → Today): 7-night bars with the average ("7h 12m") and "4 of 7 nights at 7h 30m" (the readiness sleep need); nights at the need are full accent. Shown with 2+ nights; replaces the single sleep row unless that row is time-in-bed only.
+No migration, no server change, nothing written to Hevy. Needs a real iPhone: plate line spacing at large Dynamic Type, habit dots next to the streak chip.

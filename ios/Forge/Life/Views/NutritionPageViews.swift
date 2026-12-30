@@ -142,6 +142,10 @@ struct NutritionPageSections: View {
         let isWater = t.metric == "water_ml"
         let value = isWater ? WaterAmount.number(ml: t.today, imperial: imperial) : Summaries.number(t.today)
         let goal = isWater ? WaterAmount.text(ml: t.goal, imperial: imperial) : "\(Summaries.number(t.goal)) \(t.unit)"
+        // "62 g to go" / "Goal met" / "180 kcal over": the number that matters at a glance.
+        let left = NutritionLeft.line(metric: t.metric, today: t.today, goal: t.goal) { amount in
+            isWater ? WaterAmount.text(ml: amount, imperial: imperial) : "\(Summaries.number(amount)) \(t.unit)"
+        }
         return VStack(spacing: DS.Space.xs) {
             ZStack {
                 ProgressRing(progress: p.fraction, accent: p.isMet ? DS.Palette.positive : accent, lineWidth: 6, size: 56)
@@ -152,10 +156,16 @@ struct NutritionPageSections: View {
             Text(value).font(DS.Typo.bodyEmphasis).monospacedDigit().contentTransition(.numericText())
             Text(t.label).font(DS.Typo.caption)
             Text("of \(goal)").font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).lineLimit(1).minimumScaleFactor(0.8)
+            if let left {
+                Text(left).font(DS.Typo.caption.weight(.semibold))
+                    .foregroundStyle(p.isMet && t.metric != "calories" ? DS.Palette.positive : DS.Palette.secondary)
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .contentTransition(.numericText())
+            }
         }
         .frame(maxWidth: .infinity)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(t.label): \(value) of \(goal)" + (p.isMet ? ", goal met" : ""))
+        .accessibilityLabel("\(t.label): \(value) of \(goal)" + (left.map { ", \($0)" } ?? ""))
     }
 
     private func mealRow(_ meal: RecentMeals.Meal) -> some View {

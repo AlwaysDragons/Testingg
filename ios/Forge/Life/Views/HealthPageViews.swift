@@ -12,8 +12,13 @@ struct HealthTodaySection: View {
 
     var body: some View {
         let week = HealthPage.stepsWeek(model.health.steps)
-        let others = HealthPage.fresh(signals).filter { $0.metric != "steps" || !week.hasData }
-        if week.hasData || !others.isEmpty {
+        let nights = SleepWeek.nights(SleepInBed.displayHealth(model.health, fallback: inBedFallback).sleepHours)
+        let sleepAverage = SleepWeek.average(nights)
+        let others = HealthPage.fresh(signals).filter {
+            ($0.metric != "steps" || !week.hasData) && ($0.metric != "sleep_hours" || sleepAverage == nil
+             || SleepInBed.isTimeInBed($0, health: model.health, fallback: inBedFallback))
+        }
+        if week.hasData || sleepAverage != nil || !others.isEmpty {
             Section {
                 if week.hasData {
                     VStack(alignment: .leading, spacing: DS.Space.m) {
@@ -22,6 +27,11 @@ struct HealthTodaySection: View {
                         StepsWeekBars(week: week, accent: accent)
                     }
                     .padding(.vertical, DS.Space.s)
+                }
+                // Last 7 nights next to steps, so a short-sleep streak is visible before readiness drops.
+                if let avg = sleepAverage {
+                    SleepWeekCard(nights: nights, average: avg, need: RestDayReadiness.defaultSleepNeed, accent: accent)
+                        .padding(.vertical, DS.Space.s)
                 }
                 ForEach(others) { s in
                     let inBed = SleepInBed.isTimeInBed(s, health: model.health, fallback: inBedFallback)
@@ -62,6 +72,42 @@ struct StepsWeekBars: View {
         .accessibilityLabel(week.days.map { d in
             d.date.formatted(.dateTime.weekday(.wide)) + ": " + (d.steps.map { "\(Int($0.rounded())) steps" } ?? "no data")
         }.joined(separator: ", "))
+    }
+}
+
+/// "Sleep · 7-day average 7h 05m" with one bar per night; nights at the sleep need are full accent.
+struct SleepWeekCard: View {
+    let nights: [SleepWeek.Night]
+    let average: Double
+    let need: Double
+    let accent: Color
+
+    var body: some View {
+        let peak = max(need, nights.compactMap(\.hours).max() ?? need)
+        VStack(alignment: .leading, spacing: DS.Space.m) {
+            StatView(value: SleepWeek.hm(average), label: "sleep, 7-night average",
+                     secondary: "\(SleepWeek.metNeed(nights, need: need)) of \(nights.count) nights at \(SleepWeek.hm(need))")
+            HStack(alignment: .bottom, spacing: DS.Space.s) {
+                ForEach(Array(nights.enumerated()), id: \.offset) { _, n in
+                    VStack(spacing: DS.Space.xs) {
+                        if let h = n.hours {
+                            Capsule()
+                                .fill(h >= need - 0.05 ? accent : accent.opacity(0.45))
+                                .frame(height: max(4, CGFloat(h / peak) * 40))
+                        } else {
+                            Circle().fill(DS.Palette.secondary.opacity(0.4)).frame(width: 4, height: 4)
+                        }
+                        Text(n.date.formatted(.dateTime.weekday(.narrow))).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .bottom)
+                }
+            }
+            .frame(height: 64, alignment: .bottom)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(nights.map { n in
+                n.date.formatted(.dateTime.weekday(.wide)) + ": " + (n.hours.map { SleepWeek.hm($0) } ?? "no data")
+            }.joined(separator: ", "))
+        }
     }
 }
 

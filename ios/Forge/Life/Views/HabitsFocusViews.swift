@@ -23,10 +23,17 @@ struct HabitsSection: View {
                     } label: {
                         ListRow(title: item.title, symbol: done ? "checkmark.circle.fill" : "circle",
                                 accent: done ? DS.Palette.area(for: area) : DS.Palette.secondary) {
-                            // One chip: the streak, in the area color (a streak is good news, never red).
-                            if let s = habits.streaks[item.id], s.current > 0 {
-                                DSChip("\(s.current) \(s.unit ?? "day")\(s.current == 1 ? "" : "s")", symbol: DSArea.habits.symbol,
-                                       color: DS.Palette.area(for: area))
+                            VStack(alignment: .trailing, spacing: DS.Space.xs) {
+                                // One chip: the streak, in the area color (a streak is good news, never red).
+                                if let s = habits.streaks[item.id], s.current > 0 {
+                                    DSChip("\(s.current) \(s.unit ?? "day")\(s.current == 1 ? "" : "s")", symbol: DSArea.habits.symbol,
+                                           color: DS.Palette.area(for: area))
+                                }
+                                // The last 7 days at a glance (daily habits only).
+                                if HabitWeek.isDaily(recurrence: item.recurrence) {
+                                    HabitWeekDots(days: HabitWeek.days(itemId: item.id, logs: store.logs, doneToday: done),
+                                                  color: DS.Palette.area(for: area))
+                                }
                             }
                         }
                         .contentShape(Rectangle())
@@ -50,6 +57,24 @@ struct HabitsSection: View {
             }
             .listRowBackground(DS.Palette.surface)
         }
+    }
+}
+
+/// Seven small dots, oldest to today: filled on days the habit was logged.
+struct HabitWeekDots: View {
+    let days: [HabitWeek.Day]
+    let color: Color
+
+    var body: some View {
+        HStack(spacing: 3) {
+            ForEach(Array(days.enumerated()), id: \.offset) { i, d in
+                Circle()
+                    .fill(d.done ? color : DS.Palette.secondary.opacity(0.25))
+                    .frame(width: i == days.count - 1 ? 7 : 6, height: i == days.count - 1 ? 7 : 6)
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Done " + HabitWeek.spoken(days))
     }
 }
 

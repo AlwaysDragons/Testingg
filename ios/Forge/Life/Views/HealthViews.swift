@@ -399,6 +399,10 @@ struct MeasurementsView: View {
                             DSNumber(value: Summaries.number(last.value), unit: last.unit, size: .large)
                             Text(series.count > 1 ? change(series) : last.recordedAt.formatted(date: .abbreviated, time: .omitted))
                                 .font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary).dsLineLimit(2)
+                            // The whole journey, once there are a few entries ("−2.5 in since you started (Oct 3)").
+                            if let total = MeasurementProgress.sinceFirst(series.map { (value: $0.value, unit: $0.unit, date: $0.recordedAt) }) {
+                                Text(total).font(DS.Typo.caption.weight(.semibold)).foregroundStyle(DS.Palette.primary).dsLineLimit(2)
+                            }
                         }
                         .accessibilityElement(children: .combine)
                         .contextMenu {

@@ -449,6 +449,7 @@ struct LiveBottomPanel: View {
             if let e = current, let id = LiveWorkoutEngine.selectedSetId(workout),
                let s = e.sets.first(where: { $0.id == id }) {
                 steppers(e, s)
+                plateLine(e, s)
             }
             Button(action: onPrimary) {
                 Text(LiveWorkoutEngine.primaryTitle(action))
@@ -498,6 +499,24 @@ struct LiveBottomPanel: View {
         .padding(.bottom, DS.Space.xs)
         .background(DS.Palette.surface.ignoresSafeArea(edges: .bottom))
         .overlay(alignment: .top) { Rectangle().fill(DS.Palette.hairline).frame(height: 1) }
+    }
+
+    /// Barbell lifts: the plates to load on each side for the weight on screen (read-only, a glance).
+    @ViewBuilder
+    private func plateLine(_ e: LoggedExercise, _ s: LoggedSet) -> some View {
+        let mode = LoggedExerciseMode(hevyType: e.exerciseType ?? e.templateId.flatMap { model.templates[$0]?.type })
+        if mode == .weightReps, PlateLoad.isBarbell(e.title),
+           let w = WorkoutLogMath.number(s.weightText),
+           let line = PlateLoad.line(total: w, lbs: workout.lbs) {
+            Label(line, systemImage: "circle.grid.2x1")
+                .font(DS.Typo.caption)
+                .foregroundStyle(DS.Palette.secondary)
+                .monospacedDigit()
+                .lineLimit(2)
+                .frame(maxWidth: .infinity, alignment: .center)
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(PlateLoad.spoken(total: w, lbs: workout.lbs) ?? line)
+        }
     }
 
     @ViewBuilder
