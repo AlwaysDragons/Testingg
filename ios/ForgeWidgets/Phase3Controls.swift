@@ -54,6 +54,7 @@ struct Phase3WidgetBundle: WidgetBundle {
         NutritionWidget()
         PayWidget()
         GymWeekWidget()
+        BudgetWidget()   // BudgetWidget.swift
         Phase3LockAndLiveBundle().body
     }
 }

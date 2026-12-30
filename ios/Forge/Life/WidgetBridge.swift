@@ -61,6 +61,9 @@ enum WidgetBridge {
         let pay = PayCalendar.estimates(settings: paySettings, now: payNow)
         snapshot.paycheck = paycheck(pay?.next, weekendEarly: paySettings.weekendEarly)
         snapshot.remindersOverdue = today.remindersOverdue
+        // This month's spending (Budget widget, Siri). A Face ID-locked Money area shows nothing.
+        financeLocked = store.areas.first { $0.kind == "finance" }.map(AreaLock.isLocked) ?? false
+        snapshot.money = financeLocked ? nil : (money ?? WidgetSnapshot.load()?.money)
         // Phase 3: tasks, nutrition, Lawn Bros, shifts; queued widget taps stay applied until Supabase has them.
         snapshot = phase3(snapshot, store: store, model: model, now: payNow, pay: (settings: paySettings, result: pay))
         // Unchanged data is still re-saved hourly so `updated` stays honest (widgets mark day-old data as stale).
@@ -133,8 +136,26 @@ enum WidgetBridge {
         }
     }
 
+    // MARK: Money
+
+    /// The latest month's spending from MoneyStore (nil until it loads this launch).
+    private static var money: WidgetSnapshot.Money?
+    /// Set on each full write: whether the Money area is Face ID-locked.
+    private static var financeLocked = false
+
+    /// Patches only this month's spending into the saved snapshot (after MoneyStore reloads).
+    static func updateMoney(_ m: WidgetSnapshot.Money?) {
+        money = m
+        guard var snap = WidgetSnapshot.load(), snap.line != WidgetSnapshot.empty.line else { return }
+        let shown = financeLocked ? nil : m
+        guard snap.money != shown else { return }
+        snap.money = shown
+        if snap.save() { WidgetCenter.shared.reloadTimelines(ofKind: "ForgeBudget") }
+    }
+
     /// Signed out: widgets stop showing the previous account's habits and numbers.
     static func clear() {
+        money = nil
         pendingUpdate?.cancel()
         pendingUpdate = nil
         pendingAfter = []

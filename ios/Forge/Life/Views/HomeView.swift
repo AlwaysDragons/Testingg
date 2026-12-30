@@ -14,6 +14,7 @@ struct HomeView: View {
     @Environment(CalendarService.self) private var calendar
     @Environment(EverydayStore.self) private var everyday
     @Environment(ChatStore.self) private var chat
+    @Environment(MoneyStore.self) private var money
     @Environment(\.openURL) private var openURL
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
@@ -370,7 +371,14 @@ struct HomeView: View {
     /// Live numbers under the briefing; the AI text never carries counts.
     private func liveFacts(_ t: TasksSnapshot) -> [String] {
         let target = gymLocked ? nil : gymArea.map { GymTarget.effective(config: $0.config, trainingDays: model.trainingDays).value }
-        return TopActions.facts(workoutsThisWeek: model.analysis.workoutsThisWeek, gymTarget: target, overdue: t.overdue, dueToday: t.dueToday)
+        let base = TopActions.facts(workoutsThisWeek: model.analysis.workoutsThisWeek, gymTarget: target, overdue: t.overdue, dueToday: t.dueToday)
+        // Money and payday stay out while the Money area is Face ID-locked, like its widgets.
+        guard !moneyLocked else { return base }
+        let now = Date()
+        let glance = money.status.flatMap { WidgetSnapshot.Money.make(spent: $0.spent, budget: $0.monthlyBudget, currency: $0.currency, now: now) }
+        let pay = PaycheckStore.shared
+        let payday = pay.authorized ? pay.next.flatMap { HomeGlance.paydayFact(payday: $0.payday, gross: $0.gross, now: now) } : nil
+        return HomeGlance.facts(base: base, money: MoneyGlanceText.homeFact(glance, at: now), payday: payday)
     }
 
     private func openAction(_ action: TopAction) {

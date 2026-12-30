@@ -47,6 +47,14 @@ struct LifeSettingsView: View {
                     } header: { Text("Notifications") }
                     .listRowBackground(DS.Palette.surface)
 
+                    Section {
+                        if store.isEnabled(.money) {
+                            NavigationLink { FinanceAreaHost() } label: { row("Money", DSArea.money.symbol, detail: "Budget, categories, subscriptions and savings") }
+                        }
+                        NavigationLink { PaycheckView() } label: { row("YMCA pay", "dollarsign.circle", detail: "Rate, pay periods and the Calendar shifts it counts") }
+                    } header: { Text("Money and pay") }
+                    .listRowBackground(DS.Palette.surface)
+
                     if store.isEnabled(.calendar) {
                         Section {
                             NavigationLink { CalendarSettingsView() } label: { row("Calendar", "calendar", detail: calendarDetail, color: DS.Palette.area(.calendar)) }
@@ -189,6 +197,8 @@ struct LifeSettingsView: View {
             .navigationTitle("Appearance")
             .navigationBarTitleDisplayMode(.inline)
         case .junk: JunkReviewView()
+        case .money: FinanceAreaHost()
+        case .pay: PaycheckView()
         }
     }
 
@@ -350,5 +360,33 @@ struct FeaturesSettingsView: View {
         .dsScreen()
         .navigationTitle("Features")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// Settings → Money: the finance area's page (created as "Money" the first time, like Home's menu).
+private struct FinanceAreaHost: View {
+    @Environment(LifeStore.self) private var store
+    @State private var area: Area?
+    @State private var failed = false
+
+    var body: some View {
+        Group {
+            if let area = store.area(area?.id) ?? area {
+                AreaDetailView(area: area)
+            } else if failed {
+                DSErrorState(title: "Couldn't open Money", message: "Check your connection and try again.", retryTitle: "Try again") { await load() }
+                    .padding(DS.Space.m)
+            } else {
+                ScrollView { DSSkeleton(lines: 4).dsCard().padding(DS.Space.m) }
+            }
+        }
+        .dsScreen()
+        .task { if area == nil { await load() } }
+    }
+
+    private func load() async {
+        failed = false
+        area = await store.financeArea()
+        failed = area == nil
     }
 }

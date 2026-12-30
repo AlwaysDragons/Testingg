@@ -39,11 +39,13 @@ final class MoneyStore {
     private(set) var status: BudgetStatus?
     private(set) var subscriptions: [Subscription] = []
     var lastError: String?
+    /// The budget status couldn't be loaded and there's nothing from earlier to show.
+    private(set) var statusFailed = false
     private var client: SupabaseClient?
 
     func connect(_ client: SupabaseClient?) async {
         self.client = client
-        guard let client else { status = nil; subscriptions = []; return }
+        guard let client else { status = nil; subscriptions = []; statusFailed = false; return }
         // Moves past renewals forward and refreshes their reminders.
         let _: Int? = try? await LifeRepository(client: client).rpc("ai_roll_subscriptions")
         await reload()
@@ -54,7 +56,15 @@ final class MoneyStore {
         let repo = LifeRepository(client: client)
         // A failed fetch keeps what's shown instead of blanking the budget and subscriptions.
         // Results that arrive after a sign-out are dropped.
-        if let s: BudgetStatus = try? await repo.rpc("ai_budget_status"), self.client === client { status = s }
+        if let s: BudgetStatus = try? await repo.rpc("ai_budget_status") {
+            guard self.client === client else { return }
+            status = s
+            statusFailed = false
+            WidgetBridge.updateMoney(WidgetSnapshot.Money.make(spent: s.spent, budget: s.monthlyBudget, currency: s.currency, now: Date()))
+        } else if self.client === client {
+            // Only matters while nothing is shown: the Money page says so instead of showing $0.
+            statusFailed = status == nil
+        }
         if let subs: [Subscription] = try? await repo.get("subscriptions", ["select": "id,name,amount,currency,billing_cycle,renews_on,reminder_id", "order": "renews_on.asc.nullslast"]), self.client === client { subscriptions = subs }
     }
 

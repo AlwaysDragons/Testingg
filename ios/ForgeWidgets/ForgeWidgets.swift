@@ -369,7 +369,7 @@ struct NextPaycheckWidget: Widget {
         }
         .configurationDisplayName("Next paycheck")
         .description("Estimated gross pay from your YMCA shifts in Calendar.")
-        .supportedFamilies([.systemSmall, .accessoryRectangular, .accessoryInline])
+        .supportedFamilies([.systemSmall, .accessoryCircular, .accessoryRectangular, .accessoryInline])
     }
 }
 
@@ -407,6 +407,8 @@ struct NextPaycheckView: View {
     var body: some View {
         let s = state
         switch family {
+        case .accessoryCircular:
+            PaycheckCircularView(snapshot: snapshot, now: now)   // BudgetWidget.swift
         case .accessoryInline:
             if let p = s.paycheck {
                 Text("\(money(p.gross))\(isProjected(p) ? " projected" : "") on \(day(p.date))").privacySensitive()

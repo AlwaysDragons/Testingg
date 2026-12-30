@@ -56,6 +56,7 @@ struct RightNowCard: View {
                         .font(DS.Typo.caption.weight(.semibold)).monospacedDigit()
                         .foregroundStyle(DS.Palette.primary)
                         .contentTransition(.numericText())
+                        .accessibilityLabel(facts.joined(separator: ", "))   // VoiceOver doesn't read the dots
                 }
                 if let status {
                     Text(status).font(DS.Typo.caption)
