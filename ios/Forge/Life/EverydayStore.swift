@@ -98,12 +98,25 @@ final class EverydayStore {
             return
         }
         let repo = LifeRepository(client: client)
+        let doneBefore = todaysDoneTypes
         let since = LifeCoding.dayString(Date().addingTimeInterval(-60 * 86_400))
         // A failed fetch (offline) keeps what's shown instead of blanking it; it also keeps
         // backfillYesterday from regenerating a journal entry it just couldn't load.
         if let c: [Checkin] = try? await repo.get("checkins", ["select": "id,type,mood,energy,wins,notes,date", "date": "gte.\(since)", "order": "date.desc"]), self.client === client { checkins = c }
         if let j: [JournalEntry] = try? await repo.get("journal_entries", ["select": "id,date,content,source", "order": "date.desc", "limit": "90"]), self.client === client { journal = j }
         review = Self.cachedReview()
+        // A check-in saved here, from the Watch or the connector: today's alert for it is no longer needed.
+        if todaysDoneTypes != doneBefore, let last = Self.lastSchedule {
+            await Self.scheduleNotifications(settings: last.settings, checkins: last.checkins, review: last.review)
+        }
+    }
+
+    /// Check-in types already done for today ("morning", "evening").
+    /// By calendar day (not `checkin(type:)`, which reads last night's evening check-in until 4 AM): it decides
+    /// whether today's alerts are still needed.
+    var todaysDoneTypes: Set<String> {
+        let today = LifeCoding.dayString(Date())
+        return Set(checkins.filter { $0.date == today }.map(\.type))
     }
 
     // MARK: Check-ins
@@ -144,11 +157,7 @@ final class EverydayStore {
             lastError = "Couldn't save your check-in. Check your connection."
             return false
         }
-        await reload()
-        // Today's alert for this check-in is no longer needed, nor its banner.
-        if let last = Self.lastSchedule {
-            await Self.scheduleNotifications(settings: last.settings, checkins: last.checkins, review: last.review)
-        }
+        await reload()   // also reschedules check-in alerts (today's for this one is no longer needed)
         await NotificationScheduler.shared.removeDelivered(prefix: "checkin.\(type)")
         return true
     }
@@ -245,7 +254,7 @@ final class EverydayStore {
                                     ("evening", settings?.checkinEveningTime, "Evening check-in")] {
             var ids: Set<String> = []
             if on, checkins, let m = QuietHours.minutes(time) {
-                let done = active?.checkin(type: type) != nil
+                let done = active?.todaysDoneTypes.contains(type) ?? false
                 for at in CheckinAlertPlan.fireDates(minutes: m, doneToday: done) {
                     let id = CheckinAlertPlan.id(type: type, at: at)
                     ids.insert(id)
