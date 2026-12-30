@@ -265,6 +265,19 @@ struct ConcertNowPlayingBar: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(player.isPlaying ? "Pause" : "Play") preview of \(np.title) by \(np.artist)")
+                if !player.upNext.isEmpty {
+                    // "Play all": skip to the next song.
+                    Button {
+                        player.playNext()
+                    } label: {
+                        Image(systemName: "forward.fill")
+                            .font(DS.Typo.secondary.weight(.semibold))
+                            .frame(width: DS.Layout.minTouch, height: DS.Layout.minTouch)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Next song, \(player.upNext.first?.title ?? "")")
+                }
                 Button {
                     player.stop()
                 } label: {
