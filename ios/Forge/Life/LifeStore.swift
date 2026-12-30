@@ -346,6 +346,12 @@ final class LifeStore {
             items[i].completedAt = done ? Date() : nil
             if done { items[i].progress = 100 }
         }
+        // A milestone: its goal's progress moves right away too (the database trigger confirms it on reload).
+        if let pid = item.parentId, let pi = items.firstIndex(where: { $0.id == pid }) {
+            let kids = items.filter { $0.parentId == pid }
+            let updated = GoalRollup.parent(items[pi], children: kids)
+            items[pi] = updated
+        }
         await perform { try await $0.setItemDone(item.id, done: done) }
         await reload(["items"])
     }

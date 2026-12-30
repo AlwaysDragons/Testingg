@@ -6,8 +6,11 @@ struct SearchView: View {
     @Environment(LifeStore.self) private var store
     @Environment(ChatStore.self) private var chat
     @Environment(AreaLock.self) private var areaLock
+    @Environment(AdminStore.self) private var admin
     @State private var query = ""
     @State private var filter: String?
+    /// Sections showing every row (else the top 8).
+    @State private var expanded: Set<String> = []
     @State private var searching = false   // opens with the keyboard up
     /// Search field was shown once (so Cancel can mean "close Search").
     @State private var didActivate = false
@@ -24,13 +27,24 @@ struct SearchView: View {
         recentsRaw = ([q] + recents.filter { $0.caseInsensitiveCompare(q) != .orderedSame }).prefix(6).joined(separator: "\n")
     }
 
-    /// Results minus anything in a Face ID-locked area.
-    private var results: [SearchResult] {
+    /// On-device matches (instant, offline too) merged with the server's, ranked, minus anything in a
+    /// Face ID-locked area.
+    private func rankedResults() -> [GlobalSearch.Ranked] {
+        guard query.count >= 2 else { return [] }
+        let concerts = ConcertsStore.shared.hasLoaded ? ConcertsStore.shared.concerts : []
+        let local = GlobalSearch.local(query, items: store.items, reminders: store.reminders, people: admin.people,
+                                       documents: admin.documents, concerts: concerts)
+        // While a new query runs, rows from the previous one stay only if they still match.
+        let server = smart.resultsQuery == query.trimmingCharacters(in: .whitespacesAndNewlines) ? smart.results
+            : smart.results.filter { GlobalSearch.score(title: $0.title ?? "", other: $0.snippet ?? "", query: query) != nil }
+        let all = GlobalSearch.merged(server: server, local: local, query: query)
         let locked = Set(store.areas.filter { !areaLock.isOpen($0) }.map(\.id))
-        return locked.isEmpty ? smart.results : smart.results.filter { $0.areaId.map { !locked.contains($0) } ?? true }
+        return locked.isEmpty ? all : all.filter { $0.result.areaId.map { !locked.contains($0) } ?? true }
     }
 
     var body: some View {
+        let ranked = rankedResults()
+        let results = ranked.map(\.result)
         List {
             if query.count < 2 {
                 if !recents.isEmpty {
@@ -45,7 +59,7 @@ struct SearchView: View {
                 }
                 Section {
                     EmptyState(symbol: "magnifyingglass", title: "Search everything",
-                               message: "Tasks, reminders, logs, workouts, people and documents. For questions like \"when did I last deadlift 200?\", ask the assistant.",
+                               message: "Tasks, reminders, logs, workouts, people, documents and concerts. For questions like \"when did I last deadlift 200?\", ask the assistant.",
                                actionTitle: "Ask the assistant") { chat.open() }
                 }
                 .listRowBackground(DS.Palette.surface)
@@ -61,7 +75,8 @@ struct SearchView: View {
                 }
                 .listRowBackground(DS.Palette.surface)
             }
-            let types = Array(Set(results.map(\.type))).sorted()
+            let sections = GlobalSearch.sections(ranked)
+            let types = sections.map(\.type)
             if query.count >= 2, types.count > 1 {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: DS.Space.s) {
@@ -72,13 +87,17 @@ struct SearchView: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets(top: 0, leading: DS.Space.m, bottom: 0, trailing: DS.Space.m))
             }
-            // Results from an earlier search stay in the store; don't show them under the empty state.
-            let shown = query.count < 2 ? [] : results.filter { filter == nil || $0.type == filter }
-            let grouped = Dictionary(grouping: shown, by: \.type)
-            ForEach(grouped.keys.sorted(), id: \.self) { type in
+            // Best section first, best row first; a long section shows its top 8 until "Show all".
+            let shown = query.count < 2 ? [] : sections.filter { filter == nil || $0.type == filter }
+            ForEach(shown, id: \.type) { section in
                 Section {
-                    ForEach(grouped[type] ?? [], id: \.rowId) { r in row(r) }
-                } header: { SectionHeader(title: label(type)) }
+                    let limit = filter == nil && !expanded.contains(section.type) ? 8 : Int.max
+                    ForEach(section.results.prefix(limit), id: \.rowId) { r in row(r) }
+                    if section.results.count > limit {
+                        Button("Show all \(section.results.count)") { expanded.insert(section.type) }
+                            .font(DS.Typo.caption)
+                    }
+                } header: { SectionHeader(title: label(section.type)) }
                 .listRowBackground(DS.Palette.surface)
             }
             LawnBrosSearchSection(query: query)   // Lawn Bros jobs, customers, leads (only when signed in)
@@ -104,6 +123,7 @@ struct SearchView: View {
             try? await Task.sleep(nanoseconds: 250_000_000)   // debounce typing
             guard !Task.isCancelled else { return }
             filter = nil
+            expanded = []
             await smart.search(query)
         }
         .onSubmit(of: .search) { remember(query) }
@@ -134,19 +154,34 @@ struct SearchView: View {
         } else if r.type == "person" {
             NavigationLink { PersonDetailView(personId: r.id) } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
                 .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
+        } else if let destination = Self.destination(r.type) {
+            // Documents, journal, captures and concerts open their screen (they used to be dead rows).
+            NavigationLink { destination } label: { ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type)) }
+                .simultaneousGesture(TapGesture().onEnded { remember(query); onScreen = false })
         } else {
             ListRow(title: r.title ?? "", subtitle: subtitle.nilIfEmpty, symbol: symbol(r.type))
         }
     }
 
+    /// The screen a result type lives on, when it has one.
+    private static func destination(_ type: String) -> AnyView? {
+        switch type {
+        case "document": return AnyView(DocumentsView())
+        case "journal": return AnyView(JournalView())
+        case "capture": return AnyView(InboxView())
+        case "concert": return AnyView(ConcertsView())
+        default: return nil
+        }
+    }
+
     private func label(_ type: String) -> String {
         ["item": "Items", "log": "Logs", "reminder": "Reminders", "journal": "Journal", "capture": "Captures", "workout": "Workouts",
-         "exercise": "Exercises", "person": "People", "document": "Documents", "subscription": "Subscriptions"][type] ?? type.capitalizedFirst
+         "exercise": "Exercises", "person": "People", "document": "Documents", "subscription": "Subscriptions", "concert": "Concerts"][type] ?? type.capitalizedFirst
     }
 
     private func symbol(_ type: String) -> String {
         ["item": "circle", "log": "text.alignleft", "reminder": "bell", "journal": "book", "capture": "tray", "workout": "dumbbell",
-         "exercise": "figure.strengthtraining.traditional", "person": "person", "document": "doc", "subscription": "creditcard"][type] ?? "circle"
+         "exercise": "figure.strengthtraining.traditional", "person": "person", "document": "doc", "subscription": "creditcard", "concert": "music.mic"][type] ?? "circle"
     }
 }
 

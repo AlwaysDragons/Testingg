@@ -144,8 +144,18 @@ struct ConcertArtistView: View {
     // MARK: Top songs
 
     @ViewBuilder private func songsSection(_ profile: ArtistProfile?) -> some View {
+        let queue = ConcertQueuedPreview.queue(Array((profile?.tracks ?? []).prefix(10)), artist: artist)
+        let artistKey = ConcertText.key(artist)
+        let playingAll = player.queueArtist == artistKey && player.nowPlaying != nil
         VStack(alignment: .leading, spacing: DS.Space.s) {
-            SectionHeader(title: "Top songs")
+            if queue.count > 1 {
+                // Play the top songs one after another (the now-playing bar can skip).
+                SectionHeader(title: "Top songs", actionTitle: playingAll ? "Stop" : "Play all") {
+                    if playingAll { player.stop() } else { DS.Haptics.tap(); player.playAll(queue, artistKey: artistKey) }
+                }
+            } else {
+                SectionHeader(title: "Top songs")
+            }
             if let profile, !profile.tracks.isEmpty {
                 VStack(spacing: 0) {
                     ForEach(Array(profile.tracks.prefix(10).enumerated()), id: \.element.id) { i, t in

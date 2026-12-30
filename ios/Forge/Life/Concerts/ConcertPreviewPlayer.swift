@@ -29,11 +29,17 @@ final class ConcertPreviewPlayer {
     private(set) var loadingKey: String?
     /// Songs whose preview link didn't play (expired or gone); their chip offers Spotify / YouTube Music instead.
     private(set) var failed: Set<String> = []
+    /// "Play all" on an artist page: the songs after the current one, played in turn.
+    private(set) var upNext: [ConcertQueuedPreview] = []
+    /// The artist key whose "Play all" is running (nil when a single song plays).
+    private(set) var queueArtist: String?
 
     @ObservationIgnored private var player: AVPlayer?
     @ObservationIgnored private var timeObserver: Any?
     @ObservationIgnored private var endObserver: NSObjectProtocol?
     @ObservationIgnored private var statusObservation: NSKeyValueObservation?
+    /// Keeps `isPlaying` true to the player when something else pauses it (a call, headphones unplugged, Siri).
+    @ObservationIgnored private var rateObservation: NSKeyValueObservation?
     @ObservationIgnored private var screens: Set<UUID> = []
     @ObservationIgnored private var sessionActive = false
 
@@ -59,7 +65,30 @@ final class ConcertPreviewPlayer {
             togglePlayPause()
             return
         }
+        stop()   // a song tapped by hand ends any "Play all"
+        start(key: key, url: url, artist: artist, title: title, artworkURL: artworkURL)
+    }
+
+    /// "Play all": the first playable song now, the rest one after another (skipping any that fail).
+    func playAll(_ queue: [ConcertQueuedPreview], artistKey: String) {
+        guard let first = queue.first else { return }
         stop()
+        upNext = Array(queue.dropFirst())
+        queueArtist = artistKey
+        start(key: first.key, url: first.url, artist: first.artist, title: first.title, artworkURL: first.artworkURL)
+    }
+
+    /// Next song in "Play all" (also the now-playing bar's skip button); stops at the end of the list.
+    func playNext() {
+        guard let next = upNext.first else { stop(); return }
+        let rest = Array(upNext.dropFirst()), artistKey = queueArtist
+        teardown()
+        upNext = rest
+        queueArtist = artistKey
+        start(key: next.key, url: next.url, artist: next.artist, title: next.title, artworkURL: next.artworkURL)
+    }
+
+    private func start(key: String, url: URL, artist: String, title: String, artworkURL: String?) {
         activateSession()
         let item = AVPlayerItem(url: url)
         let p = AVPlayer(playerItem: item)
@@ -79,15 +108,35 @@ final class ConcertPreviewPlayer {
             }
         }
         endObserver = NotificationCenter.default.addObserver(forName: .AVPlayerItemDidPlayToEndTime, object: item, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.stop() }
+            Task { @MainActor [weak self] in
+                guard let self, self.currentKey == key else { return }
+                if self.upNext.isEmpty { self.stop() } else { self.playNext() }
+            }
         }
         // An expired or missing preview link fails here; the chip then offers the music apps instead.
         statusObservation = item.observe(\.status, options: [.new]) { [weak self] item, _ in
             guard item.status == .failed else { return }
             Task { @MainActor [weak self] in self?.playbackFailed(key) }
         }
+        rateObservation = p.observe(\.timeControlStatus, options: [.new]) { [weak self] player, _ in
+            let paused = player.timeControlStatus == .paused
+            Task { @MainActor [weak self] in self?.pausedOutside(key, paused: paused) }
+        }
         p.play()
         isPlaying = true
+    }
+
+    /// The player stopped on its own (interruption, route change): the buttons show Play again and the
+    /// audio session is handed back. Our own pause already set this, so it's a no-op then.
+    private func pausedOutside(_ key: String, paused: Bool) {
+        guard currentKey == key, paused, isPlaying, let item = player?.currentItem else { return }
+        // Still loading the first bytes reads as paused on some iOS versions; only count it once it has started.
+        let at = item.currentTime().seconds, length = item.duration.seconds
+        guard at > 0.1 else { return }
+        // Reaching the end also reads as paused: the end handler plays the next song or stops (no session flip in between).
+        if length.isFinite, length > 0, at >= length - 0.3 { return }
+        isPlaying = false
+        deactivateSession()
     }
 
     /// The now-playing bar's button.
@@ -105,12 +154,22 @@ final class ConcertPreviewPlayer {
     }
 
     func stop() {
+        teardown()
+        deactivateSession()
+    }
+
+    /// Ends the current song and clears "Play all" (the audio session is left to the caller).
+    private func teardown() {
+        upNext = []
+        queueArtist = nil
         if let timeObserver, let player { player.removeTimeObserver(timeObserver) }
         timeObserver = nil
         if let endObserver { NotificationCenter.default.removeObserver(endObserver) }
         endObserver = nil
         statusObservation?.invalidate()
         statusObservation = nil
+        rateObservation?.invalidate()
+        rateObservation = nil
         player?.pause()
         player = nil
         currentKey = nil
@@ -118,13 +177,13 @@ final class ConcertPreviewPlayer {
         isPlaying = false
         progress = 0
         loadingKey = nil
-        deactivateSession()
     }
 
     private func playbackFailed(_ key: String) {
         guard currentKey == key else { return }
-        stop()
         failed.insert(key)
+        // In "Play all" a dead link is skipped; a single song just stops.
+        if upNext.isEmpty { stop() } else { playNext() }
     }
 
     // MARK: Leaving the Concerts screens

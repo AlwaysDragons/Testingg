@@ -248,3 +248,28 @@ final class ConcertMusicTests: XCTestCase {
         }
     }
 }
+
+/// "Play all" on an artist page: only songs with a working preview, in order, with the player's keys.
+final class ConcertPlayAllTests: XCTestCase {
+    func testQueueSkipsMissingAndExpiredPreviews() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        let expired = "https://cdnt-preview.dzcdn.net/a.mp3?hdnea=exp=\(Int(now.timeIntervalSince1970) - 60)~acl=x"
+        let fresh = "https://cdnt-preview.dzcdn.net/b.mp3?hdnea=exp=\(Int(now.timeIntervalSince1970) + 3600)~acl=x"
+        let tracks = [
+            ArtistTrack(id: "1", title: "One", previewURL: fresh),
+            ArtistTrack(id: "2", title: "Two", previewURL: nil),
+            ArtistTrack(id: "3", title: "Three", previewURL: expired),
+            ArtistTrack(id: "4", title: "Four", previewURL: "https://audio-ssl.itunes.apple.com/four.m4a"),
+            ArtistTrack(id: "5", title: "Five", previewURL: "http://insecure.example/five.mp3"),
+        ]
+        let q = ConcertQueuedPreview.queue(tracks, artist: "Hozier", now: now)
+        XCTAssertEqual(q.map(\.title), ["One", "Four"])
+        XCTAssertEqual(q.first?.key, "artist:" + ConcertText.key("Hozier") + "#1")
+    }
+
+    @MainActor
+    func testQueueKeysMatchThePlayersKeys() {
+        let t = ArtistTrack(id: "42", title: "Too Sweet", previewURL: "https://audio-ssl.itunes.apple.com/x.m4a")
+        XCTAssertEqual(ConcertQueuedPreview.queue([t], artist: "Hozier").first?.key, ConcertPreviewPlayer.key(artist: "Hozier", track: t))
+    }
+}

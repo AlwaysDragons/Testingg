@@ -528,3 +528,21 @@ enum ConcertChipMode: Equatable, Sendable {
         return lookupFailed ? .open : .play
     }
 }
+
+/// One song waiting in "Play all".
+struct ConcertQueuedPreview: Equatable, Sendable {
+    let key: String
+    let url: URL
+    let artist: String
+    let title: String
+    let artworkURL: String?
+
+    /// An artist's top songs with a working preview link, in order (expired or missing links left out).
+    static func queue(_ tracks: [ArtistTrack], artist: String, now: Date = Date()) -> [ConcertQueuedPreview] {
+        tracks.compactMap { t in
+            guard ConcertPreviewExpiry.isUsable(t.previewURL, now: now), let s = t.previewURL, let url = URL(string: s) else { return nil }
+            return ConcertQueuedPreview(key: "artist:" + ConcertText.key(artist) + "#" + t.id, url: url, artist: artist,
+                                        title: t.title, artworkURL: t.artworkURL)
+        }
+    }
+}

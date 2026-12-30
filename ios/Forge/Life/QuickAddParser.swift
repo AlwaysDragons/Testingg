@@ -49,6 +49,10 @@ struct QuickAddDraft: Equatable, Sendable {
     var measurementType: String? = nil
     var reps: Int? = nil
     var sets: Int? = nil
+    /// "every Monday", "daily": an RRULE ("FREQ=WEEKLY;BYDAY=MO") for reminders and tasks.
+    var repeatRule: String? = nil
+    /// 0 none … 3 high, from "!", "!!", "!!!", "urgent", "asap", "p1"…"p3", "high/low priority".
+    var priority: Int = 0
     /// False when the parser is guessing; the sheet then defaults to the assistant.
     var sure: Bool = true
     var raw: String = ""
@@ -68,29 +72,196 @@ enum QuickAddParser {
         if let rest = stripPrefix(raw, ["note:", "note", "journal:"]) {
             return QuickAddDraft(kind: .note, title: capitalized(rest), raw: raw)
         }
+        // Priority and repeat words come off first ("urgent", "!!", "every Monday", "daily");
+        // the rest is read as before. A text that is only those words keeps itself as the title.
+        let (unprioritized, priority) = extractPriority(raw)
+        let (afterRepeat, rule, repeatIsName) = extractRepeat(unprioritized)
+        let stripped = afterRepeat.isEmpty ? raw : afterRepeat
+        func apply(_ d: inout QuickAddDraft) {
+            d.priority = priority
+            d.repeatRule = rule?.string
+            if let rule, let at = d.date { d.date = align(at, dateOnly: d.dateOnly, to: rule, now: now, calendar: calendar) }
+        }
+
         // "todo call Sam friday": a task, due that day.
-        if let rest = stripPrefix(raw, ["todo:", "todo", "to do:", "to do", "task:", "task"]) {
+        if let rest = stripPrefix(stripped, ["todo:", "todo", "to do:", "to do", "task:", "task"]) {
             var d = QuickAddDraft(kind: .task, title: capitalized(rest), raw: raw)
             if let found = findDate(in: rest, now: now, calendar: calendar, useSystemDetector: useSystemDetector) {
                 let title = cleanTitle(removing: found.ranges, from: rest)
                 if !title.isEmpty { d.title = title }
                 d.date = found.date
                 d.dateOnly = found.dateOnly
+            } else if let rule, let day = firstListedDay(rule, now: now, calendar: calendar) {
+                d.date = day
+                d.dateOnly = true
             }
+            apply(&d)
             return d
         }
 
-        let (body, explicitReminder) = stripReminderPrefix(raw)
+        let (body, explicitReminder) = stripReminderPrefix(stripped)
         if let found = findDate(in: body, now: now, calendar: calendar, useSystemDetector: useSystemDetector) {
             let title = cleanTitle(removing: found.ranges, from: body)
-            return QuickAddDraft(kind: .reminder, title: title.isEmpty ? capitalized(body) : title,
-                                 date: found.date, dateOnly: found.dateOnly, raw: raw)
+            var d = QuickAddDraft(kind: .reminder, title: title.isEmpty ? capitalized(body) : title,
+                                  date: found.date, dateOnly: found.dateOnly, raw: raw)
+            apply(&d)
+            return d
         }
-        if explicitReminder {
+        // "daily standup" with no day or time stays a guess (it may just be a name).
+        if explicitReminder || (rule != nil && !repeatIsName) {
             // "Remind me to …" with no time: ask for one in the preview instead of guessing.
-            return QuickAddDraft(kind: .reminder, title: capitalized(body), raw: raw)
+            // "Gym every Monday" starts on the next Monday (no time: the preview offers one).
+            var d = QuickAddDraft(kind: .reminder, title: cleanTitle(removing: [], from: body), raw: raw)
+            if let rule, let day = firstListedDay(rule, now: now, calendar: calendar) {
+                d.date = day
+                d.dateOnly = true
+            }
+            apply(&d)
+            return d
+        }
+        if priority > 0 {
+            // "urgent fix the sink": clearly a to-do, just no day.
+            var d = QuickAddDraft(kind: .task, title: cleanTitle(removing: [], from: stripped), raw: raw)
+            apply(&d)
+            return d
         }
         return QuickAddDraft(kind: .assistant, title: capitalized(raw), sure: false, raw: raw)
+    }
+
+    /// The Reminders screen's quick add: always a reminder. Reads a day/time and repeat from the text
+    /// ("call Sam friday 5pm", "trash out every tuesday"); `date` stays nil when none was typed.
+    static func reminderDraft(_ text: String, now: Date = Date(), calendar: Calendar = .current, useSystemDetector: Bool = true) -> QuickAddDraft? {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else { return nil }
+        let (afterRepeat, rule, repeatIsName) = extractRepeat(raw)
+        let (body, _) = stripReminderPrefix(afterRepeat.isEmpty ? raw : afterRepeat)
+        var d = QuickAddDraft(kind: .reminder, title: capitalized(body), raw: raw)
+        if let found = findDate(in: body, now: now, calendar: calendar, useSystemDetector: useSystemDetector) {
+            let title = cleanTitle(removing: found.ranges, from: body)
+            if !title.isEmpty { d.title = title }
+            d.date = found.date
+            d.dateOnly = found.dateOnly
+        } else if let rule, !repeatIsName, let day = firstListedDay(rule, now: now, calendar: calendar) {
+            d.date = day
+            d.dateOnly = true
+        }
+        if let rule, !repeatIsName || d.date != nil {
+            d.repeatRule = rule.string
+            if let at = d.date { d.date = align(at, dateOnly: d.dateOnly, to: rule, now: now, calendar: calendar) }
+        }
+        return d
+    }
+
+    // MARK: Priority and repeat
+
+    /// Removes priority words and returns the level: "!!!", "urgent", "asap", "p1", "high priority" → 3;
+    /// "!!", "p2", "medium priority" → 2; "!", "p3", "low priority" → 1. Only standalone words count
+    /// ("Call mom!" keeps its "!" and has no priority).
+    static func extractPriority(_ s: String) -> (String, Int) {
+        let patterns: [(String, Int)] = [
+            (#"(?:^|\s)!!!(?=\s|$)"#, 3), (#"(?:^|\s)!!(?=\s|$)"#, 2), (#"(?:^|\s)!(?=\s|$)"#, 1),
+            (#"\b(?:high|top)\s+priority\b|\b(?:urgent|urgently|asap)\b|\(?\bp1\b\)?"#, 3),
+            (#"\b(?:medium|normal)\s+priority\b|\(?\bp2\b\)?"#, 2),
+            (#"\blow\s+priority\b|\(?\bp3\b\)?"#, 1),
+        ]
+        for (pattern, level) in patterns {
+            if case let (_, r)? = matchWithRange(pattern, s) {
+                return (cleanTitle(removing: [r], from: s, capitalize: false), level)
+            }
+        }
+        return (s, 0)
+    }
+
+    private static let dayNames = #"(?:mon|tue|tues|wed|thu|thur|thurs|fri|sat|sun)(?:day|nesday|sday|rsday|urday|day)?s?"#
+
+    /// Removes a repeat phrase and returns its rule: "every day", "daily", "every weekday", "every other week",
+    /// "every 3 days", "every Monday and Thursday", "on Mondays", "monthly", "every year". "daily standup"
+    /// keeps "daily" in the title (it's part of the name); "pay rent monthly" drops it.
+    /// The Bool is true when the word was kept as part of the name.
+    static func extractRepeat(_ s: String) -> (String, SimpleRRule?, Bool) {
+        // "every Mon, Wed and Fri", "each tuesday", "on Mondays", "Tuesdays and Thursdays"
+        let list = dayNames + #"(?:\s*(?:,|and|&|\+|/)\s*(?:and\s+)?"# + dayNames + ")*"
+        if case let (m, r)? = matchWithRange(#"\b(?:every|each)\s+("# + list + #")\b"#, s) ?? matchWithRange(#"\b(?:on\s+)?((?:mon|tues|wednes|thurs|fri|satur|sun)days"# + #"(?:\s*(?:,|and|&|\+|/)\s*(?:and\s+)?"# + dayNames + ")*)" + #"\b"#, s),
+           let days = m[1].map(weekdayNumbers), !days.isEmpty {
+            return (cleanTitle(removing: [r], from: s, capitalize: false), SimpleRRule(freq: .weekly, byDay: days), false)
+        }
+        // "every morning" / "every night": daily at that part of the day (9 AM, 3 PM, 6 PM, 8 PM).
+        if case let (m, r)? = matchWithRange(#"\b(?:every|each)\s+(morning|afternoon|evening|night)\b"#, s), let part = m[1]?.lowercased() {
+            var t = s
+            t.replaceSubrange(r, with: ["morning": "at 9am", "afternoon": "at 3pm", "evening": "at 6pm"][part] ?? "at 8pm")
+            return (t, SimpleRRule(freq: .daily), false)
+        }
+        if case let (m, r)? = matchWithRange(#"\b(?:every|each)\s+(other\s+|\d{1,2}\s+)?(day|weekday|weekend|week|fortnight|month|year)s?\b"#, s),
+           let unit = m[2]?.lowercased() {
+            let n = m[1].map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.flatMap { $0 == "other" ? 2 : Int($0) } ?? 1
+            let rule: SimpleRRule?
+            switch unit {
+            case "day": rule = SimpleRRule(freq: .daily, interval: max(1, n))
+            case "weekday": rule = SimpleRRule(freq: .weekly, byDay: [2, 3, 4, 5, 6])
+            case "weekend": rule = SimpleRRule(freq: .weekly, byDay: [1, 7])
+            case "week": rule = SimpleRRule(freq: .weekly, interval: max(1, n))
+            case "fortnight": rule = SimpleRRule(freq: .weekly, interval: 2)
+            case "month": rule = SimpleRRule(freq: .monthly, interval: max(1, n))
+            case "year": rule = SimpleRRule(freq: .yearly, interval: max(1, n))
+            default: rule = nil
+            }
+            if let rule { return (cleanTitle(removing: [r], from: s, capitalize: false), rule, false) }
+        }
+        if case let (m, r)? = matchWithRange(#"\b(daily|nightly|weekdays|weekly|biweekly|fortnightly|monthly|yearly|annually)\b"#, s),
+           let w = m[1]?.lowercased() {
+            let rule: SimpleRRule
+            switch w {
+            case "daily", "nightly": rule = SimpleRRule(freq: .daily)
+            case "weekdays": rule = SimpleRRule(freq: .weekly, byDay: [2, 3, 4, 5, 6])
+            case "weekly": rule = SimpleRRule(freq: .weekly)
+            case "biweekly", "fortnightly": rule = SimpleRRule(freq: .weekly, interval: 2)
+            case "monthly": rule = SimpleRRule(freq: .monthly)
+            default: rule = SimpleRRule(freq: .yearly)
+            }
+            // Followed by a word ("daily standup", "weekly review"): it's part of the name, keep it.
+            let after = s[r.upperBound...].trimmingCharacters(in: .whitespaces)
+            let keep = after.first.map { $0.isLetter } ?? false
+            return (keep ? s : cleanTitle(removing: [r], from: s, capitalize: false), rule, keep)
+        }
+        return (s, nil, false)
+    }
+
+    /// "mon, wed and fridays" → [2, 4, 6].
+    static func weekdayNumbers(_ text: String) -> [Int] {
+        let words = text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)
+        var out = Set<Int>()
+        for w in words where w != "and" {
+            let base = w.hasSuffix("s") && w.count > 3 ? String(w.dropLast()) : w
+            if let n = weekdays[base] ?? weekdays[String(base.prefix(3))] { out.insert(n) }
+        }
+        return out.sorted()
+    }
+
+    /// The first day on or after today that a weekly-by-day rule lists (date-only), else nil.
+    static func firstListedDay(_ rule: SimpleRRule, now: Date, calendar: Calendar) -> Date? {
+        guard rule.freq == .weekly, !rule.byDay.isEmpty else { return nil }
+        let today = calendar.startOfDay(for: now)
+        for offset in 0..<7 {
+            guard let d = calendar.date(byAdding: .day, value: offset, to: today) else { continue }
+            if rule.byDay.contains(calendar.component(.weekday, from: d)) { return ReminderDates.dateOnly(d, calendar: calendar) }
+        }
+        return nil
+    }
+
+    /// Moves a first occurrence onto a day the rule lists ("every Monday at 7" typed on a Wednesday → next Monday 7 AM).
+    static func align(_ date: Date, dateOnly: Bool, to rule: SimpleRRule, now: Date, calendar: Calendar) -> Date {
+        guard rule.freq == .weekly, !rule.byDay.isEmpty else { return date }
+        let today = calendar.startOfDay(for: now)
+        var d = date
+        for _ in 0..<15 {
+            let ahead = dateOnly ? calendar.startOfDay(for: d) >= today : d > now
+            if ahead, rule.byDay.contains(calendar.component(.weekday, from: d)) {
+                return dateOnly ? ReminderDates.dateOnly(d, calendar: calendar) : ReminderDates.keepTimed(d, calendar: calendar)
+            }
+            guard let next = calendar.date(byAdding: .day, value: 1, to: d) else { break }
+            d = next
+        }
+        return date
     }
 
     // MARK: Expense
@@ -205,22 +376,35 @@ enum QuickAddParser {
         var ranges: [Range<String.Index>] = []
         let today = calendar.startOfDay(for: now)
 
-        // Relative: "in 20 minutes", "in 2 hours", "in 3 days", "in 2 weeks".
-        // "an hour" / "a week" count as 1.
-        if case let (m, r)? = matchWithRange(#"\bin\s+(\d{1,3}|an?)\s+(minutes?|mins?|hours?|hrs?|days?|weeks?)\b"#, s), let n = m[1].flatMap({ (t: String) -> Int? in Int(t) ?? (t.lowercased().hasPrefix("a") ? 1 : nil) }), let u = m[2]?.lowercased() {
-            if u.hasPrefix("min") || u.hasPrefix("h") {
-                let secs = Double(n) * (u.hasPrefix("min") ? 60 : 3600)
+        // Relative: "in 20 minutes", "in 2 hours", "in 3 days", "in 2 weeks", "in 3 months", "in 30m", "in 2h".
+        // "an hour" / "a week" count as 1; "in half an hour" is 30 minutes.
+        if case let (_, r)? = matchWithRange(#"\bin\s+half\s+an?\s+hour\b"#, s) {
+            return FoundDate(date: ReminderDates.keepTimed(now.addingTimeInterval(30 * 60), calendar: calendar), dateOnly: false, ranges: [r])
+        }
+        if case let (m, r)? = matchWithRange(#"\bin\s+(?:(\d{1,3})\s*|(an?)\s+)(minutes?|mins?|m|hours?|hrs?|hr|h|days?|weeks?|wks?|months?|mos?)\b"#, s),
+           let n = m[1].flatMap({ Int($0) }) ?? (m[2] != nil ? 1 : nil), n > 0, let u = m[3]?.lowercased() {
+            let minutes = u == "m" || u.hasPrefix("min")
+            if minutes || u.hasPrefix("h") {
+                let secs = Double(n) * (minutes ? 60 : 3600)
                 return FoundDate(date: ReminderDates.keepTimed(now.addingTimeInterval(secs), calendar: calendar), dateOnly: false, ranges: [r])
             }
-            let days = u.hasPrefix("w") ? n * 7 : n
-            guard let d = calendar.date(byAdding: .day, value: days, to: today) else { return nil }
+            let target: Date?
+            if u.hasPrefix("mo") {
+                target = calendar.date(byAdding: .month, value: n, to: today)
+            } else {
+                target = calendar.date(byAdding: .day, value: u.hasPrefix("w") ? n * 7 : n, to: today)
+            }
+            guard let d = target else { return nil }
             ranges.append(r)
             return finish(day: d, explicitDay: true, in: s, ranges: ranges, now: now, calendar: calendar)
         }
 
         var day: Date?
         var tonight = false
-        if case let (m, r)? = matchWithRange(#"\b(today|tonight|tomorrow|tmrw|tmr|tmw|tomorow|tommorow|tommorrow|2moro|2morrow)\b"#, s), let w = m[1]?.lowercased() {
+        if case let (_, r)? = matchWithRange(#"\b(?:the\s+)?day\s+after\s+(?:tomorrow|tmrw|tmr|tmw)\b"#, s) {
+            day = calendar.date(byAdding: .day, value: 2, to: today)
+            ranges.append(r)
+        } else if case let (m, r)? = matchWithRange(#"\b(today|tonight|tomorrow|tmrw|tmr|tmw|tomorow|tommorow|tommorrow|2moro|2morrow)\b"#, s), let w = m[1]?.lowercased() {
             day = w == "today" || w == "tonight" ? today : calendar.date(byAdding: .day, value: 1, to: today)
             tonight = w == "tonight"
             ranges.append(r)
@@ -246,9 +430,27 @@ enum QuickAddParser {
                   let mon = m[1].flatMap({ months.firstIndex(of: String($0.lowercased().prefix(3))) }), let dd = m[2].flatMap({ Int($0) }) {
             day = upcoming(month: mon + 1, day: dd, today: today, calendar: calendar)
             if day != nil { ranges.append(r) }
+        } else if case let (m, r)? = matchWithRange(#"\b(\d{1,2})(?:st|nd|rd|th)?\s+(?:of\s+)?(january|february|march|april|may|june|july|august|september|october|november|december|jan|feb|mar|apr|jun|jul|aug|sept|sep|oct|nov|dec)\b\.?"#, s),
+                  let dd = m[1].flatMap({ Int($0) }), let mon = m[2].flatMap({ months.firstIndex(of: String($0.lowercased().prefix(3))) }) {
+            // "28 Dec", "3rd of March"
+            day = upcoming(month: mon + 1, day: dd, today: today, calendar: calendar)
+            if day != nil { ranges.append(r) }
         } else if case let (m, r)? = matchWithRange(#"\b(?:on\s+)?(\d{1,2})/(\d{1,2})\b"#, s),
                   let mm = m[1].flatMap({ Int($0) }), let dd = m[2].flatMap({ Int($0) }) {
             day = upcoming(month: mm, day: dd, today: today, calendar: calendar)
+            if day != nil { ranges.append(r) }
+        } else if case let (m, r)? = matchWithRange(#"\b(?:(next|this)\s+month|end\s+of\s+(?:the\s+)?month)\b"#, s) {
+            // "next month" → same day next month; "end of the month" / "this month" → its last day.
+            if m[1]?.lowercased() == "next" {
+                day = calendar.date(byAdding: .month, value: 1, to: today)
+            } else if let interval = calendar.dateInterval(of: .month, for: today) {
+                day = calendar.date(byAdding: .day, value: -1, to: interval.end).map { calendar.startOfDay(for: $0) }
+            }
+            if day != nil { ranges.append(r) }
+        } else if case let (m, r)? = matchWithRange(#"\b(?:on\s+)?the\s+(\d{1,2})(?:st|nd|rd|th)\b"#, s),
+                  let dd = m[1].flatMap({ Int($0) }) {
+            // "on the 15th": this month's if still ahead, else next month's.
+            day = upcomingDayOfMonth(dd, today: today, calendar: calendar)
             if day != nil { ranges.append(r) }
         }
 
@@ -306,6 +508,9 @@ enum QuickAddParser {
            let h = m[1].flatMap({ Int($0) }), h < 24 {
             return ((guessHour(h), 0), r)
         }
+        if case let (_, r)? = matchWithRange(#"\b(?:by\s+)?(?:eod|end\s+of\s+(?:the\s+)?day)\b"#, s) {
+            return ((17, 0), r)   // "by end of day": 5 PM
+        }
         if case let (m, r)? = matchWithRange(#"\b(?:at\s+)?(noon|midday|midnight)\b"#, s) {
             return ((m[1]?.lowercased() == "midnight" ? 0 : 12, 0), r)
         }
@@ -330,6 +535,20 @@ enum QuickAddParser {
         return h <= 7 ? h + 12 : h
     }
 
+    /// The next date (today included) whose day of the month is `day`, skipping months without it.
+    private static func upcomingDayOfMonth(_ day: Int, today: Date, calendar: Calendar) -> Date? {
+        guard (1...31).contains(day) else { return nil }
+        var comps = calendar.dateComponents([.year, .month], from: today)
+        for _ in 0..<13 {
+            comps.day = day
+            if let d = calendar.date(from: comps), calendar.component(.day, from: d) == day, d >= today { return d }
+            comps.day = 1
+            guard let first = calendar.date(from: comps), let next = calendar.date(byAdding: .month, value: 1, to: first) else { return nil }
+            comps = calendar.dateComponents([.year, .month], from: next)
+        }
+        return nil
+    }
+
     private static func upcoming(month: Int, day: Int, today: Date, calendar: Calendar) -> Date? {
         guard (1...12).contains(month), (1...31).contains(day) else { return nil }
         let year = calendar.component(.year, from: today)
@@ -341,7 +560,7 @@ enum QuickAddParser {
 
     /// Last resort for other phrasings ("Dec 28th, 2027 at 3"): Foundation's detector (device time zone).
     private static func detect(_ s: String, calendar: Calendar) -> FoundDate? {
-        guard let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue) else { return nil }
+        guard let detector = QuickAddRegexCache.shared.dateDetector else { return nil }
         let ns = s as NSString
         guard let result = detector.firstMatch(in: s, options: [], range: NSRange(location: 0, length: ns.length)),
               let date = result.date, let r = Range(result.range, in: s) else { return nil }
@@ -357,6 +576,49 @@ enum QuickAddParser {
     static func whenLabel(_ date: Date, dateOnly: Bool, calendar: Calendar = .current) -> String {
         let day = FormatterCache.posix("EEEE, MMM d", calendar: calendar).string(from: date)
         return dateOnly ? day : day + " at " + ReminderDates.clock(date, calendar: calendar)
+    }
+
+    struct QuickTime: Equatable, Sendable {
+        let label: String
+        let date: Date
+    }
+
+    /// One-tap times for a reminder typed without one: in an hour, this evening / tonight (while still ahead),
+    /// tomorrow morning and next Monday morning. Minutes rounded up to the next 5.
+    static func quickTimes(now: Date = Date(), calendar: Calendar = .current) -> [QuickTime] {
+        var out: [QuickTime] = []
+        let hour = now.addingTimeInterval(3600)
+        let minute = calendar.component(.minute, from: hour)
+        let rounded = calendar.date(byAdding: .minute, value: (5 - minute % 5) % 5, to: hour) ?? hour
+        let inAnHour = calendar.date(from: calendar.dateComponents([.year, .month, .day, .hour, .minute], from: rounded)) ?? rounded
+        out.append(QuickTime(label: "In 1 hour", date: ReminderDates.keepTimed(inAnHour, calendar: calendar)))
+        let today = calendar.startOfDay(for: now)
+        if let evening = calendar.date(bySettingHour: 18, minute: 0, second: 0, of: today), evening > inAnHour {
+            out.append(QuickTime(label: "This evening", date: evening))
+        } else if let night = calendar.date(bySettingHour: 20, minute: 0, second: 0, of: today), night > inAnHour {
+            out.append(QuickTime(label: "Tonight", date: night))
+        }
+        if let tomorrow = calendar.date(byAdding: .day, value: 1, to: today),
+           let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: tomorrow) {
+            out.append(QuickTime(label: "Tomorrow 9 AM", date: morning))
+        }
+        let weekday = calendar.component(.weekday, from: today)
+        let ahead = (2 - weekday + 7) % 7 == 0 ? 7 : (2 - weekday + 7) % 7
+        if ahead > 1, let monday = calendar.date(byAdding: .day, value: ahead, to: today),
+           let morning = calendar.date(bySettingHour: 9, minute: 0, second: 0, of: monday) {
+            out.append(QuickTime(label: "Monday 9 AM", date: morning))
+        }
+        return out
+    }
+
+    /// "High priority" / "Medium priority" / "Low priority", nil for none.
+    static func priorityLabel(_ p: Int) -> String? {
+        switch p {
+        case 3...: return "High priority"
+        case 2: return "Medium priority"
+        case 1: return "Low priority"
+        default: return nil
+        }
     }
 
     static func number(_ v: Double) -> String {
@@ -431,7 +693,7 @@ enum QuickAddParser {
     }
 
     /// The text without the date words, connectors left dangling ("at", "on", "by") and extra spaces.
-    static func cleanTitle(removing ranges: [Range<String.Index>], from s: String) -> String {
+    static func cleanTitle(removing ranges: [Range<String.Index>], from s: String, capitalize: Bool = true) -> String {
         // Rebuilt character by character so overlapping ranges can't misplace indices.
         var out = ""
         var i = s.startIndex
@@ -448,7 +710,7 @@ enum QuickAddParser {
         while let w = words.last, dangling.contains(w.lowercased()) { words.removeLast() }
         while let w = words.first, dangling.contains(w.lowercased()) { words.removeFirst() }
         let joined = words.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: " ,.-"))
-        return capitalized(joined)
+        return capitalize ? capitalized(joined) : joined
     }
 
     static func capitalized(_ s: String) -> String {
@@ -464,12 +726,31 @@ enum QuickAddParser {
     }
 
     private static func matchWithRange(_ pattern: String, _ s: String) -> ([String?], Range<String.Index>)? {
-        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        guard let re = QuickAddRegexCache.shared.regex(pattern) else { return nil }
         let ns = NSRange(s.startIndex..., in: s)
         guard let m = re.firstMatch(in: s, options: [], range: ns), let whole = Range(m.range, in: s) else { return nil }
         let groups: [String?] = (0..<m.numberOfRanges).map { i in
             Range(m.range(at: i), in: s).map { String(s[$0]) }
         }
         return (groups, whole)
+    }
+}
+
+/// Compiled patterns for the parser: the quick-add preview re-reads the text on every keystroke,
+/// and compiling ~30 patterns each time made typing stutter on older phones.
+final class QuickAddRegexCache: @unchecked Sendable {
+    static let shared = QuickAddRegexCache()
+    private let lock = NSLock()
+    private var compiled: [String: NSRegularExpression] = [:]
+    /// Foundation's date detector, made once (it is slow to create).
+    let dateDetector: NSDataDetector? = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.date.rawValue)
+
+    func regex(_ pattern: String) -> NSRegularExpression? {
+        lock.lock()
+        defer { lock.unlock() }
+        if let re = compiled[pattern] { return re }
+        guard let re = try? NSRegularExpression(pattern: pattern, options: [.caseInsensitive]) else { return nil }
+        compiled[pattern] = re
+        return re
     }
 }

@@ -49,7 +49,12 @@ struct RemindersView: View {
                     .accessibilityHint("Turns the alert for new reminders on or off")
                 }
             } footer: {
-                Text("Will remind: \(ReminderDates.label(ReminderDefaults.nextSlot())) if you don't pick a time. Tap a reminder to change it.")
+                // Live preview of what the typed line means ("call Sam fri 5pm", "trash out every tuesday").
+                if let d = typedDraft, let at = d.date {
+                    Text("Will remind: " + ([ReminderDates.label(at), SimpleRRule(d.repeatRule)?.label].compactMap { $0 }.joined(separator: " · ")))
+                } else {
+                    Text("Will remind: \(ReminderDates.label(ReminderDefaults.nextSlot())) unless you type a time (\"fri 5pm\", \"every monday\"). Tap a reminder to change it.")
+                }
             }
             .listRowBackground(DS.Palette.surface)
 
@@ -157,16 +162,21 @@ struct RemindersView: View {
         dismissedOffers = set.sorted().joined(separator: ",")
     }
 
+    /// The typed line read as a reminder (title, day/time, repeat), refreshed as you type.
+    private var typedDraft: QuickAddDraft? { QuickAddParser.reminderDraft(newTitle) }
+
     private func add() {
-        let title = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !title.isEmpty else { return }   // Return on an empty field shouldn't prompt for notifications
+        let typed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !typed.isEmpty else { return }   // Return on an empty field shouldn't prompt for notifications
+        let draft = QuickAddParser.reminderDraft(typed)
+        let title = draft?.title ?? typed
         newTitle = ""
         let mode = notify ? (store.settings?.defaultNotifyMode == "none" ? "app" : store.settings?.defaultNotifyMode ?? "app") : "none"
         Task {
             if mode == "app" { await NotificationScheduler.shared.requestPermission() }
-            // A quick-added reminder always has a time (12:00 AM would read as date-only).
-            let at = ReminderDates.keepTimed(ReminderDefaults.nextSlot())
-            if !(await store.createReminder(title: title, at: at, notifyMode: mode)), newTitle.isEmpty { newTitle = title }
+            // A typed day/time wins; else the next slot, always timed (12:00 AM would read as date-only).
+            let at = draft?.date ?? ReminderDates.keepTimed(ReminderDefaults.nextSlot())
+            if !(await store.createReminder(title: title, at: at, notifyMode: mode, repeatRule: draft?.repeatRule)), newTitle.isEmpty { newTitle = typed }
         }
     }
 }

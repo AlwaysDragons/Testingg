@@ -28,6 +28,8 @@ final class SmartStore {
     private(set) var insights: [Insight] = []
     private(set) var results: [SearchResult] = []
     private(set) var isSearching = false
+    /// The query `results` belong to.
+    private(set) var resultsQuery = ""
     @ObservationIgnored private var searchGeneration = 0
     private var client: SupabaseClient?
 
@@ -64,13 +66,13 @@ final class SmartStore {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         searchGeneration += 1
         let generation = searchGeneration
-        guard let client, q.count >= 2 else { results = []; isSearching = false; return }
+        guard let client, q.count >= 2 else { results = []; resultsQuery = q; isSearching = false; return }
         isSearching = true
         let found: [SearchResult]? = try? await LifeRepository(client: client).rpc("ai_search_all", ["p_query": .string(q), "p_limit": .int(50)])
         // While typing, an older query can finish last: only the newest one may set results.
         guard generation == searchGeneration else { return }
         isSearching = false
-        if let found { results = found } else if !Task.isCancelled { results = [] }
+        if let found { results = found; resultsQuery = q } else if !Task.isCancelled { results = []; resultsQuery = q }
     }
 
     // MARK: Nudges
