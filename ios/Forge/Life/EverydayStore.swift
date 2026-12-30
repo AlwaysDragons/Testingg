@@ -98,12 +98,25 @@ final class EverydayStore {
             return
         }
         let repo = LifeRepository(client: client)
+        let doneBefore = todaysDoneTypes
         let since = LifeCoding.dayString(Date().addingTimeInterval(-60 * 86_400))
         // A failed fetch (offline) keeps what's shown instead of blanking it; it also keeps
         // backfillYesterday from regenerating a journal entry it just couldn't load.
         if let c: [Checkin] = try? await repo.get("checkins", ["select": "id,type,mood,energy,wins,notes,date", "date": "gte.\(since)", "order": "date.desc"]), self.client === client { checkins = c }
         if let j: [JournalEntry] = try? await repo.get("journal_entries", ["select": "id,date,content,source", "order": "date.desc", "limit": "90"]), self.client === client { journal = j }
         review = Self.cachedReview()
+        // A check-in saved here, from the Watch or the connector: today's alert for it is no longer needed.
+        if todaysDoneTypes != doneBefore, let last = Self.lastSchedule {
+            await Self.scheduleNotifications(settings: last.settings, checkins: last.checkins, review: last.review)
+        }
+    }
+
+    /// Check-in types already done for today ("morning", "evening").
+    /// By calendar day (not `checkin(type:)`, which reads last night's evening check-in until 4 AM): it decides
+    /// whether today's alerts are still needed.
+    var todaysDoneTypes: Set<String> {
+        let today = LifeCoding.dayString(Date())
+        return Set(checkins.filter { $0.date == today }.map(\.type))
     }
 
     // MARK: Check-ins
@@ -144,8 +157,19 @@ final class EverydayStore {
             lastError = "Couldn't save your check-in. Check your connection."
             return false
         }
-        await reload()
+        await reload()   // also reschedules check-in alerts (today's for this one is no longer needed)
+        await NotificationScheduler.shared.removeDelivered(prefix: "checkin.\(type)")
         return true
+    }
+
+    /// The last arguments `scheduleNotifications` ran with, so a new check-in can reschedule its alerts.
+    private static var lastSchedule: (settings: UserSettings?, checkins: Bool, review: Bool)?
+    /// A notification tap asks for a specific check-in (the morning banner opened in the afternoon is still the morning one).
+    var requestedCheckinType: String?
+
+    func openCheckin(fromNotification id: String) {
+        requestedCheckinType = CheckinAlertPlan.type(fromNotificationId: id)
+        showCheckin = true
     }
 
     // MARK: Weekly review (cached per week)
@@ -221,16 +245,25 @@ final class EverydayStore {
     // MARK: Notifications
 
     /// Daily check-in reminders and the Sunday review, when enabled.
+    /// Check-ins are one-shot alerts for the next few days (`CheckinAlertPlan`), skipping today's once it's done.
     static func scheduleNotifications(settings: UserSettings?, checkins: Bool, review: Bool) async {
+        lastSchedule = (settings, checkins, review)
         let n = NotificationScheduler.shared
         let on = settings?.notificationsEnabled ?? false
-        for (id, time, title) in [("checkin.morning", settings?.checkinMorningTime, "Morning check-in"),
-                                  ("checkin.evening", settings?.checkinEveningTime, "Evening check-in")] {
+        for (type, time, title) in [("morning", settings?.checkinMorningTime, "Morning check-in"),
+                                    ("evening", settings?.checkinEveningTime, "Evening check-in")] {
+            var ids: Set<String> = []
             if on, checkins, let m = QuietHours.minutes(time) {
-                await n.schedule(id: id, title: title, body: "Two taps: mood and energy.", at: DateComponents(hour: m / 60, minute: m % 60), repeats: true)
-            } else {
-                n.cancel(ids: [id])
+                let done = active?.todaysDoneTypes.contains(type) ?? false
+                for at in CheckinAlertPlan.fireDates(minutes: m, doneToday: done) {
+                    let id = CheckinAlertPlan.id(type: type, at: at)
+                    ids.insert(id)
+                    let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: at)
+                    await n.schedule(id: id, title: title, body: "Two taps: mood and energy.", at: comps, repeats: false)
+                }
             }
+            // Also clears the old daily repeating "checkin.morning" alert and days that moved or were done.
+            await n.cancel(prefixes: ["checkin.\(type)"], keep: ids)
         }
         if on, review {
             await n.schedule(id: "review.weekly", title: "Weekly review", body: "See how your week went.",

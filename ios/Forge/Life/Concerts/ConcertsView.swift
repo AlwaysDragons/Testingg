@@ -13,6 +13,9 @@ struct ConcertsView: View {
     @State private var openArtist: ConcertArtistRoute?
     /// "Add to Calendar": the system editor, prefilled; you tap Add there.
     @State private var calendarDraft: ConcertDraftBox?
+    /// Right after a Yes to an upcoming show: "Add it to your calendar?" for a few seconds (one tap to the editor).
+    @State private var calendarOffer: Concert?
+    @State private var offerTimer: Task<Void, Never>?
     private var concerts: ConcertsStore { ConcertsStore.shared }
     private var player: ConcertPreviewPlayer { ConcertPreviewPlayer.shared }
     private let accent = DS.Palette.accent
@@ -86,32 +89,35 @@ struct ConcertsView: View {
             .ignoresSafeArea()
         }
         .concertsScreen()
-        .dsBottomDock(isPresented: undo.pending != nil || player.nowPlaying != nil) {
+        .dsBottomDock(isPresented: undo.pending != nil || player.nowPlaying != nil || calendarOffer != nil) {
             VStack(spacing: 0) {
+                if let c = calendarOffer { calendarOfferBar(c) }
                 WidgetUndoBar(undo: undo)
                 ConcertNowPlayingBar(accent: accent)
             }
         }
         .animation(DS.Motion.spring, value: undo.pending?.id)
         .animation(DS.Motion.spring, value: player.nowPlaying)
+        .animation(DS.Motion.spring, value: calendarOffer?.id)
+        .onDisappear { offerTimer?.cancel(); calendarOffer = nil }
         .animation(DS.Motion.spring, value: rows.map(\.id))
     }
 
     private func row(_ c: Concert) -> some View {
         ConcertRow(concert: c, accent: accent,
-                   decide: { ConcertDecisions.decide(c, $0, undo: undo) },
+                   decide: { decide(c, $0) },
                    openArtist: { openArtist = ConcertArtistRoute(artist: c.artist) })
             .listRowBackground(c.recommended && c.decision == .pending
                                ? AnyView(DS.Palette.surface.overlay(accent.opacity(0.08)))
                                : AnyView(DS.Palette.surface))
             .swipeActions(edge: .leading, allowsFullSwipe: true) {
                 if c.decision != .yes {
-                    Button { ConcertDecisions.decide(c, .yes, undo: undo) } label: { Label("Yes", systemImage: "checkmark") }.tint(DS.Palette.positive)
+                    Button { decide(c, .yes) } label: { Label("Yes", systemImage: "checkmark") }.tint(DS.Palette.positive)
                 }
             }
             .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                 if c.decision != .no {
-                    Button { ConcertDecisions.decide(c, .no, undo: undo) } label: { Label("No", systemImage: "xmark") }.tint(DS.Palette.secondary)
+                    Button { decide(c, .no) } label: { Label("No", systemImage: "xmark") }.tint(DS.Palette.secondary)
                 }
             }
             .contextMenu { menu(c) }
@@ -142,11 +148,51 @@ struct ConcertsView: View {
 
     // MARK: Actions
 
+    /// Yes / No / pending with Undo; a Yes to an upcoming show also offers "Add to Calendar" (nothing saved until you tap Add there).
+    private func decide(_ c: Concert, _ d: ConcertDecision) {
+        ConcertDecisions.decide(c, d, undo: undo)
+        offerTimer?.cancel()
+        guard d == .yes, ConcertCalendarOffer.shouldOffer(c, today: concerts.today), ConcertCalendarDraft.make(c) != nil else { calendarOffer = nil; return }
+        calendarOffer = c
+        offerTimer = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled else { return }
+            calendarOffer = nil
+        }
+    }
+
+    private func calendarOfferBar(_ c: Concert) -> some View {
+        HStack(spacing: DS.Space.s) {
+            Image(systemName: "calendar.badge.plus").foregroundStyle(DS.Palette.secondary).accessibilityHidden(true)
+            Text("Add \(c.artist) to Calendar?").font(DS.Typo.body).dsLineLimit(1)
+            Spacer()
+            Button("Add") {
+                offerTimer?.cancel()
+                calendarOffer = nil
+                if let draft = ConcertCalendarDraft.make(c) { calendarDraft = ConcertDraftBox(draft: draft) }
+            }
+            .font(DS.Typo.bodyEmphasis)
+            .frame(minHeight: DS.Layout.minTouch)
+            Button { offerTimer?.cancel(); calendarOffer = nil } label: {
+                Image(systemName: "xmark").frame(minWidth: DS.Layout.minTouch, minHeight: DS.Layout.minTouch)
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(DS.Palette.secondary)
+            .accessibilityLabel("Not now")
+        }
+        .padding(.horizontal, DS.Space.m)
+        .padding(.vertical, DS.Space.xs)
+        .background(DS.Palette.raised, in: RoundedRectangle(cornerRadius: DS.Radius.card, style: .continuous))
+        .padding(.horizontal, DS.Space.m)
+        .padding(.bottom, DS.Space.s)
+        .transition(.move(edge: .bottom).combined(with: .opacity))
+    }
+
     @ViewBuilder private func menu(_ c: Concert) -> some View {
         Button("Open artist", systemImage: "music.mic") { openArtist = ConcertArtistRoute(artist: c.artist) }
-        if c.decision != .yes { Button("Yes", systemImage: "checkmark") { ConcertDecisions.decide(c, .yes, undo: undo) } }
-        if c.decision != .no { Button("No", systemImage: "xmark") { ConcertDecisions.decide(c, .no, undo: undo) } }
-        if c.decision != .pending { Button("Back to pending", systemImage: "arrow.uturn.backward") { ConcertDecisions.decide(c, .pending, undo: undo) } }
+        if c.decision != .yes { Button("Yes", systemImage: "checkmark") { decide(c, .yes) } }
+        if c.decision != .no { Button("No", systemImage: "xmark") { decide(c, .no) } }
+        if c.decision != .pending { Button("Back to pending", systemImage: "arrow.uturn.backward") { decide(c, .pending) } }
         if c.showDate >= concerts.today, let draft = ConcertCalendarDraft.make(c) {
             Button("Add to Calendar", systemImage: "calendar.badge.plus") { calendarDraft = ConcertDraftBox(draft: draft) }
         }

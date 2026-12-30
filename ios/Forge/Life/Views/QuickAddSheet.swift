@@ -41,6 +41,8 @@ struct QuickAddSheet: View {
         let headline: String
         let detail: String
         let undo: Created?
+        /// Whether a reminder will really alert ("Notifications are off…"), so a voice reminder never fails silently.
+        var note: String? = nil
     }
 
     enum Phase: Equatable { case editing, saving, done(Saved), failed(String) }
@@ -297,6 +299,11 @@ struct QuickAddSheet: View {
         VStack(alignment: .leading, spacing: DS.Space.s) {
             Text(saved.headline).font(DS.Typo.caption).foregroundStyle(DS.Palette.secondary)
             Text(saved.detail).font(DS.Typo.title)
+            if let note = saved.note {
+                Label(note, systemImage: "bell")
+                    .font(DS.Typo.caption)
+                    .foregroundStyle(DS.Palette.secondary)
+            }
             Spacer()
             if let created = saved.undo {
                 Button("Undo") {
@@ -355,7 +362,7 @@ struct QuickAddSheet: View {
                                        repeatRule: rule, priority: level) {
                 DS.Haptics.success()
                 phase = .done(saved)
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
+                try? await Task.sleep(nanoseconds: saved.note == nil ? 5_000_000_000 : 8_000_000_000)
                 if case .done = phase, !undoing { dismiss() }
             } else {
                 phase = .failed(failureMessage(k))
@@ -382,10 +389,20 @@ struct QuickAddSheet: View {
             guard let when else { return nil }
             let at = only ? ReminderDates.dateOnly(when) : ReminderDates.keepTimed(when)
             let before = Set(store.reminders.map(\.id))
+            let mode = store.settings?.defaultNotifyMode ?? "app"
+            // Asked in context, like the Reminders screen's quick add (quick add never asked before).
+            var allowed = true
+            if mode == "app" && store.settings?.notificationsEnabled == true {
+                allowed = await NotificationScheduler.shared.requestPermission()
+            }
             guard await store.createReminder(title: t, at: at, area: area, repeatRule: repeatRule) else { return nil }
             let id = store.reminders.first { !before.contains($0.id) && $0.title == t }?.id
             let repeats = SimpleRRule(repeatRule).map { " · " + $0.label } ?? ""
-            return Saved(headline: "Reminder added", detail: t + " · " + QuickAddParser.whenLabel(at, dateOnly: only) + repeats, undo: id.map(Created.reminder))
+            let note = ReminderAlertNote.note(at: at, mode: mode, notificationsEnabled: store.settings?.notificationsEnabled ?? false,
+                                              permission: allowed ? .allowed : .denied,
+                                              quietStart: store.settings?.quietHoursStart, quietEnd: store.settings?.quietHoursEnd)
+            return Saved(headline: "Reminder added", detail: t + " · " + QuickAddParser.whenLabel(at, dateOnly: only) + repeats,
+                         undo: id.map(Created.reminder), note: note)
         case .task:
             guard let area else { return nil }
             let due = when.map { only ? ReminderDates.dateOnly($0) : $0 }

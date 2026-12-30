@@ -207,7 +207,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             if IntentEvents.pendingCapture { IntentEvents.pendingCapture = false; captures.open() }
             let store = store, reminderSync = reminderSync, chat = chat, model = model, briefing = briefing, everyday = everyday, habits = habits, focus = focus, money = money
             NotificationScheduler.shared.tapHandlers = [
-                "checkin.": { _ in everyday.showCheckin = true },
+                "checkin.": { id in everyday.openCheckin(fromNotification: id) },
                 "review.": { _ in everyday.showReview = true },
                 "journal.": { id in everyday.openJournal(notificationId: id) },   // nightly journal → today's entry
                 "focus.": { _ in focus.showSheet = true },

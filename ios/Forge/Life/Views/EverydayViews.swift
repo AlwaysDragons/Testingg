@@ -76,7 +76,12 @@ struct CheckinSheet: View {
                     .accessibilityLabel("Check-in type")
                 }
             }
-            .onAppear { everyday.lastError = nil; load() }
+            .onAppear {
+                everyday.lastError = nil
+                // Opened from a check-in banner: that check-in, whatever the time now.
+                if let t = everyday.requestedCheckinType { everyday.requestedCheckinType = nil; type = t }
+                load()
+            }
             .onChange(of: type) { _, _ in load() }
         }
         .presentationDetents([.medium, .large])
@@ -227,19 +232,19 @@ struct WeeklyReviewView: View {
                                 HStack(spacing: DS.Space.sm) {
                                     DSIconBadge(symbol: area?.symbol ?? "plus", color: DS.Palette.area(for: area))
                                     ListRow(title: s.title, subtitle: s.area) {
-                                        if added.contains(s) { DSChip("Added", symbol: "checkmark", color: DS.Palette.positive) }
+                                        if isAdded(s) { DSChip("Added", symbol: "checkmark", color: DS.Palette.positive) }
                                         else { DSChip("Add", symbol: "plus", color: DS.Palette.accent) }
                                     }
                                 }
                             }
                             .buttonStyle(.plain)
-                            .disabled(added.contains(s))
-                            .accessibilityHint(added.contains(s) ? "Added for next Monday" : "Adds it for next Monday")
+                            .disabled(isAdded(s))
+                            .accessibilityHint(isAdded(s) ? "Added for next Monday" : "Adds it for next Monday")
                             .swipeActions(edge: .leading) {
-                                if !added.contains(s) { Button("Add", systemImage: "plus") { accept(s) }.tint(DS.Palette.positive) }
+                                if !isAdded(s) { Button("Add", systemImage: "plus") { accept(s) }.tint(DS.Palette.positive) }
                             }
                         }
-                        if added.count < r.suggestions.count {
+                        if r.suggestions.contains(where: { !isAdded($0) }) {
                             Button("Add all") { r.suggestions.forEach(accept) }
                                 .buttonStyle(.dsSecondary(size: .small))
                         }
@@ -339,8 +344,13 @@ struct WeeklyReviewView: View {
     }
 
     /// Adds a suggestion as an item due next Monday in its area (or the first area if it no longer exists).
+    /// Added from this screen, or already an open item with that title in its area (no duplicates on a second visit).
+    private func isAdded(_ s: WeeklyReview.Suggestion) -> Bool {
+        added.contains(s) || WeeklyPlan.alreadyAdded(title: s.title, areaId: store.area(named: s.area)?.id, items: store.items)
+    }
+
     private func accept(_ s: WeeklyReview.Suggestion) {
-        guard !added.contains(s), let area = store.area(named: s.area) ?? store.visibleAreas.first else { return }
+        guard !isAdded(s), let area = store.area(named: s.area) ?? store.visibleAreas.first else { return }
         added.insert(s)
         let cal = Calendar.current
         // Next Monday 9:00 wall-clock (DST-safe, unlike adding 9 hours to midnight).

@@ -474,8 +474,12 @@ enum QuickAddParser {
     private static func finish(day: Date, explicitDay: Bool, in s: String, ranges: [Range<String.Index>], now: Date, calendar: Calendar, defaultHour: Int? = nil) -> FoundDate? {
         var ranges = ranges
         var hm: (Int, Int)?
+        var bareMorningHour = false   // "at 9" / "9:30" with no am/pm: could mean tonight
         if case let (t, r)? = time(in: s, explicitDay: explicitDay) {
             hm = t
+            let typed = s[r].trimmingCharacters(in: .whitespaces)
+            bareMorningHour = (8...11).contains(t.0) && !hasMeridiem(s, in: r)
+                && typed.contains(where: \.isNumber) && typed.first(where: \.isNumber) != "0"
             // "tonight at 9" means 9 PM, not 9 AM.
             if defaultHour != nil, (1...11).contains(t.0), !hasMeridiem(s, in: r) { hm = (t.0 + 12, t.1) }
             ranges.append(r)
@@ -486,6 +490,11 @@ enum QuickAddParser {
             return FoundDate(date: ReminderDates.dateOnly(day, calendar: calendar), dateOnly: true, ranges: ranges)
         }
         guard var at = calendar.date(bySettingHour: h, minute: mi, second: 0, of: day) else { return nil }
+        // "at 9" said in the afternoon means 9 PM tonight, not 9 AM tomorrow (only when that's still ahead;
+        // in the morning a passed "at 9" still means tomorrow morning).
+        if !explicitDay && at <= now && bareMorningHour && calendar.component(.hour, from: now) >= 12, let evening = calendar.date(bySettingHour: h + 12, minute: mi, second: 0, of: day), evening > now {
+            at = evening
+        }
         // A time with no day that has already passed today means tomorrow.
         if !explicitDay && at <= now, let next = calendar.date(byAdding: .day, value: 1, to: at) { at = next }
         return FoundDate(date: ReminderDates.keepTimed(at, calendar: calendar), dateOnly: false, ranges: ranges)
