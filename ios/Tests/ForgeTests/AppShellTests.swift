@@ -60,4 +60,42 @@ final class AppShellTests: XCTestCase {
         // An Undo waiting (or Home in edit mode): leave the screen as it is.
         XCTAssertEqual(TabReselectAction.decide(atRoot: false, pushed: true, busy: true), .none)
     }
+
+    // MARK: First-run setup
+
+    func testSetupNeedsSignInAndAWorkingAssistant() {
+        XCTAssertTrue(SetupProgress.isNeeded(signedIn: false, assistantReady: true))
+        XCTAssertTrue(SetupProgress.isNeeded(signedIn: true, assistantReady: false))
+        XCTAssertFalse(SetupProgress.isNeeded(signedIn: true, assistantReady: true))
+    }
+
+    func testAssistantReadyWithKeyOrAfterItAnswered() {
+        XCTAssertTrue(SetupProgress.assistantReady(hasClaudeKey: true, assistantWorked: false))
+        XCTAssertTrue(SetupProgress.assistantReady(hasClaudeKey: false, assistantWorked: true), "server key: no key needed on the phone")
+        XCTAssertFalse(SetupProgress.assistantReady(hasClaudeKey: false, assistantWorked: false))
+    }
+
+    func testAssistantWorkedIsRemembered() {
+        let d = freshDefaults()
+        XCTAssertFalse(SetupProgress.assistantWorked(d))
+        SetupProgress.markAssistantWorked(d)
+        XCTAssertTrue(SetupProgress.assistantWorked(d))
+    }
+
+    // MARK: Offline
+
+    func testOfflineLineSaysHowOldTheSavedCopyIs() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        XCTAssertEqual(NetworkStatus.offlineLine(lastSynced: nil, now: now), "Offline · changes sync when you're back online")
+        XCTAssertEqual(NetworkStatus.offlineLine(lastSynced: now.addingTimeInterval(-20), now: now), "Offline · showing what was saved just now")
+        let older = NetworkStatus.offlineLine(lastSynced: now.addingTimeInterval(-2 * 3600), now: now)
+        XCTAssertTrue(older.hasPrefix("Offline · showing what was saved "), older)
+        XCTAssertTrue(older.contains("2"), older)
+    }
+
+    func testReloadOnlyWhenConnectionComesBack() {
+        XCTAssertTrue(NetworkStatus.shouldReload(wasOnline: false, isOnline: true))
+        XCTAssertFalse(NetworkStatus.shouldReload(wasOnline: true, isOnline: false))
+        XCTAssertFalse(NetworkStatus.shouldReload(wasOnline: true, isOnline: true))
+    }
 }

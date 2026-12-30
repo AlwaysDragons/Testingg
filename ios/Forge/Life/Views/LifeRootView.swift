@@ -184,6 +184,10 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
             celebrations.check(model)
             Task { await Self.pushReadiness(model, store, cloud.supabase) }
         }
+        // Back online: refresh what was shown from the saved copy (reloads that overlap join the running one).
+        .onChange(of: NetworkStatus.shared.isOnline) { was, now in
+            if NetworkStatus.shouldReload(wasOnline: was, isOnline: now), store.isConnected { Task { await store.reloadAll() } }
+        }
         .onReceive(NotificationCenter.default.publisher(for: FocusAreas.changed)) { _ in store.focusVisible = FocusAreas.visible() }
         .onReceive(NotificationCenter.default.publisher(for: Notification.Name(IntentEvents.Event.dashboardChanged.rawValue))) { _ in
             Task { await store.reloadAll(); await admin.reload() }
@@ -207,6 +211,7 @@ struct LifeTabs: View {   // internal: BriefingFreshness reuses deviceContext
                 Task { await NotificationScheduler.shared.flushPending() }
             }]
             NotificationScheduler.shared.install()
+            NetworkStatus.shared.start()   // Home's offline line + reload when back online
             UncountedWorkouts.shared.attach(store: store, model: model)   // "Not counted" workouts: cloud sync + recount
             WatchBridge.shared.activate()
             NotificationScheduler.shared.store = store

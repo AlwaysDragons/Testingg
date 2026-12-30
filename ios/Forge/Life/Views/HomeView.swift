@@ -13,6 +13,7 @@ struct HomeView: View {
     @Environment(AreaLock.self) private var areaLock
     @Environment(CalendarService.self) private var calendar
     @Environment(EverydayStore.self) private var everyday
+    @Environment(ChatStore.self) private var chat
     @Environment(\.openURL) private var openURL
     /// Where an overview line leads (pushed), or the Today timeline (sheet) for calendar.
     @State private var overviewTarget: Overview.Target?
@@ -46,7 +47,7 @@ struct HomeView: View {
                         if let pr = celebrations.pr {
                             PRBanner(pr: pr) { withAnimation(DS.Motion.spring) { celebrations.pr = nil } }
                         }
-                        if SetupCard.isNeeded(cloud: cloud, model: model) { SetupCard() }
+                        if SetupCard.isNeeded(cloud: cloud, model: model, assistantWorked: assistantWorked) { SetupCard(assistantWorked: assistantWorked) }
                         if !cloud.isSignedIn {
                             header   // the setup card covers the rest
                         } else if !store.hasLoaded && store.areas.isEmpty && store.lastError == nil {
@@ -87,7 +88,14 @@ struct HomeView: View {
                                 }
                             }
                         }
-                        if let error = store.lastError {
+                        if cloud.isSignedIn, !NetworkStatus.shared.isOnline {
+                            // Offline explains a failed sync, so this line stands in for the error card.
+                            Label(NetworkStatus.offlineLine(lastSynced: store.lastSynced), systemImage: "wifi.slash")
+                                .font(DS.Typo.caption)
+                                .foregroundStyle(DS.Palette.secondary)
+                                .padding(.horizontal, DS.Space.xs)
+                                .transition(.opacity)
+                        } else if let error = store.lastError {
                             // Never silent: say what's shown and how old it is, with one way to retry.
                             DSErrorState(title: "Couldn't sync",
                                          message: store.lastSynced.map { "Showing data from \($0.formatted(.relative(presentation: .named)))" } ?? error,
@@ -162,6 +170,7 @@ struct HomeView: View {
                 .sheet(isPresented: $showGallery) { WidgetGallery() }
                 .sheet(item: $configuring) { WidgetSettingsSheet(widgetId: $0.id) }
                 .sheet(item: $nutritionArea) { NutritionLogSheet(area: $0) }
+                .onChange(of: assistantAnswered, initial: true) { _, answered in if answered { SetupProgress.markAssistantWorked() } }
                 .onAppear { atRoot = true }
                 .onDisappear { atRoot = false }
                 .onChange(of: reselects.count(.home)) { _, _ in reselected(proxy) }
@@ -190,6 +199,14 @@ struct HomeView: View {
             break
         }
     }
+
+    /// The assistant answered on this phone (an AI briefing or a chat reply), so it works without a key here.
+    private var assistantAnswered: Bool {
+        briefing.today != nil || chat.messages.contains { $0.role == "assistant" && !$0.isError }
+    }
+
+    /// Answered now or before (remembered, so clearing the chat doesn't bring the setup card back).
+    private var assistantWorked: Bool { assistantAnswered || SetupProgress.assistantWorked() }
 
     // MARK: Header (signed out / loading)
 
