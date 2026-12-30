@@ -47,7 +47,7 @@ struct LawnBrosWidgetView: View {
         } else if focus == .jobs, snapshot.lawnBros != nil, snapshot.isDayStale(at: now) {
             // "Today's jobs" written on an earlier day are that day's jobs: don't show them as today's.
             VStack(alignment: .leading, spacing: 4) {
-                Label("Lawn Bros", systemImage: "leaf").font(.caption).foregroundStyle(accent).lineLimit(1)
+                WGlyphHeader(title: "Lawn Bros", symbol: "leaf.fill", tint: accent)
                 Spacer(minLength: 0)
                 Text("Open Forge to refresh").font(.subheadline).foregroundStyle(.secondary).lineLimit(2)
             }
@@ -56,7 +56,7 @@ struct LawnBrosWidgetView: View {
             let leadCount = lb.openLeads + lb.newQuotes
             let jobsLeft = lb.jobsToday.filter { !$0.done }.count
             VStack(alignment: .leading, spacing: 6) {
-                Label("Lawn Bros", systemImage: "leaf").font(.caption).foregroundStyle(accent).lineLimit(1)
+                WGlyphHeader(title: "Lawn Bros", symbol: "leaf.fill", tint: accent)
                 if family == .systemSmall {
                     Spacer(minLength: 0)
                     Text(focus == .leads ? "\(leadCount)" : "\(jobsLeft)")
@@ -90,12 +90,18 @@ struct LawnBrosWidgetView: View {
                     }
                 }
                 Spacer(minLength: 0)
-                UpdatedLine(snapshot: snapshot, now: now)
+                if family == .systemSmall {
+                    UpdatedLine(snapshot: snapshot, now: now)
+                } else {
+                    WStrip(text: focus == .leads ? (lb.newQuotes > 0 ? WidgetPlural.count(lb.newQuotes, "new website quote") : "Tap a lead to open it")
+                                                 : WidgetPlural.word(jobsLeft, "job") + " left today",
+                           snapshot: snapshot, now: now)
+                }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Label("Lawn Bros", systemImage: "leaf").font(.caption).foregroundStyle(accent)
+                WGlyphHeader(title: "Lawn Bros", symbol: "leaf.fill", tint: accent)
                 Spacer(minLength: 0)
                 Text("Sign in to Lawn Bros in Forge").font(.subheadline).foregroundStyle(.secondary)
             }
@@ -153,7 +159,7 @@ struct NutritionWidgetView: View {
             let ml = snapshot.waterToday(at: now) ?? 0   // nil = no Nutrition area yet (or locked): the ring shows "–"
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Water", systemImage: "drop").font(.caption).foregroundStyle(water)
+                    WGlyphHeader(title: "Water", symbol: "drop.fill", tint: water)
                     Spacer(minLength: 0)
                     ring(ml: ml, goal: n?.waterGoalMl)
                     Button(intent: AddWaterIntent(amountMl: WaterText.glassMl(imperial: imperial),
@@ -236,7 +242,7 @@ struct PayWidgetView: View {
     @ViewBuilder
     private var shiftBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Shift", systemImage: "figure.pool.swim").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            WGlyphHeader(title: "YMCA shift", symbol: "figure.pool.swim", tint: LAStyle.shiftTint)
             Spacer(minLength: 0)
             if let cs = snapshot.currentShift(at: now) {
                 let s = cs.shift
@@ -246,7 +252,7 @@ struct PayWidgetView: View {
                         .lineLimit(1).minimumScaleFactor(0.6)
                     Text("earned of \(money3(s.pay))").font(.caption).foregroundStyle(.secondary).privacySensitive().lineLimit(1)
                     ProgressView(timerInterval: s.start...s.end, countsDown: false) { EmptyView() } currentValueLabel: { EmptyView() }
-                        .tint(.blue)
+                        .tint(LAStyle.shiftTint)
                     Text("\(s.jobName) · until \(s.end.formatted(date: .omitted, time: .shortened))").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
                 } else {
                     Text(s.jobName).font(.headline).lineLimit(1)
@@ -269,7 +275,7 @@ struct PayWidgetView: View {
     @ViewBuilder
     private var paycheckBlock: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Label("Next paycheck", systemImage: "dollarsign.circle").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            WGlyphHeader(title: "Next paycheck", symbol: "dollarsign", tint: WTint.money)
             Spacer(minLength: 0)
             if let p = snapshot.paycheck, p.date >= Calendar.current.startOfDay(for: now), !snapshot.isStale(at: now) {
                 Text(money3(p.gross)).font(.system(.title3, design: .rounded, weight: .semibold)).monospacedDigit().privacySensitive()
@@ -312,13 +318,13 @@ struct GymWeekView: View {
         } else if let w = snapshot.workoutsThisWeek(at: now) {
             HStack(spacing: 16) {
                 VStack(alignment: .leading, spacing: 6) {
-                    Label("Gym", systemImage: "dumbbell").font(.caption).foregroundStyle(.secondary)
+                    WGlyphHeader(title: "Gym", symbol: "dumbbell.fill", tint: WTint.gym)
                     Spacer(minLength: 0)
                     if let target = w.target, target > 0 {
                         Gauge(value: Double(min(w.done, target)), in: 0...Double(target)) {
                             EmptyView()
                         } currentValueLabel: { Text("\(w.done)").monospacedDigit() }
-                            .gaugeStyle(.accessoryCircularCapacity).tint(.orange)
+                            .gaugeStyle(.accessoryCircularCapacity).tint(WTint.gym)
                         Text("\(w.done) of \(target) this week").font(.caption).foregroundStyle(.secondary)
                     } else {
                         Text("\(w.done)").font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
@@ -339,7 +345,7 @@ struct GymWeekView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Label("Gym", systemImage: "dumbbell").font(.caption).foregroundStyle(.secondary)
+                WGlyphHeader(title: "Gym", symbol: "dumbbell.fill", tint: WTint.gym)
                 Spacer(minLength: 0)
                 Text(snapshot.gym == nil ? "Connect Hevy in Forge" : "Open Forge to refresh").font(.caption).foregroundStyle(.secondary)
             }

@@ -105,19 +105,21 @@ struct TodayWidgetView: View {
                 Text(stale ? "Open Forge to refresh" : snapshot.line).font(.caption).lineLimit(2)
             }
         case .systemMedium:
-            HStack(alignment: .top, spacing: 16) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Today").font(.caption).foregroundStyle(.secondary)
-                    Text(stale ? "Open Forge to refresh" : snapshot.line).font(.subheadline).lineLimit(4)
-                    Spacer(minLength: 0)
-                    if !stale {
-                        Text(counts).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                        UpdatedLine(snapshot: snapshot, now: now)   // only once the data is an hour old
+            // Briefing line on the left, up to two area tiles side by side, and the bottom strip.
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .top, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        WGlyphHeader(title: "Today", symbol: "sun.max.fill", tint: WTint.today)
+                        Text(stale ? "Open Forge to refresh" : snapshot.line).font(.subheadline.weight(.medium)).lineLimit(3)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    HStack(alignment: .top, spacing: 12) {
+                        ForEach(snapshot.areas.prefix(stale ? 0 : 2)) { tile($0).frame(maxWidth: 100, alignment: .leading) }
                     }
                 }
-                VStack(alignment: .leading, spacing: 10) {
-                    ForEach(snapshot.areas.prefix(stale ? 0 : 2)) { tile($0) }
-                }
+                Spacer(minLength: 0)
+                // Today's counts, or "Updated 2h ago" once the data is an hour old.
+                if !stale { WStrip(text: counts, snapshot: snapshot, now: now) }
             }
         default:
             VStack(alignment: .leading, spacing: 6) {
@@ -125,14 +127,14 @@ struct TodayWidgetView: View {
                     tile(first)
                 } else if !snapshot.isBlank, !stale {
                     // No pinned area: today's open count is the hero number instead of an empty corner.
-                    Text("Today").font(.caption).foregroundStyle(.secondary)
+                    WGlyphHeader(title: "Today", symbol: "sun.max.fill", tint: WTint.today)
                     Text("\(snapshot.dueToday + snapshot.overdue)")
                         .font(.system(.largeTitle, design: .rounded, weight: .semibold)).monospacedDigit()
                         .foregroundStyle(snapshot.overdue > 0 ? Color.red : Color.primary)   // red only when something is late
                         .contentTransition(.numericText())
                         .accessibilityLabel("\(snapshot.dueToday + snapshot.overdue) open today")
                 } else {
-                    Text("Today").font(.caption).foregroundStyle(.secondary)
+                    WGlyphHeader(title: "Today", symbol: "sun.max.fill", tint: WTint.today)
                 }
                 Spacer(minLength: 0)
                 if snapshot.isBlank {
@@ -155,7 +157,7 @@ struct TodayWidgetView: View {
 
     private func tile(_ a: WidgetSnapshot.AreaTile) -> some View {
         VStack(alignment: .leading, spacing: 2) {
-            Label(a.name, systemImage: a.symbol).font(.caption).foregroundStyle(accent(a.accentHex)).lineLimit(1)
+            WGlyphHeader(title: a.name, symbol: a.symbol, tint: accent(a.accentHex))
             Text(a.value).font(.system(.title2, design: .rounded, weight: .semibold)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
                 .privacySensitive()   // can be money (Money area) or health numbers
             Text(a.label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -239,9 +241,9 @@ struct NextEventView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                Label("Next", systemImage: "calendar").font(.caption).foregroundStyle(.secondary)
+                WGlyphHeader(title: "Next up", symbol: "calendar", tint: WTint.calendar)
                 Spacer(minLength: 0)
-                Text(l.title).font(.headline).lineLimit(3)
+                Text(l.title).font(.system(.headline, design: .rounded, weight: .bold)).lineLimit(3)
                 Text(l.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -345,11 +347,11 @@ struct WorkoutView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                Label("Today's workout", systemImage: "dumbbell").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                WGlyphHeader(title: "Workout", symbol: "dumbbell.fill", tint: WTint.gym)
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     if s.done == true { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
-                    Text(s.title).font(.system(.title3, design: .rounded, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                    Text(s.title).font(.system(.title3, design: .rounded, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                 }
                 Text(s.detail).font(.caption).foregroundStyle(.secondary).lineLimit(3)
             }
@@ -428,7 +430,7 @@ struct NextPaycheckView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                Label("Next paycheck", systemImage: "dollarsign.circle").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                WGlyphHeader(title: "Next paycheck", symbol: "dollarsign", tint: WTint.money)
                 Spacer(minLength: 0)
                 if let p = s.paycheck {
                     Text(money(p.gross))
@@ -472,7 +474,7 @@ struct HabitsWidgetView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Habits").font(.caption).foregroundStyle(.secondary)
+            WGlyphHeader(title: "Habits", symbol: "checkmark.circle.fill", tint: WTint.habits)
             if snapshot.habits.isEmpty {
                 Text(snapshot.isBlank ? snapshot.blankStatus : "No habits yet").font(.subheadline).foregroundStyle(.secondary)
             }

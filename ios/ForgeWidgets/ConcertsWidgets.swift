@@ -72,10 +72,10 @@ struct ConcertsWidgetView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         default:
             VStack(alignment: .leading, spacing: 4) {
-                Label(show.map(label) ?? "Concerts", systemImage: "music.mic").font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                WGlyphHeader(title: show.map(label) ?? "Concerts", symbol: "music.mic", tint: WTint.concerts)
                 Spacer(minLength: 0)
                 if let s = show {
-                    Text(s.artist).font(.system(.title3, design: .default, weight: .semibold)).lineLimit(2).minimumScaleFactor(0.7)
+                    Text(s.artist).font(.system(.title3, design: .rounded, weight: .bold)).lineLimit(2).minimumScaleFactor(0.7)
                     Text(family == .systemMedium ? s.venue : ConcertsWidgetView.shortVenue(s.venue)).font(.subheadline).lineLimit(1)
                     Text(s.when).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                     if family == .systemMedium, pending > 0 { Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(1) }

@@ -67,18 +67,15 @@ struct TasksWidgetView: View {
         } else if snapshot.isDayStale(at: now) {
             // Yesterday's list isn't today's (after midnight its "due today" rows are overdue): don't show it as current.
             VStack(alignment: .leading, spacing: 4) {
-                Text(filter == .reminders ? "Reminders" : "Today").font(.caption).foregroundStyle(.secondary)
+                WGlyphHeader(title: filter == .reminders ? "Reminders" : "Today", symbol: filter == .reminders ? "bell.fill" : "checklist", tint: WTint.tasks)
                 Spacer(minLength: 0)
                 Text("Open Forge to refresh").font(.subheadline).lineLimit(2)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             VStack(alignment: .leading, spacing: family == .systemSmall ? 4 : 6) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text(filter == .reminders ? "Reminders" : "Today").font(.caption).foregroundStyle(.secondary)
-                    Spacer(minLength: 4)
-                    Text("\(left) left").font(.caption).foregroundStyle(.secondary).monospacedDigit()
-                }
+                WGlyphHeader(title: filter == .reminders ? "Reminders" : "Today", symbol: filter == .reminders ? "bell.fill" : "checklist",
+                             tint: WTint.tasks, trailing: "\(left) left")
                 if rows.isEmpty {
                     Spacer(minLength: 0)
                     Label("All clear", systemImage: "checkmark.circle").font(.subheadline)
@@ -87,7 +84,11 @@ struct TasksWidgetView: View {
                     ForEach(rows.prefix(maxRows)) { row($0) }
                     Spacer(minLength: 0)
                 }
-                UpdatedLine(snapshot: snapshot, now: now)
+                if family == .systemLarge {
+                    WStrip(text: rows.count > maxRows ? "\(rows.count - maxRows) more in Forge" : "Tap to open Forge", snapshot: snapshot, now: now)
+                } else {
+                    UpdatedLine(snapshot: snapshot, now: now)
+                }
             }
         }
     }
