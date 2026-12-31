@@ -33,6 +33,8 @@ enum AutoApply {
 
     /// "Moved "Dentist" in your calendar" from the card's "Move "Dentist" in your calendar".
     static func doneText(_ p: ProposedAction) -> String {
+        // A routine updated from your workouts: the line says what changed ("Updated Push: Bench 80 → 82.5 kg × 8").
+        if p.bool("from_history") == true, case .done(let message) = p.state { return message }
         let pastTense = ["Move": "Moved", "Update": "Updated", "Rename": "Renamed", "Change": "Changed", "Edit": "Edited"]
         let s = p.summary
         if let space = s.firstIndex(of: " "), let past = pastTense[String(s[..<space])] {

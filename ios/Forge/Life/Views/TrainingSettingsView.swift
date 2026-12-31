@@ -37,6 +37,9 @@ struct TrainingSettingsView: View {
                     if let d = model.lastHevySync {
                         LabeledContent("Last sync", value: d.formatted(.relative(presentation: .named)))
                     }
+                    NavigationLink { RoutineAutoUpdateView() } label: {
+                        LabeledContent("Routine auto-update", value: RoutineAutoUpdate.shared.enabled ? "On" : "Off")
+                    }
                 } else {
                     NavigationLink { APIKeysSettingsView() } label: { Label("Add your Hevy key", systemImage: "key") }
                 }

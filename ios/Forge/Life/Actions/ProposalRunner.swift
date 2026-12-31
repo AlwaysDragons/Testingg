@@ -137,6 +137,13 @@ struct ProposalRunner {
             return Outcome(message: "Logged in Hevy", undo: nil)
 
         case .hevyRoutineUpsert:
+            // "Update my push routine from my last workouts": the routine auto-update engine (same rule as
+            // Gym → Next workout). Only weights, reps and rest change; Undo puts Hevy's copy back.
+            if p.bool("from_history") == true, let ref = p.string("routine") {
+                guard let model = RoutineAutoUpdate.shared.model else { throw HevyWriter.WriteError.badResponse }
+                let r = try await RoutineAutoUpdate.shared.applyFromChat(ref: ref, model: model)
+                return Outcome(message: r.message, undo: r.undoBody.map { UndoToken.restoreRoutine(id: r.routineId, body: JSONValue(any: $0)) })
+            }
             if let ref = p.string("routine") {
                 let existing = try await w.routine(ref)
                 guard let id = existing["id"] as? String else { throw HevyWriter.WriteError.notFound("the routine \"\(ref)\"") }

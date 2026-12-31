@@ -230,6 +230,7 @@ struct ProposedAction: Hashable, Sendable, Identifiable {
             if let start = date("start_time") { return Self.when(start: start, end: date("end_time"), allDay: false, timeZone: timeZone, now: now) }
             return exercises.isEmpty ? "Exercises and sets stay as they are" : nil
         case .hevyRoutineUpsert:
+            if bool("from_history") == true { return "Weights, reps and rest from your recent workouts. Same exercises and sets." }
             return exercises.isEmpty ? nil : "\(exercises.count) exercise\(exercises.count == 1 ? "" : "s")"
         case .lbDraftMessage:
             // The words you'll send, so you can read them before Messages opens.

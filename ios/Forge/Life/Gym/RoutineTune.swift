@@ -435,32 +435,51 @@ struct LiveRoutineAPI: RoutineHevyAPI {
 struct RoutineTuneRunner {
     let api: RoutineHevyAPI
 
-    struct Applied {
+    /// Ready to send: the diff, the changes you kept, the PUT body and the copy Undo puts back.
+    struct Prepared {
+        let routineId: String
+        let fresh: [String: Any]
         let diff: RoutineTune.Diff
-        /// The changes that were sent (the diff minus the ones you left out).
+        /// The changes that will be sent (the diff minus the ones you left out).
         let applied: [RoutineTune.Change]
+        let body: [String: Any]
         /// The routine exactly as Hevy had it before (JSON), for Undo.
         let snapshot: Data
     }
 
-    /// Updates one routine from a fresh copy. Nil when nothing would change (nothing is sent), or when `gate`
-    /// says no. `beforeWrite` gets the snapshot before the PUT, so Undo is possible even if the app dies mid-way.
-    func apply(routineId: String, workouts: [HevyWorkout], rest: [RoutineTune.RestSample], lbs: Bool,
-               group: @escaping (String?, String) -> MuscleGroup = { MuscleGroup.guess(fromTitle: $1) },
-               excluding: Set<String> = [], now: Date = Date(),
-               gate: ([String: Any]) -> Bool = { _ in true },
-               beforeWrite: (Data) -> Void = { _ in }) async throws -> Applied? {
+    /// Reads a fresh copy and works out the update. Nil when nothing would change.
+    /// `groups`: template id → muscle group (the +5 / +10 lb step); missing ones are guessed from the title.
+    func prepare(routineId: String, workouts: [HevyWorkout], rest: [RoutineTune.RestSample], lbs: Bool,
+                 groups: [String: MuscleGroup] = [:], excluding: Set<String> = [], only: Set<String>? = nil,
+                 now: Date = Date()) async throws -> Prepared? {
         let fresh = try await api.routine(id: routineId)
-        guard gate(fresh) else { return nil }
-        let diff = RoutineTune.diff(routine: fresh, workouts: workouts, rest: rest, lbs: lbs, group: group, now: now)
-        let applied = diff.changes.filter { !excluding.contains($0.id) }
+        let diff = RoutineTune.diff(routine: fresh, workouts: workouts, rest: rest, lbs: lbs,
+                                    group: { id, title in id.flatMap { groups[$0] } ?? MuscleGroup.guess(fromTitle: title) }, now: now)
+        // `only` (a previewed run): nothing you didn't see in the preview is sent.
+        let applied = diff.changes.filter { !excluding.contains($0.id) && (only?.contains($0.id) ?? true) }
         guard !applied.isEmpty else { return nil }
-        let body = try RoutineTune.updateBody(routine: fresh, diff: diff, excluding: excluding)
+        let skip = Set(diff.changes.map(\.id)).subtracting(applied.map(\.id))
+        let body = try RoutineTune.updateBody(routine: fresh, diff: diff, excluding: skip)
         let snapshot = try JSONSerialization.data(withJSONObject: fresh)
-        beforeWrite(snapshot)
         let id = (fresh["id"] as? String)?.nilIfBlank ?? routineId
-        try await api.updateRoutine(id: id, body: body)
-        return Applied(diff: diff, applied: applied, snapshot: snapshot)
+        return Prepared(routineId: id, fresh: fresh, diff: diff, applied: applied, body: body, snapshot: snapshot)
+    }
+
+    /// The PUT. Save `p.snapshot` first, so Undo is possible even if the app dies mid-request.
+    func send(_ p: Prepared) async throws {
+        try await api.updateRoutine(id: p.routineId, body: p.body)
+    }
+
+    /// prepare → gate → beforeWrite(snapshot) → send, in one call (tests and simple callers).
+    func apply(routineId: String, workouts: [HevyWorkout], rest: [RoutineTune.RestSample], lbs: Bool,
+               groups: [String: MuscleGroup] = [:], excluding: Set<String> = [], only: Set<String>? = nil, now: Date = Date(),
+               gate: ([String: Any]) -> Bool = { _ in true },
+               beforeWrite: (Data) -> Void = { _ in }) async throws -> Prepared? {
+        guard let p = try await prepare(routineId: routineId, workouts: workouts, rest: rest, lbs: lbs, groups: groups,
+                                        excluding: excluding, only: only, now: now), gate(p.fresh) else { return nil }
+        beforeWrite(p.snapshot)
+        try await send(p)
+        return p
     }
 
     /// Puts the routine back as the snapshot had it.

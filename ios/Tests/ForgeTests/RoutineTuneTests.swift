@@ -286,6 +286,19 @@ final class RoutineTuneTests: XCTestCase {
         XCTAssertTrue(mock.puts.isEmpty)
     }
 
+    func testPreviewedRunSendsOnlyWhatWasPreviewed() async throws {
+        let mock = MockHevy()
+        mock.stored["r-push-1"] = routine()
+        let d = RoutineTune.diff(routine: routine(), workouts: history, rest: [], lbs: false, now: now, calendar: utc)
+        let dip = try XCTUnwrap(d.changes.first { $0.templateId == "T-DIP" })
+        let p = try await RoutineTuneRunner(api: mock).apply(routineId: "r-push-1", workouts: history, rest: [], lbs: false,
+                                                             only: [dip.id], now: now)
+        XCTAssertEqual(p?.applied.map(\.templateId), ["T-DIP"])
+        let out = try XCTUnwrap((mock.puts.first?.1["routine"] as? [String: Any])?["exercises"] as? [[String: Any]])
+        XCTAssertEqual((out[0]["sets"] as? [[String: Any]])?.map { RoutineTune.num($0["weight_kg"]) }, [40, 80, 80, 80])
+        XCTAssertEqual((out[2]["sets"] as? [[String: Any]])?.first.flatMap { RoutineTune.int($0["reps"]) }, 11)
+    }
+
     func testFailedPutStillLeavesSnapshot() async {
         let mock = MockHevy()
         mock.stored["r-push-1"] = routine()

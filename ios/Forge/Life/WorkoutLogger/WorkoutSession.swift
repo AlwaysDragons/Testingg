@@ -359,6 +359,8 @@ final class WorkoutSession {
     @discardableResult
     func finish(title: String, description: String, uncounted: Bool = false, model: AppModel) async -> Bool {
         guard let item = handOff(title: title, description: description, uncounted: uncounted) else { return false }
+        // Rest you really took between sets, for routine auto-update (only workouts that count).
+        if !uncounted { RoutineAutoUpdate.shared.recordRest(from: item.workout) }
         retryModel = model
         return await upload(item, model: model)
     }

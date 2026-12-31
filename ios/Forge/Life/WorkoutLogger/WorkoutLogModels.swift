@@ -45,6 +45,8 @@ struct LoggedSet: Codable, Identifiable, Equatable, Sendable {
     var durationSeconds: Int? = nil
     /// Cardio exercises (Hevy `distance_meters`); nil otherwise.
     var distanceMeters: Double? = nil
+    /// When "Log set" checked it off (measures the rest you really took; routine auto-update). Nil on older saves.
+    var doneAt: Date? = nil
 }
 
 struct LoggedExercise: Codable, Identifiable, Equatable, Sendable {

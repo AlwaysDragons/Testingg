@@ -46,6 +46,8 @@ struct StartWorkoutSection: View {
                 .accessibilityAction(named: "Retry") { Task { await session.retry(p, model: model) } }
                 .accessibilityAction(named: "Delete") { confirmDrop = p }
             }
+            // "Updated Push: 3 changes · Undo" after the daily routine auto-update (quiet, no notification).
+            RoutineUpdateNoteRows(accent: accent)
         }
         .confirmationDialog("Delete this workout?", isPresented: Binding(get: { confirmDrop != nil }, set: { if !$0 { confirmDrop = nil } }),
                             titleVisibility: .visible, presenting: confirmDrop) { p in
@@ -146,6 +148,14 @@ struct RoutinePickerView: View {
         .navigationTitle("Routines")
         .navigationBarTitleDisplayMode(.inline)
         .modifier(RoutineSearch(enabled: routines.count > 5, query: $query))
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { RoutineAutoUpdateView(accent: accent) } label: {
+                    Label("Auto-update", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .accessibilityHint("Keep routines' weights, reps and rest up to date from your workouts")
+            }
+        }
         .task { await load() }
         .refreshable { await load() }
     }

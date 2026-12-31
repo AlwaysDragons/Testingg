@@ -61,6 +61,7 @@ final class AppModel {
             loadDemo()
         }
         recompute()
+        RoutineAutoUpdate.shared.model = self
     }
 
     var resolver: MuscleResolver { MuscleResolver(templates: templates) }
@@ -83,13 +84,18 @@ final class AppModel {
         errorMessage = nil
         defer { isSyncing = false; syncStatus = "" }
 
+        var hevyOK = false
         if hasHevy {
             if demoMode { workouts = []; templates = [:]; demoMode = false }
+            let before = lastHevySync
             await syncHevy(full: full)
+            hevyOK = lastHevySync != nil && lastHevySync != before
         }
         await syncHealth()
         recompute()
         saveCache()
+        // Routine auto-update (Gym, off by default): once a day, only right after a good Hevy sync.
+        if hevyOK { Task { await RoutineAutoUpdate.shared.runDailyIfDue(model: self, syncOK: true) } }
     }
 
     private func syncHevy(full: Bool) async {

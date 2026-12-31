@@ -127,6 +127,7 @@ enum LiveWorkoutEngine {
 
         var s = filledFromEarlier(e.sets, index: loc.set)
         s.done = true
+        s.doneAt = now
         w.exercises[loc.exercise].sets[loc.set] = s
 
         let undo = LoggedUndo(exerciseId: e.id, before: before, startedRest: nil, previousRest: w.rest,
