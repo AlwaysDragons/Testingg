@@ -13,6 +13,8 @@ import { CHART_TOOLS } from "./chart_tool.ts";
 import { type AppActionType, APP_TOOLS } from "./app_tools.ts";
 // AI round 4: buttons under a reply that open a screen of the app (chat only).
 import { SCREEN_TOOLS } from "./screen_tool.ts";
+// Nutrition: log what the user ate with estimated calories / macros (food_estimate.ts + food_log.ts).
+import { LOG_FOOD_DESCRIPTION, logFoodSchema, runLogFood } from "./food_log.ts";
 
 // Strict RFC 3339 (real calendar date, an offset or Z), but also the ISO 8601 forms Postgres reads the same way:
 // no seconds (09:00+01:00) and offsets without a colon or minutes (+0100, +01). A time without an offset is refused.
@@ -86,7 +88,10 @@ type ToolSpec<S extends z.ZodType> = {
   local?: (input: z.infer<S>) => unknown;
   /** Runs on the database result before it goes back (signed URLs for private job photos). */
   after?: (result: unknown, extras: ToolExtras) => Promise<unknown>;
+  /** Several steps of its own (estimate, then write as the user): log_food. Errors become a failed outcome. */
+  run?: (input: z.infer<S>, rpc: RpcCall, extras: ToolExtras) => Promise<unknown>;
 };
+type RpcCall = (fn: string, args: Record<string, unknown>) => PromiseLike<{ data: unknown; error: { message: string } | null }>;
 
 const tool = <S extends z.ZodType>(spec: ToolSpec<S>) => spec;
 
@@ -253,6 +258,12 @@ export const TOOLS = {
     description: "Delete an item permanently. Only when the user clearly asks to delete it.",
     schema: z.strictObject({ id: uuid }),
     toRpc: (i) => ({ fn: "ai_delete_item", args: { p_id: i.id } }),
+  }),
+
+  log_food: tool({
+    description: LOG_FOOD_DESCRIPTION,
+    schema: logFoodSchema,
+    run: (i, rpc, extras) => runLogFood(i, rpc, extras),
   }),
 
   log_entry: tool({
@@ -1051,6 +1062,13 @@ export async function runTool(
     };
   }
   if (spec.local) return { ok: true, result: spec.local(parsed.data), deviceAction: null };
+  if (spec.run) {
+    try {
+      return { ok: true, result: await spec.run(parsed.data, rpc, extras), deviceAction: null };
+    } catch (err) {
+      return { ok: false, error: err instanceof Error ? err.message : String(err) };
+    }
+  }
   if (!spec.toRpc) return { ok: false, error: `unknown_tool: ${name}` };
   const call = spec.toRpc(parsed.data);
   const { data, error } = await rpc(call.fn, call.args);

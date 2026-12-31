@@ -814,3 +814,18 @@ No migration, no server change, nothing written to Hevy. Needs a real iPhone: pl
 - **Assistant**: `hevy_update_routine` gains `from_history: true` (alone with `routine`): "update my push routine from my last workouts" → card "Update Hevy routine "Push" from your recent workouts"; auto-applies as an edit (existing setting) and the Done row says "Updated Push: Bench Press (Barbell) 80 → 82.5 kg × 8; +2 more" with Undo. Routine matched by id, exact title, or the only title containing the words.
 - Files: Life/Gym/RoutineTune.swift (pure engine + `RoutineHevyAPI`/`RoutineTuneRunner`), Life/Gym/RoutineAutoUpdate.swift (store), Life/Gym/RoutineAutoUpdateViews.swift; small hooks in AppModel.refreshAll/init, LiveWorkoutEngine.logSet, WorkoutSession.finish, ProposalRunner, ProposedAction.detail, AutoApply.doneText, StartWorkoutViews, TrainingSettingsView; ai-agent tools.ts + agent.ts (one phrase).
 - Tests: `RoutineTuneTests` (18, mock Hevy, pass on Linux Swift 6.0.3), `RoutineAutoUpdateTests` (3, pass on Linux with stubs), Deno `routine_tune_test.ts` (all Deno tests pass, deno check clean). SwiftUI not compiled here. No migration.
+
+## Nutrition overhaul: log food by typing or voice, estimated calories
+
+What you'll see:
+- Nutrition page: a "Log food" box under Today. Type or tap the mic and say what you ate. The arrow shows a review card per food: name, serving assumed, kcal, protein, carbs and fat, plus an "est." badge, the source (label, USDA, Open Food Facts or AI estimate) and a confidence level. Change the portion with ½× / 1× / 2× or the stepper, or type any number. Then one tap logs it. Hold the arrow and pick "Log now without review" to log at once, with Undo.
+- One-tap chips for the foods you log most.
+- Today's food grouped as Breakfast, Lunch, Dinner and Snacks, each with kcal, macros and "est.". Swipe right to edit. Swipe left to delete (it asks first). Long-press to log a food again. Foods logged without calories, like the chat's earlier Hershey's and Lay's entries, get an "Add estimate" button.
+- Chat: "I had a Cookies 'n' Creme bar and BBQ Lay's" now logs both right away with calories (log_food tool) and replies "Logged ~370 kcal: … Tap to adjust." Undo works as before.
+- Snap food uses the same "est. · source · confidence" line.
+
+Data: per food, one meal log (data.meal, the estimate, source, servings) plus `calories` and `protein_g` metrics linked to it by data.meal_id. The chat and the app write the same rows, so the rings stay right. Edit and delete update or remove the linked metrics. Retries skip foods that already saved. Days follow the phone's time zone.
+
+Manual steps (not done):
+- Deploy the `ai-agent` function. Until then the app falls back to a plain model estimate when your Claude key is set, and otherwise says the server needs updating.
+- Optional migration `supabase/migrations/20261027000040_log_food.sql` (NOT applied). It adds the `ai_log_food` RPC for the forge-mcp connector path. Rollback: `drop function if exists public.ai_log_food(jsonb);`

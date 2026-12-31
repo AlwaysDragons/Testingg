@@ -232,7 +232,10 @@ enum FoodPhotoLog {
         if let cb { data = data.setting("carbs_g", .number(cb.rounded())) }
         if let f { data = data.setting("fat_g", .number(f.rounded())) }
         data = data.setting("source", .string("photo"))
-        if aiEstimated { data = data.setting("ai_estimated", .bool(true)) }
+        if aiEstimated {
+            // Same keys as typed and chat foods (FoodLogModel), so the day view shows "est." and the source.
+            data = data.setting("ai_estimated", .bool(true)).setting("estimated", .bool(true)).setting("source_name", .string("Photo estimate"))
+        }
         if let confidence { data = data.setting("confidence", .string(confidence.rawValue)) }
         return Plan(metrics: metrics, note: String((trimmed.isEmpty ? "Meal" : trimmed).prefix(200)), data: data)
     }

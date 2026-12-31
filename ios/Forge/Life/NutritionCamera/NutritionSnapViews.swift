@@ -260,9 +260,8 @@ struct NutritionSnapFlow: View {
                 Section {
                     VStack(alignment: .leading, spacing: DS.Space.xs) {
                         Text(e.name).font(DS.Typo.bodyEmphasis)
-                        if let c = e.confidence {
-                            Text(c.label).font(DS.Typo.caption).foregroundStyle(c == .low ? DS.Palette.warning : DS.Palette.secondary)
-                        }
+                        // Same "est. · source · confidence" line as typed foods.
+                        FoodEstimateBadges(source: "Photo estimate", confidence: e.confidence.flatMap { FoodConfidence(rawValue: $0.rawValue) }, estimated: true)
                     }
                     ForEach(Array(e.items.enumerated()), id: \.offset) { _, item in
                         HStack {

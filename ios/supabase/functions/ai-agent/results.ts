@@ -93,6 +93,17 @@ export function changeCards(toolResults: { name: string; result: unknown }[]): C
   const out: ChangeCard[] = [];
   for (const { name, result } of toolResults) {
     if (!result || typeof result !== "object" || Array.isArray(result)) continue;
+    // log_food: one card per food ("Lay's Barbecue potato chips · 150 kcal est.").
+    const food = result as { action?: unknown; items?: { name?: unknown; calories?: unknown; log_id?: unknown }[]; logged_at?: unknown };
+    if (food.action === "food_logged" && Array.isArray(food.items)) {
+      for (const it of food.items) {
+        const t = str(it?.name);
+        if (!t) continue;
+        const kcal = typeof it.calories === "number" ? ` · ${it.calories} kcal est.` : "";
+        out.push({ kind: "log", action: "logged", id: str(it.log_id), title: clip(t + kcal), at: str(food.logged_at) });
+      }
+      continue;
+    }
     const card = cardFor(name, result as Record<string, any>);
     if (!card) continue;
     card.title = clip(card.title);

@@ -103,7 +103,8 @@ enum RecentMeals {
     static func value(_ name: String, log: LogEntry, metrics: [Metric]) -> Double? {
         if let v = log.data[name]?.double, v > 0 { return v }
         let candidates = metrics.filter {
-            $0.name == name && $0.value > 0 &&
+            // A metric linked to another meal (data.meal_id) is that meal's, not this one's.
+            $0.name == name && $0.value > 0 && ($0.data["meal_id"]?.string).map { $0 == log.id.uuidString.lowercased() } != false &&
                 $0.recordedAt >= log.loggedAt.addingTimeInterval(-pairingWindow) && $0.recordedAt <= log.loggedAt.addingTimeInterval(5)
         }
         return candidates.min { abs($0.recordedAt.timeIntervalSince(log.loggedAt)) < abs($1.recordedAt.timeIntervalSince(log.loggedAt)) }?.value

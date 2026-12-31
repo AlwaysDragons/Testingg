@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The Nutrition area as one scrolling page: water, protein and calories against goals (editable),
-/// quick water, recent meals with one-tap repeat, and supplements when there are any.
+/// "Log food" (type or say it, estimated, reviewed), today's food by meal, quick water, recent meals with one-tap repeat, and supplements when there are any.
 /// Sections with nothing in them are left out.
 struct NutritionPageSections: View {
     @Environment(LifeStore.self) private var store
@@ -37,6 +37,10 @@ struct NutritionPageSections: View {
             SectionHeader(title: "Today", actionTitle: "Edit goals", action: { showGoals = true }, prominent: true)
         }
         .listRowBackground(DS.Palette.surface)
+
+        // Type or say what you ate → estimate → review → log; then today's food by meal.
+        FoodComposerSection(area: area, accent: accent)
+        FoodDaySections(area: area, accent: accent)
 
         Section {
             // Side by side; stacked at large text sizes so "+24 fl oz" never truncates.

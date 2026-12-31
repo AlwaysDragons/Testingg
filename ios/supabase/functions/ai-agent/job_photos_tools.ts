@@ -14,7 +14,7 @@ export const PHOTO_KINDS = ["before", "after", "other", "quote", "quote_video"] 
 /** path → signed URL (null when that one couldn't be signed). */
 export type SignUrls = (bucket: string, paths: string[], expiresIn: number) => Promise<Record<string, string | null>>;
 /** What a tool may need beyond the database call. Missing → photos come back without URLs (and say so). */
-export type ToolExtras = { signUrls?: SignUrls; userId?: string };
+export type ToolExtras = { signUrls?: SignUrls; userId?: string } & import("./food_log.ts").FoodToolExtras;
 
 /** Paths a signer may sign for this user: inside their own folder, no traversal, nothing odd. */
 export function ownedPaths(userId: string | undefined, paths: string[]): string[] {

@@ -38,6 +38,8 @@ import { streamLine } from "./progress.ts";
 import { parseQuoteImages, quoteLead, runQuote } from "./lb_quote.ts";
 import { AUTO_APPLY_CONTEXT, autoApplyOutcome, type EditSnapshot, withEditSnapshot } from "./auto_apply.ts";
 import { clipHistory } from "./prompt_compact.ts";
+import { tableWriter } from "./food_log.ts";
+import { estimateForApp, GUESS_PROMPT, parseGuesses } from "./food_estimate.ts";
 import { hasEffects, newTurnLog, partialReply, recordOutcome } from "./partial.ts";
 import { NAME_THREAD_CONTEXT, parseNameThread, saveTitle, splitTitle } from "./chat_title.ts";
 
@@ -76,6 +78,14 @@ Deno.serve(async (req) => {
   // Private job photos are signed as the user (Storage applies the bucket's per-user-folder policies).
   const toolExtras = {
     signUrls: storageSigner(Deno.env.get("SUPABASE_URL")!, { Authorization: auth, apikey: Deno.env.get("SUPABASE_ANON_KEY")! }),
+    // log_food writes the same meal logs + metrics as the app's Nutrition page, as the user (food_log.ts).
+    foodWriter: tableWriter({
+      areas: () => db.from("areas").select("id,name,config"),
+      createArea: (row) => db.from("areas").insert(row).select("id,name,config").single(),
+      insert: (table, rows) => db.from(table).insert(rows).select(table === "metrics" ? "id,name,value" : "id"),
+      remove: (table, ids) => db.from(table).delete().in("id", ids),
+    }),
+    foodSeen: new Set<string>(),
   };
   // Checked alongside the history reads below (one round trip less before the model starts); nothing is
   // written and no model is called until it passes, and the reads themselves run as the user (RLS).
@@ -130,6 +140,21 @@ Deno.serve(async (req) => {
     } catch (err) {
       return failure(err);
     }
+  }
+  // Nutrition "Log food" composer: estimates for the review card; nothing is saved here (the app logs after review).
+  if (mode === "food_estimate") {
+    const text = typeof params.text === "string" ? params.text.trim().slice(0, 1000) : "";
+    if (!text) return json({ error: "text_required" }, 400);
+    if (!(await userCheck)) return unauthorized();
+    const result = await estimateForApp(text, { useOpenFoodFacts: true }, async (foods) => {
+      const res = await llm.beta.messages.create({
+        model, max_tokens: 600, system: GUESS_PROMPT,
+        messages: [{ role: "user", content: foods.map((f, i) => `${i + 1}. ${f}`).join("\n") }],
+      });
+      const reply = (res.content ?? []).map((b: { type: string; text?: string }) => b.type === "text" ? b.text ?? "" : "").join("");
+      return parseGuesses(reply, foods.length);
+    });
+    return json({ result, reply: null, device_actions: [], tool_calls: [], tool_results: [] });
   }
   if (mode !== "chat") return (await userCheck) ? runTask(mode, params, db, llm) : unauthorized();
   // A photo alone is a fine message; history keeps a text marker (the photo itself is not stored).
