@@ -806,3 +806,18 @@ No migration, no server change, nothing written to Hevy. Needs a real iPhone: pl
 - **Book next visit** on a finished repeat job with nothing booked after it: day from that customer's usual gap (median of finished visits, 7–42 days; mowing etc. default 2 weeks); opens the job editor filled in, nothing saved until Save.
 - Assistant context: "today so far: 1 of 3 done · $40 of $150; up next [id] Smith (in 25 min)".
 - Pure rules in `LawnBrosDayPlan.swift` (`LBDayPlan`, `LBCustomerFill`, `LBNextVisit`); tests `LawnBrosDayPlanTests` (14, pass on Linux Swift 6.0.3) + one assertion in `LawnBrosAssistantTests`. SwiftUI not compiled here. No migration, no server, Sheet or Live Activity changes; nothing is sent automatically.
+
+## Nutrition overhaul: log food by typing or voice, estimated calories
+
+What you'll see:
+- Nutrition page: a "Log food" box under Today. Type or tap the mic and say what you ate. The arrow shows a review card per food: name, serving assumed, kcal, protein, carbs and fat, plus an "est." badge, the source (label, USDA, Open Food Facts or AI estimate) and a confidence level. Change the portion with ½× / 1× / 2× or the stepper, or type any number. Then one tap logs it. Hold the arrow and pick "Log now without review" to log at once, with Undo.
+- One-tap chips for the foods you log most.
+- Today's food grouped as Breakfast, Lunch, Dinner and Snacks, each with kcal, macros and "est.". Swipe right to edit. Swipe left to delete (it asks first). Long-press to log a food again. Foods logged without calories, like the chat's earlier Hershey's and Lay's entries, get an "Add estimate" button.
+- Chat: "I had a Cookies 'n' Creme bar and BBQ Lay's" now logs both right away with calories (log_food tool) and replies "Logged ~370 kcal: … Tap to adjust." Undo works as before.
+- Snap food uses the same "est. · source · confidence" line.
+
+Data: per food, one meal log (data.meal, the estimate, source, servings) plus `calories` and `protein_g` metrics linked to it by data.meal_id. The chat and the app write the same rows, so the rings stay right. Edit and delete update or remove the linked metrics. Retries skip foods that already saved. Days follow the phone's time zone.
+
+Manual steps (not done):
+- Deploy the `ai-agent` function. Until then the app falls back to a plain model estimate when your Claude key is set, and otherwise says the server needs updating.
+- Optional migration `supabase/migrations/20261027000040_log_food.sql` (NOT applied). It adds the `ai_log_food` RPC for the forge-mcp connector path. Rollback: `drop function if exists public.ai_log_food(jsonb);`

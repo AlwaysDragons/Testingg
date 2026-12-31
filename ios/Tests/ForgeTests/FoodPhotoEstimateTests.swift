@@ -127,6 +127,8 @@ final class FoodPhotoEstimateTests: XCTestCase {
         XCTAssertEqual(data?["fat_g"]?.double, 6)
         XCTAssertEqual(data?["source"]?.string, "photo")
         XCTAssertEqual(data?["ai_estimated"]?.bool, true)
+        XCTAssertEqual(data?["estimated"]?.bool, true)
+        XCTAssertEqual(data?["source_name"]?.string, "Photo estimate")
         XCTAssertEqual(data?["confidence"]?.string, "medium")
     }
 
