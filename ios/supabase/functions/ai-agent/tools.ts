@@ -738,14 +738,21 @@ export const TOOLS = {
   }),
 
   hevy_update_routine: tool({
-    description: "Propose a change to a Hevy routine: rename it, change its notes, or replace its exercises. routine is the routine's id or its exact title. Without exercises, its exercises are kept. Nothing changes until the user taps Confirm.",
+    description: "Propose a change to a Hevy routine: rename it, change its notes, or replace its exercises. routine is the routine's id or its exact title. Without exercises, its exercises are kept. from_history: true (alone) updates its weights, reps and rest from the user's recent workouts with the app's progression rule, keeping every exercise; use it for \"update my push routine from my last workouts\" and never pass numbers for it. Nothing changes until the user taps Confirm.",
     schema: z.strictObject({
       routine: z.string().trim().min(1).max(200).describe("Routine id or exact title"),
       title: z.string().trim().min(1).max(200).optional(),
       notes: z.string().max(2000).nullable().optional(),
       exercises: z.array(routineExercise).min(1).max(40).optional(),
-    }).refine((i) => i.title !== undefined || i.notes !== undefined || i.exercises, { message: "Pass at least one change" }),
+      from_history: z.boolean().optional(),
+    }).refine((i) => i.title !== undefined || i.notes !== undefined || i.exercises || i.from_history, { message: "Pass at least one change" })
+      .refine((i) => !i.from_history || (i.title === undefined && i.notes === undefined && !i.exercises),
+        { message: "from_history updates weights, reps and rest only: pass it alone with routine" }),
     propose: (i) => {
+      if (i.from_history) {
+        return { type: "hevy.routine.upsert", summary: `Update Hevy routine ${quoted(i.routine)} from your recent workouts`,
+          payload: { routine: i.routine, from_history: true } };
+      }
       const others = [i.notes !== undefined && "notes", i.exercises && plural(i.exercises.length, "exercise")].filter(Boolean);
       const summary = i.title
         ? `Rename Hevy routine ${quoted(i.routine)} to ${quoted(i.title)}${others.length ? ` and update ${others.join(", ")}` : ""}`
