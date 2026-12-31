@@ -46,6 +46,9 @@ export function createdRows(toolResults: { name: string; result: unknown }[]) {
     else if (r?.action === "created" && r.area?.id) out.push({ table: "areas", id: r.area.id });
     else if (r?.action === "logged" && r.log?.id) out.push({ table: "logs", id: r.log.id });
     else if (r?.action === "recorded" && r.metric?.id) out.push({ table: "metrics", id: r.metric.id });
+    else if (r?.action === "food_logged" && Array.isArray(r.rows)) {
+      for (const row of r.rows) if ((row?.table === "logs" || row?.table === "metrics") && typeof row.id === "string") out.push(row);
+    }
     else if (r?.action === "logged" && r.interaction?.id) {
       out.push({ table: "interactions", id: r.interaction.id });
       if (r.person_created && r.person?.id) out.push({ table: "people", id: r.person.id });
